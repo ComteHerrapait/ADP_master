@@ -153,29 +153,6 @@ struct Strings: Equatable {
              "Time is earlier than the last punch.")
     }
 
-    // MARK: - Lunch
-
-    func lunchDetected(_ duration: String) -> String {
-        pick("Pause déjeuner détectée : \(duration)", "Lunch break detected: \(duration)")
-    }
-
-    func lunchAdjusted(_ duration: String) -> String {
-        pick(" (+\(duration) ajusté)", " (+\(duration) adjusted)")
-    }
-
-    var lunchNotDetected: String { pick("Pause déjeuner non détectée",
-                                        "No lunch break detected") }
-
-    /// "Pause 1h 18m" — orange label under the detected lunch gap.
-    func lunchTimelineLabel(_ duration: String) -> String {
-        pick("Pause \(duration)", "Break \(duration)")
-    }
-
-    /// "pause 1h 18m" — trailing break length on a clock-in row.
-    func breakDuration(_ duration: String) -> String {
-        pick("pause \(duration)", "break \(duration)")
-    }
-
     // MARK: - Footer / settings
 
     var settings: String { pick("Réglages", "Settings") }

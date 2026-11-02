@@ -8,8 +8,7 @@
 // Settings window any more).
 //
 // Order: status line, ring hero, day timeline, punches, punch button + next
-// direction, divider, lunch line, debit/credit balance, settings (collapsed),
-// footer.
+// direction, divider, debit/credit balance, settings (collapsed), footer.
 //
 // The view is forced dark on purpose: the design has one appearance, so system
 // light mode must not recolor it.
@@ -115,7 +114,6 @@ struct PopoverView: View {
                 .foregroundStyle(PopoverPalette.textSecondary)
                 .monospacedDigit()
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
                 .help(state.strings.lastSyncHelp)
             }
 
@@ -160,10 +158,8 @@ struct PopoverView: View {
                 }
             }
 
-            divider
-
-            VStack(alignment: .leading, spacing: 4) {
-                lunchSection(day)
+            if state.debitCreditText != nil {
+                divider
                 debitCreditRow
             }
         }
@@ -181,14 +177,12 @@ struct PopoverView: View {
                     .monospacedDigit()
                     .foregroundStyle(PopoverPalette.textPrimary)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.7)
 
                 Text(state.strings.workedOverTarget(DayCore.formatDuration(day.target)))
                     .font(.system(size: 13))
                     .monospacedDigit()
                     .foregroundStyle(PopoverPalette.textSecondary)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
 
                 if let minutes = endOfDayMinutes(day) {
                     Text(state.strings.endOfDay(DayCore.formatTime(minutes)))
@@ -196,7 +190,6 @@ struct PopoverView: View {
                         .monospacedDigit()
                         .foregroundStyle(PopoverPalette.textSecondary)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.8)
                 }
             }
 
@@ -351,10 +344,8 @@ struct PopoverView: View {
 
                     if let lunchGap {
                         timelineCaption(
-                            state.strings.lunchTimelineLabel(
-                                DayCore.formatDuration(
-                                    DayCore.wrapMinutes(times[lunchGap + 1] - times[lunchGap])
-                                )
+                            DayCore.formatDuration(
+                                DayCore.wrapMinutes(times[lunchGap + 1] - times[lunchGap])
                             ),
                             color: PopoverPalette.orange
                         )
@@ -390,7 +381,6 @@ struct PopoverView: View {
     private func timelineCaption(_ text: String, color: Color) -> some View {
         Text(text)
             .lineLimit(1)
-            .minimumScaleFactor(0.7)
             .foregroundStyle(color)
             .frame(width: Self.timelineLabelWidth, alignment: .leading)
     }
@@ -509,6 +499,32 @@ struct PopoverView: View {
         return VirtualBreak(from: from, to: to)
     }
 
+    // MARK: - Collapsible section header
+
+    /// Full-width clickable header used by both collapsible sections. A plain
+    /// `DisclosureGroup` animated the popover resize in a way that made SwiftUI
+    /// re-evaluate `minimumScaleFactor` on neighbouring texts (visible rescaling);
+    /// a hand-drawn header + `if isExpanded` avoids that layout pass entirely and
+    /// lets the whole row, title included, toggle the section.
+    private func collapsibleHeader(title: String, isExpanded: Binding<Bool>) -> some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.15)) { isExpanded.wrappedValue.toggle() }
+        } label: {
+            HStack {
+                Text(title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(PopoverPalette.textSecondary)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(PopoverPalette.textSecondary)
+                    .rotationEffect(.degrees(isExpanded.wrappedValue ? 0 : -90))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
     // MARK: - Punches (open by default)
 
     /// Today's punches, expanded by default (the design shows them). Durations
@@ -518,28 +534,27 @@ struct PopoverView: View {
     private func punchesSection(_ day: DayResult) -> some View {
         let times = day.entries.map { DayCore.toMinutes(iso: $0.iso) }
 
-        return DisclosureGroup(isExpanded: $showsPunches) {
-            VStack(alignment: .leading, spacing: 0) {
-                if day.entries.isEmpty {
-                    Text(state.strings.noPunches)
-                        .font(.system(size: 12))
-                        .foregroundStyle(PopoverPalette.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.top, 6)
-                } else {
-                    ForEach(Array(day.entries.enumerated()), id: \.offset) { index, entry in
-                        punchRow(index: index, entry: entry, times: times)
+        return VStack(alignment: .leading, spacing: 0) {
+            collapsibleHeader(title: state.strings.punches, isExpanded: $showsPunches)
+
+            if showsPunches {
+                VStack(alignment: .leading, spacing: 0) {
+                    if day.entries.isEmpty {
+                        Text(state.strings.noPunches)
+                            .font(.system(size: 12))
+                            .foregroundStyle(PopoverPalette.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.top, 6)
+                    } else {
+                        ForEach(Array(day.entries.enumerated()), id: \.offset) { index, entry in
+                            punchRow(index: index, entry: entry, times: times)
+                        }
                     }
                 }
+                .padding(.top, 4)
             }
-            .padding(.top, 4)
-        } label: {
-            Text(state.strings.punches)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(PopoverPalette.textSecondary)
         }
-        .tint(PopoverPalette.textSecondary)
     }
 
     private func punchRow(index: Int, entry: DayEntry, times: [Int]) -> some View {
@@ -587,7 +602,7 @@ struct PopoverView: View {
                     .foregroundStyle(PopoverPalette.textSecondary)
                     .lineLimit(1)
             } else {
-                Text(state.strings.breakDuration(DayCore.formatDuration(delta)))
+                Text(DayCore.formatDuration(delta))
                     .font(.system(size: 12))
                     .monospacedDigit()
                     .foregroundStyle(PopoverPalette.orange)
@@ -733,26 +748,7 @@ struct PopoverView: View {
         }
         .font(.system(size: 12))
         .lineLimit(1)
-        .minimumScaleFactor(0.8)
         .frame(maxWidth: .infinity)
-    }
-
-    private func lunchSection(_ day: DayResult) -> some View {
-        Group {
-            if let detected = day.lunchDetected {
-                let base = state.strings.lunchDetected(DayCore.formatDuration(detected))
-                let adjustment = day.lunchAdjust > 0
-                    ? state.strings.lunchAdjusted(DayCore.formatDuration(day.lunchAdjust))
-                    : ""
-                Text(base + adjustment)
-                    .font(.system(size: 13))
-            } else {
-                Text(state.strings.lunchNotDetected)
-                    .font(.system(size: 13))
-            }
-        }
-        .foregroundStyle(PopoverPalette.textSecondary)
-        .fixedSize(horizontal: false, vertical: true)
     }
 
     /// ADP "débit/crédit" balance, only once a valid refresh has reported one.
@@ -764,7 +760,6 @@ struct PopoverView: View {
                 .monospacedDigit()
                 .foregroundStyle(PopoverPalette.textSecondary)
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
         }
     }
 
@@ -796,40 +791,39 @@ struct PopoverView: View {
     /// Bindings go through `$state.settings`, whose `didSet` persists and
     /// recomputes the day, so changes stay live.
     private var settingsSection: some View {
-        DisclosureGroup(isExpanded: $showsSettings) {
-            VStack(alignment: .leading, spacing: 9) {
-                targetRow
-                lunchMinutesRow
-                windowRow
+        VStack(alignment: .leading, spacing: 0) {
+            collapsibleHeader(title: state.strings.settings, isExpanded: $showsSettings)
 
-                if showsWindowError {
-                    Text(state.strings.invalidWindow)
-                        .font(.caption)
-                        .foregroundStyle(PopoverPalette.danger)
+            if showsSettings {
+                VStack(alignment: .leading, spacing: 9) {
+                    targetRow
+                    lunchMinutesRow
+                    windowRow
+
+                    if showsWindowError {
+                        Text(state.strings.invalidWindow)
+                            .font(.caption)
+                            .foregroundStyle(PopoverPalette.danger)
+                    }
+
+                    langRow
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle(state.strings.notifyLabel, isOn: $state.settings.notifyEnabled)
+                        Toggle(state.strings.lunchReminderLabel,
+                               isOn: $state.settings.lunchReminderEnabled)
+                    }
+                    .font(.caption)
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+
+                    launchAtLoginRow
                 }
-
-                langRow
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Toggle(state.strings.notifyLabel, isOn: $state.settings.notifyEnabled)
-                    Toggle(state.strings.lunchReminderLabel,
-                           isOn: $state.settings.lunchReminderEnabled)
-                }
-                .font(.caption)
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-
-                launchAtLoginRow
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 6)
+                .tint(PopoverPalette.buttonBlue)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, 6)
-            .tint(PopoverPalette.buttonBlue)
-        } label: {
-            Text(state.strings.settings)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(PopoverPalette.textSecondary)
         }
-        .tint(PopoverPalette.textSecondary)
         .onAppear {
             syncWindowFields()
             syncLaunchAtLogin()
