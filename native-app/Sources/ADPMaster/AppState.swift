@@ -61,6 +61,9 @@ final class AppState: ObservableObject {
     @Published var punchFeedback: String?
     @Published var punchFeedbackIsError = false
     @Published var lastError: String?
+    /// When the last status probe completed (success or failure). nil until the
+    /// very first probe answers, so the popover shows nothing before that.
+    @Published private(set) var lastSyncAt: Date?
 
     // MARK: - Private state
 
@@ -196,6 +199,7 @@ final class AppState: ObservableObject {
 
     private func apply(_ result: StatusResult) {
         status = result
+        lastSyncAt = Date()
         if result.valid {
             lastError = nil
             recomputeDay(entries: result.entries)

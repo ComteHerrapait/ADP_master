@@ -51,6 +51,14 @@ struct Strings: Equatable {
     var refresh: String { pick("Actualiser", "Refresh") }
     var cancel: String { pick("Annuler", "Cancel") }
 
+    /// "Synchro 14:05" — compact last-sync time for the popover header.
+    func lastSync(_ time: String) -> String {
+        pick("Synchro \(time)", "Sync \(time)")
+    }
+
+    /// Tooltip for the last-sync time above.
+    var lastSyncHelp: String { pick("Dernière synchronisation ADP", "Last ADP sync") }
+
     // MARK: - Day summary
 
     var worked: String { pick("Travaillé", "Worked") }

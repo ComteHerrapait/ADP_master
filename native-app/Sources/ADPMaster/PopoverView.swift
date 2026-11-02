@@ -23,6 +23,13 @@ struct PopoverView: View {
 
     @EnvironmentObject private var state: AppState
 
+    /// Inline punch-time editor, shown in place of the Pointer button. The
+    /// separate confirmation window is still used by the widget's deep link;
+    /// this popover keeps everything in place.
+    @State private var isEditingPunchTime = false
+    @State private var punchTimeText = "HH:MM"
+    @FocusState private var timeFieldFocused: Bool
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
@@ -59,6 +66,22 @@ struct PopoverView: View {
 
             Spacer()
 
+            if let lastSyncAt = state.lastSyncAt {
+                Text(state.strings.lastSync(
+                    DayCore.formatTime(DayCore.minutesSinceMidnight(
+                        lastSyncAt,
+                        calendar: .current,
+                        timeZone: .current
+                    ))
+                ))
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .help(state.strings.lastSyncHelp)
+            }
+
             Button {
                 Task { await state.refreshNow() }
             } label: {
@@ -88,7 +111,7 @@ struct PopoverView: View {
                     .font(.callout)
             }
 
-            punchButton()
+            punchSection(day)
 
             if let feedback = state.punchFeedback {
                 Text(feedback)
@@ -390,11 +413,29 @@ struct PopoverView: View {
         return best.index
     }
 
+    // MARK: - Punch (inline confirmation)
+
+    /// Pointer button, or the inline editor it swaps in. Keeping the editor in
+    /// the popover avoids a second window; the punch path itself is untouched
+    /// (`state.punch(at:nextAction:)`).
+    @ViewBuilder
+    private func punchSection(_ day: DayResult) -> some View {
+        if isEditingPunchTime {
+            inlinePunchEditor(day)
+        } else {
+            punchButton()
+        }
+    }
+
     /// Full-width primary action. The direction ("Entrée" / "Sortie") now lives
     /// in the header chip, so the button carries a single line + SF Symbol.
+    /// Clicking it opens the inline editor with the current local time.
     private func punchButton() -> some View {
         Button {
-            state.startPunchFlow()
+            punchTimeText = DayCore.formatTime(DayCore.minutesSinceMidnight(Date()))
+            isEditingPunchTime = true
+            // Next run-loop turn: the field only exists once the section swapped.
+            DispatchQueue.main.async { timeFieldFocused = true }
         } label: {
             Label(state.isPunching ? state.strings.punching : state.strings.punchIn,
                   systemImage: "clock.arrow.circlepath")
@@ -403,6 +444,93 @@ struct PopoverView: View {
         .buttonStyle(.borderedProminent)
         .controlSize(.large)
         .disabled(state.isPunching)
+    }
+
+    /// Direction line, editable HH:MM, inline validation, then Pointer / Annuler.
+    /// Mirrors `PunchConfirmView` so both entry points behave identically.
+    private func inlinePunchEditor(_ day: DayResult) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(state.strings.confirmPunchDirection(day.nextAction))
+                .font(.headline)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: 8) {
+                Text(state.strings.punchTimeLabel)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 4)
+                TextField("HH:MM", text: $punchTimeText)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(.body, design: .monospaced))
+                    .multilineTextAlignment(.center)
+                    .frame(width: 80)
+                    .focused($timeFieldFocused)
+            }
+
+            punchMessageLine()
+
+            HStack(spacing: 8) {
+                Spacer(minLength: 0)
+                Button(state.strings.cancel) {
+                    isEditingPunchTime = false
+                    timeFieldFocused = false
+                }
+                .keyboardShortcut(.cancelAction)
+
+                Button(state.isPunching ? state.strings.punching : state.strings.punchIn) {
+                    confirmPunch(day)
+                }
+                .keyboardShortcut(.defaultAction)
+                .buttonStyle(.borderedProminent)
+                .disabled(chosenPunchDate == nil || state.isPunching)
+            }
+        }
+    }
+
+    /// Strict "HH:MM" → today's local instant (same composition as the window).
+    private var chosenPunchDate: Date? {
+        guard let minutes = AppSettings.parseHHMM(punchTimeText) else { return nil }
+        return PunchConfirmController.composeDate(minutes: minutes)
+    }
+
+    /// True when the chosen instant precedes the day's last punch.
+    private var isBeforeLastPunch: Bool {
+        guard let chosen = chosenPunchDate,
+              let lastISO = state.day?.entries.last?.iso,
+              let last = DayCore.parseISO(lastISO)
+        else { return false }
+        return chosen < last
+    }
+
+    /// One fixed-height row: red error, orange non-blocking warning, or nothing.
+    private func punchMessageLine() -> some View {
+        Group {
+            if chosenPunchDate == nil {
+                Text(state.strings.invalidTime)
+                    .foregroundStyle(.red)
+            } else if isBeforeLastPunch {
+                Text(state.strings.timeBeforeLastWarning)
+                    .foregroundStyle(.orange)
+            } else {
+                Color.clear
+            }
+        }
+        .font(.caption)
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+        .frame(height: 16, alignment: .leading)
+    }
+
+    /// Close the editor first, then punch — the popover must be back to its
+    /// normal state before `AppState` starts reporting progress/feedback.
+    private func confirmPunch(_ day: DayResult) {
+        guard let date = chosenPunchDate else { return }
+        let nextAction = day.nextAction
+        isEditingPunchTime = false
+        timeFieldFocused = false
+        Task { await state.punch(at: date, nextAction: nextAction) }
     }
 
     /// Next punch direction, as an SF Symbol + short label (widget parity).
