@@ -25,7 +25,7 @@ struct AppSettings: Codable, Equatable {
     var notifyEnabled: Bool
     var lunchReminderEnabled: Bool
     /// Mirrors `SMAppService.mainApp` (M4). Only meaningful when the executable
-    /// runs from a `.app` bundle; see `SettingsView`.
+    /// runs from a `.app` bundle; see the popover's inline settings section.
     var launchAtLogin: Bool
 
     static let `default` = AppSettings(

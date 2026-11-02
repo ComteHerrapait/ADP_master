@@ -167,21 +167,27 @@ a fixed white-on-blue raster cannot do.
 ## What it does
 
 - **Menu bar label** mirrors the Chrome extension badge next to a small
-  `clock.fill` glyph: `!` when the session is
-  invalid, `3h12` / `45m` while time remains, `OK` when the target is reached.
+  status glyph (first-text-baseline aligned): `clock.fill` while grinding,
+  `checkmark.circle.fill` within ±15 min of the target, `clock.badge.exclamationmark`
+  once the target is overrun by ≥ 15 min, `clock.fill` with `!` when the session is
+  invalid; the text is `3h12` / `45m` while time remains, `OK` when the target is reached.
   It refreshes every 30 s while clocked in (60 s otherwise) and whenever the
   popover opens or the Mac wakes from sleep.
 - **Popover** (~330 pt): status dot (Prêt / Session expirée), remaining time,
-  `Travaillé 4h 12m / cible 7h 24m`, a **progress bar** (worked vs target, blue
-  while time remains, green when the target is reached, with a tick at 100 %),
-  a **day timeline** (first punch → now/suggestion: solid blue worked pairs,
-  lighter blue open period, orange detected lunch gap, gray other breaks, a
-  "now" cursor and a flag at the suggested punch-out, labelled with the axis
-  start/end times), suggested punch-out time when clocked in,
-  a full-width **Pointer / Punch** button with an Entrée/Sortie subtitle,
-  today's punches (`09:01 — Entrée`, alternating labels), and the lunch line
-  (detected duration, adjustment, or "non détectée"). Both visualizations are
-  derived views of the same `DayResult` — no business rule changes.
+  `Travaillé 4h 12m / cible 7h 24m`, a **circular ring gauge** (~64 pt, blue
+  while time remains, green when the target is reached, full when `target == 0`,
+  remaining time or green "+overtime" centered, target caption below), a
+  **day timeline** (first punch → now/suggestion: solid blue worked pairs,
+  lighter blue open period, orange detected lunch gap with its duration, gray
+  other breaks, punch-time captions alternating above/below the track, a
+  hatched indigo **"Pause auto"** block for the automatic lunch, a "now" cursor
+  and a flag at the suggested punch-out, labelled with the axis start/end
+  times), suggested punch-out time when clocked in, a full-width **Pointer /
+  Punch** button with an Entrée/Sortie subtitle, today's punches (collapsed
+  disclosure), the **Débit crédit** balance row (when the ADP endpoint reports
+  one), and the lunch line (detected duration, adjustment, or "non détectée").
+  All visualizations are derived views of the same `DayResult` — no business
+  rule changes.
 - **Punch confirmation window** (~380×200, transient): clicking **Pointer** no
   longer punches immediately — it opens a small window showing the predicted
   direction (`Pointage : Entrée` / `Sortie`) and an editable **HH:MM** field
@@ -206,9 +212,11 @@ a fixed white-on-blue raster cannot do.
   with `EMEASMSESSION` present, the window closes and the web view is destroyed —
   its WebContent process (the ~1 GB SPA) is gone. `URLSession` then uses the
   shared cookie store: no browser needed while the app runs.
-- **Settings** (popover → Réglages…): daily target (h + min, shows `7h 24m`),
-  minimum lunch, lunch window (`HH:MM`, rejected when the end is not after the
-  start), language FR/EN, notifications (both live since M4), launch at login.
+- **Settings** now live **inline in the popover** (collapsed "Réglages"
+  disclosure above the footer — there is no separate Settings window): daily
+  target (h + min, shows `7h 24m`), minimum lunch, lunch window (`HH:MM`,
+  rejected when the end is not after the start), language FR/EN, notifications
+  (both live since M4), launch at login.
   Stored as one JSON blob in `UserDefaults` and applied live (a blob written by an
   older version still loads: `launchAtLogin` defaults to `false`).
 - **Notifications** (UserNotifications, permission asked once at launch; denied =
@@ -275,6 +283,6 @@ a fixed white-on-blue raster cannot do.
 ```bash
 cd native-app
 swift build            # 0 warnings (builds the widget product too)
-swift test             # 39 / 39 green
+swift test             # 48 / 48 green
 ./make-app.sh debug    # bundle + embedded widget .appex, signed + sandboxed
 ```

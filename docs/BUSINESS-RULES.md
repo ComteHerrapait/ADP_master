@@ -32,9 +32,9 @@ Inputs: `entries` = chronological ISO strings from `clock-entries`; `now`; setti
 | Anticipated lunch | open + no lunch + started before window + now < windowEnd → suggestion adds lunchMinutes |
 | Suggested punch-out | open + remaining > 0 → `now + remaining + anticipatedLunch` (minutes since midnight, may exceed 1440 — render wrapped) |
 
-Scenarios pinned by tests: normal day, short lunch, no-lunch full day, open morning (anticipates lunch), open afternoon with lunch done, half-day, afternoon-only, target reached, multi-day filter, open no-lunch past window end, 24h wrap arithmetic, zero target.
+Scenarios pinned by tests: normal day, short lunch, no-lunch full day, open morning (anticipates lunch), open afternoon with lunch done, half-day, afternoon-only, target reached, multi-day filter, open no-lunch past window end, 24h wrap arithmetic, zero target. The end-of-day suggestion is pinned separately in `ADPCoreTests/EndOfDayTests.swift`: open morning no lunch (anticipates +45), open no-lunch past window end (deduction already in worked — no double count), open short lunch before/after the window end, open normal lunch, afternoon-only. All six passed against the port unchanged.
 
-Notes: overnight shifts unsupported (day filter splits them). `targetMinutes = 0` allowed (remaining = 0 immediately when worked ≥ 0).
+Notes: overnight shifts unsupported (day filter splits them). `targetMinutes = 0` allowed (remaining = 0 immediately when worked ≥ 0). `suggestedClockOut` adds the lunch **exactly once**: either as `anticipatedLunch` (morning, before the window end) or already inside `lunchAdjust` (past the window end) — never both.
 
 ## 3. Punch rules
 
@@ -71,7 +71,7 @@ Invalid session → `!` · remaining > 0 → `3h12` / `45m` · target reached �
 
 ## 6. Popover visualizations (derived views, no rule change)
 
-The progress bar (`worked / target`, clamped to 0–1, green once `remaining == 0`, full when `target == 0`) and the day timeline (first punch → `max(last punch, now, suggestedClockOut)`, with the §2 pairs in blue, the open period in light blue, the detected lunch gap in orange and other breaks in gray) are **views of the same `DayResult`**: they never recompute `worked`, `remaining`, `lunchDetected` or the suggestion. The only duplicated arithmetic is the timeline's lunch-gap identification, which mirrors §2's "longest out→in gap touching the window" and is cross-checked against `lunchDetected`. Overnight spans are not drawn (same limitation as §2's day filter).
+The ring gauge (`worked / target`, clamped to 0–1, green once `remaining == 0`, full when `target == 0`) and the day timeline (first punch → `max(last punch, now, suggestedClockOut)`, with the §2 pairs in blue, the open period in light blue, the detected lunch gap in orange and other breaks in gray) are **views of the same `DayResult`**: they never recompute `worked`, `remaining`, `lunchDetected` or the suggestion. The only duplicated arithmetic is the timeline's lunch-gap identification, which mirrors §2's "longest out→in gap touching the window" and is cross-checked against `lunchDetected`. The timeline also labels every punch time (alternating above/below the track), the detected lunch duration, and the **automatic** lunch as a hatched indigo block anchored at 12:00 spanning `lunchMinutes` (caption "Pause auto") when `lunchDetected == nil` and (`lunchAdjust > 0` or the morning-anticipation branch holds) — display only, derived from `DayResult` + settings. Overnight spans are not drawn (same limitation as §2's day filter).
 
 ## 7. Widget (derived view, no rule change)
 

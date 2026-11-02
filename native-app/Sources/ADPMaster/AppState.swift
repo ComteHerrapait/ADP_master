@@ -64,6 +64,10 @@ final class AppState: ObservableObject {
     /// When the last status probe completed (success or failure). nil until the
     /// very first probe answers, so the popover shows nothing before that.
     @Published private(set) var lastSyncAt: Date?
+    /// "Débit crédit" balance as reported by ADP (`timeOffBalances`). Seeded from
+    /// disk so the popover has something to show before the first fetch; nil
+    /// until the first successful load. Kept stale on a transient failure.
+    @Published var debitCreditText: String?
 
     // MARK: - Private state
 
@@ -74,12 +78,20 @@ final class AppState: ObservableObject {
     private var launchObserver: AnyCancellable?
     private var wakeObserver: AnyCancellable?
     private var didStart = false
+    /// In-flight balance fetch: `apply` is synchronous and runs on every tick, so
+    /// the fetch is detached and never stacked (a second tick skips it).
+    private var debitCreditTask: Task<Void, Never>?
 
     // MARK: - Init
 
     init(client: AdpClient = AdpClient(), settings: AppSettings? = nil) {
         self.client = client
         self.settings = (settings ?? SettingsStore.load()).normalized
+
+        // Seed the balance from the last successful fetch (the popover may open
+        // before the first `timeOffBalances` answer).
+        let storedBalance = UserDefaults.standard.string(forKey: AppState.debitCreditKey)
+        self.debitCreditText = (storedBalance?.isEmpty == false) ? storedBalance : nil
 
         // Bootstrap once the app has finished launching (the menu bar item and
         // the delegate are in place by then). `start()` is idempotent, so the
@@ -105,6 +117,28 @@ final class AppState: ObservableObject {
     }
 
     // MARK: - Derived values
+
+    /// Menu-bar glyph state, driven by how far `worked` is from `target`.
+    enum MenuBarStatus {
+        /// More than 15 min left to work.
+        case grinding
+        /// Within ±15 min of the target.
+        case okay
+        /// At least 15 min past the target.
+        case overtime
+        /// Unknown or invalid session: nothing meaningful to show.
+        case none
+    }
+
+    /// Glyph selector for `MenuBarLabelView`; `.none` when the session is
+    /// invalid or the day has not been computed yet.
+    var menuBarStatus: MenuBarStatus {
+        guard status?.valid == true, let day else { return .none }
+        let delta = day.target - day.worked
+        if delta > 15 { return .grinding }
+        if delta <= -15 { return .overtime }
+        return .okay
+    }
 
     var strings: Strings {
         Strings(lang: settings.lang)
@@ -206,12 +240,44 @@ final class AppState: ObservableObject {
             if let day {
                 evaluateNotifications(day: day)
             }
+            refreshDebitCredit()
         } else {
             day = nil
         }
         // Single publication point: `apply` is where status/day are set, so the
         // widget is refreshed exactly when the displayed numbers change.
         publishWidgetSnapshot()
+    }
+
+    // MARK: - Debit / credit balance
+
+    /// UserDefaults key holding the last successfully loaded balance.
+    private static let debitCreditKey = "debitCredit.v1"
+
+    /// Fetches the time-off balance after a successful refresh. `apply` is
+    /// synchronous, so this spawns a task; a fetch already in flight makes the
+    /// call a no-op (the loop ticks every 30–60 s, stacking would be pointless).
+    ///
+    /// A failed fetch keeps the previous value: a transient API error must not
+    /// blank the popover.
+    private func refreshDebitCredit() {
+        guard debitCreditTask == nil else { return }
+        debitCreditTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.debitCreditTask = nil }
+
+            let result = await self.client.timeOffBalances()
+            self.log("[app] debit-credit → ok: \(result.ok)")
+            guard result.ok else { return }
+
+            self.debitCreditText = result.debitCredit
+            let defaults = UserDefaults.standard
+            if let text = result.debitCredit {
+                defaults.set(text, forKey: AppState.debitCreditKey)
+            } else {
+                defaults.removeObject(forKey: AppState.debitCreditKey)
+            }
+        }
     }
 
     private func recomputeDay(entries: [ClockEntry]? = nil) {

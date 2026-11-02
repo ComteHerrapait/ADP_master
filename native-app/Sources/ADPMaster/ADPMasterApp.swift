@@ -1,7 +1,7 @@
 // ADPMasterApp.swift — M3 entry point: menu-bar-only SwiftUI app.
 //
 // No Dock icon (accessory activation policy + LSUIElement in the bundle):
-// the whole UI is the MenuBarExtra popover plus a standard Settings window.
+// the whole UI is the MenuBarExtra popover (settings live inline there).
 // The heavy WKWebView only exists during the transient login flow.
 
 import ADPCore
@@ -24,11 +24,6 @@ struct ADPMasterApp: App {
             MenuBarLabelView(state: state)
         }
         .menuBarExtraStyle(.window)
-
-        Settings {
-            SettingsView()
-                .environmentObject(state)
-        }
     }
 }
 
@@ -221,18 +216,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 /// it is the SF Symbol and deliberately not a bitmap: a menu bar item must stay
 /// template-adaptive (it inverts with the light/dark menu bar and the highlighted
 /// state), which a raster image cannot do without shipping two variants.
+///
+/// The glyph follows `state.menuBarStatus`: clock while work remains, check once
+/// the target is reached, exclamation-marked clock when the target is overrun.
 struct MenuBarLabelView: View {
     @ObservedObject var state: AppState
 
     var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: "clock.fill")
+        // `.firstTextBaseline` keeps the symbol and the digits on the same line:
+        // plain `.center` alignment made the glyph sit visibly too high.
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Image(systemName: glyphName)
                 .font(.system(size: 12))
             Text(state.menuBarLabel)
         }
         .help(state.menuBarTooltip)
         .onAppear {
             state.start()
+        }
+    }
+
+    private var glyphName: String {
+        switch state.menuBarStatus {
+        case .grinding: return "clock.fill"
+        case .okay: return "checkmark.circle.fill"
+        case .overtime: return "clock.badge.exclamationmark"
+        case .none: return "clock.fill"
         }
     }
 }

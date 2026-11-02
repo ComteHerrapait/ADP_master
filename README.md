@@ -7,13 +7,12 @@ A menu-bar app for **mon.adp.com** that makes punching the clock fast and keeps 
 ## 1. What it does
 
 ### Menu bar
-- Always shows your **remaining time** (`3h12`, `45m`, `OK` when the target is reached, `!` when logged out), with a small clock glyph, next to a `Synchro HH:MM` stamp telling you when ADP was last contacted.
+- Always shows your **remaining time** (`3h12`, `45m`, `OK` when the target is reached, `!` when logged out), with a status glyph that follows your progress (clock while grinding → checkmark within ±15 min of the target → overtime clock once you're past it), next to a `Synchro HH:MM` stamp telling you when ADP was last contacted.
 
 ### Popover (click the menu bar)
-- **Restant** in big rounded digits — turns green and becomes **`Heures sup.` (+0h 12m)** once you're over your target.
-- A progress bar of worked vs. target, with the target marked.
-- **A timeline of your day**: worked periods in blue, the lunch gap in orange, the current moment as a cursor, and a flag at your **suggested punch-out time** (which anticipates the lunch break).
-- Worked / target summary and your last punch time.
+- A **circular ring gauge** of worked vs. target — blue while time remains, green once you're over your target — with the remaining time (or green `+0h 12m` over-time) in the center and the target below it.
+- **A timeline of your day**: worked periods in blue, the lunch gap in orange (with its duration), the automatic lunch as a hatched "Pause auto" block, punch times as small labels, the current moment as a cursor, and a flag at your **suggested punch-out time** (which anticipates the lunch break).
+- Worked / target summary, your last punch time, and the **Débit crédit** balance from ADP when available.
 - **Pointer** button, with the predicted direction (Entrée/Sortie) shown as a chip.
 
 ### Punching
@@ -27,11 +26,11 @@ A menu-bar app for **mon.adp.com** that makes punching the clock fast and keeps 
 - Each fires at most once per day.
 
 ### Desktop widget
-- Small and medium WidgetKit widgets: remaining time, worked/target progress, last punch.
+- Small and medium WidgetKit widgets: a progress ring with remaining time, worked/target summary, last punch.
 - Its **Pointer** button opens the app's confirmation window — the widget itself never talks to ADP.
 
 ### Settings
-- Daily target (default **7h24**), minimum lunch (**45 min**), lunch window (**11:30–14:15**), language (**FR/EN**, FR default), notifications, and launch at login.
+- Live in the popover (Réglages section): daily target (default **7h24**), minimum lunch (**45 min**), lunch window (**11:30–14:15**), language (**FR/EN**, FR default), notifications, and launch at login.
 - Changes apply live.
 
 ### Login
@@ -46,7 +45,7 @@ A menu-bar app for **mon.adp.com** that makes punching the clock fast and keeps 
 ```bash
 cd native-app
 swift build            # build
-swift test             # 39 unit tests
+swift test             # 48 unit tests
 ```
 
 ### Install (first time)
@@ -62,7 +61,7 @@ open "/Applications/ADP Master.app"
   Xcode → Settings (⌘,) → Accounts → add your Apple ID → Manage Certificates → **Apple Development**.
   (`make-app.sh` detects and uses it automatically; see [docs/WIDGET-TROUBLESHOOTING.md](docs/WIDGET-TROUBLESHOOTING.md) if the widget does not appear in the gallery.)
 - **Widget**: right-click the Desktop → *Modifier les widgets* → search **"ADP Master"**.
-- **Launch at login**: Settings (Réglages…) → *Lancer au démarrage* (only available when running the installed `.app`; macOS may ask you to approve it in System Settings → General → Login Items).
+- **Launch at login**: popover → Réglages → *Lancer au démarrage* (only available when running the installed `.app`; macOS may ask you to approve it in System Settings → General → Login Items).
 - **Notifications**: only work when running the `.app` bundle (`swift run` skips them).
 
 ### Update (after code changes)
@@ -97,7 +96,7 @@ Quit the app from the popover footer (⏻).
 - `appOid` and `associateOID` are discovered at runtime (cached), with safe fallbacks.
 
 ### Day computation
-- `DayCore` is a faithful Swift port of the validated day logic (worked = in/out pairs + open period − lunch adjustments, longest-gap lunch detection in the 11:30–14:15 window, morning anticipation of lunch in the punch-out suggestion). **39 unit tests** pin the semantics.
+- `DayCore` is a faithful Swift port of the validated day logic (worked = in/out pairs + open period − lunch adjustments, longest-gap lunch detection in the 11:30–14:15 window, morning anticipation of lunch in the punch-out suggestion). **48 unit tests** pin the semantics.
 
 ### Widget plumbing (the hard-won parts)
 - SwiftPM doesn't link extensions the way Xcode does: the widget target passes `-e _NSExtensionMain` so the ExtensionKit XPC listener starts (without it the extension exits silently and never shows in the gallery).

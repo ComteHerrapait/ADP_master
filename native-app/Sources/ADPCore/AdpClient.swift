@@ -95,6 +95,22 @@ public struct PunchResult: Equatable {
     }
 }
 
+/// Result of `GET /time/v3/workers/{aoid}/time-off-balances`.
+public struct TimeOffBalancesResult: Equatable, Sendable {
+    /// HTTP 2xx **and** a parseable JSON body.
+    public let ok: Bool
+    /// Display string for the "Débit crédit" balance; nil when not found.
+    public let debitCredit: String?
+    /// Every balance-name-ish string seen while walking the JSON (diagnostics).
+    public let names: [String]
+
+    public init(ok: Bool, debitCredit: String?, names: [String]) {
+        self.ok = ok
+        self.debitCredit = debitCredit
+        self.names = names
+    }
+}
+
 // MARK: - Client
 
 public final class AdpClient: @unchecked Sendable {
@@ -324,6 +340,31 @@ public final class AdpClient: @unchecked Sendable {
         )
     }
 
+    // MARK: - Time off balances
+
+    public func timeOffBalancesPath(associateOID: String) -> String {
+        "/time/v3/workers/\(associateOID)/time-off-balances"
+    }
+
+    /// GET time-off-balances. Read endpoint: same headers as every other GET, no
+    /// XSRF needed. The payload shape is not documented in PROTOCOL.md, so the
+    /// parse is deliberately tolerant (`extractDebitCredit`).
+    ///
+    /// Diagnostics: exactly one line, balance NAMES only — never cookies, tokens
+    /// or the raw body.
+    public func timeOffBalances() async -> TimeOffBalancesResult {
+        let aoid = await associateOID()
+        let result = await fetch(path: timeOffBalancesPath(associateOID: aoid))
+        let parsed = AdpClient.extractDebitCredit(fromJSON: result.json)
+        AdpClient.log(
+            "[client] time-off-balances → HTTP \(result.status) · balances: [\(parsed.names.joined(separator: ", "))]"
+        )
+        guard result.ok, result.json != nil else {
+            return TimeOffBalancesResult(ok: false, debitCredit: nil, names: [])
+        }
+        return TimeOffBalancesResult(ok: true, debitCredit: parsed.debitCredit, names: parsed.names)
+    }
+
     // MARK: - Punch
 
     /// POST clock.punch. One `entryDateTime` per attempt, built from local time.
@@ -421,5 +462,151 @@ public final class AdpClient: @unchecked Sendable {
               let aoid = root["associateoid"] as? String,
               !aoid.isEmpty else { return nil }
         return aoid
+    }
+
+    // MARK: - Time off balances parsing (pure, no network)
+
+    /// Keys that make a dictionary a "balance" (case-insensitive match).
+    private static let balanceLabelKeys = ["name", "label", "type"]
+    /// Keys carrying the amount, in priority order.
+    private static let amountKeys = ["amount", "balance", "value", "hours", "timeValue"]
+    /// Keys carrying the unit, in priority order.
+    private static let unitKeys = ["unit", "uom", "unitOfMeasure"]
+
+    /// Tolerant walk over a time-off-balances payload (JSONSerialization shapes:
+    /// `[String: Any]`, `[Any]`, `NSString`, `NSNumber`).
+    ///
+    /// - `names`: every `name`/`label`/`type` string found on a balance, in walk
+    ///   order, deduplicated. Diagnostics only.
+    /// - `debitCredit`: display string of the first balance whose label matches
+    ///   "Débit crédit" (or contains "débit"/"crédit"), built from that same
+    ///   dictionary: "<amount> <unit>", else the amount, else the label.
+    ///
+    /// nil root, non-dictionary root or no balance → `(nil, [])`.
+    public static func extractDebitCredit(fromJSON json: Any?) -> (debitCredit: String?, names: [String]) {
+        guard let root = json as? [String: Any] else { return (nil, []) }
+        var names: [String] = []
+        var debitCredit: String?
+
+        walkBalances(root) { balance in
+            let labels = balanceLabels(balance)
+            for label in labels where !names.contains(label) {
+                names.append(label)
+            }
+            guard debitCredit == nil else { return }
+            for label in labels where isDebitCreditLabel(label) {
+                debitCredit = debitCreditDisplay(balance: balance, fallback: label)
+                return
+            }
+        }
+
+        return (debitCredit, names)
+    }
+
+    /// Depth-first walk; `visit` runs for every dictionary that has at least one
+    /// of `balanceLabelKeys`. Keys are visited in sorted order so the output is
+    /// deterministic (Swift dictionaries have no stable order).
+    private static func walkBalances(_ value: Any, visit: ([String: Any]) -> Void) {
+        if let dict = value as? [String: Any] {
+            if isBalance(dict) { visit(dict) }
+            for key in dict.keys.sorted() {
+                if let child = dict[key] { walkBalances(child, visit: visit) }
+            }
+        } else if let array = value as? [Any] {
+            for item in array { walkBalances(item, visit: visit) }
+        }
+    }
+
+    /// A balance = dictionary carrying at least one of name/label/type.
+    private static func isBalance(_ dict: [String: Any]) -> Bool {
+        let lowered = Set(dict.keys.map { $0.lowercased() })
+        return balanceLabelKeys.contains { lowered.contains($0) }
+    }
+
+    /// Case-insensitive lookup, first key of `keys` that exists wins.
+    private static func firstValue(forKeys keys: [String], in dict: [String: Any]) -> Any? {
+        for wanted in keys {
+            let target = wanted.lowercased()
+            if let match = dict.keys.sorted().first(where: { $0.lowercased() == target }) {
+                return dict[match]
+            }
+        }
+        return nil
+    }
+
+    /// The `name`/`label`/`type` strings of one balance, in that fixed order.
+    private static func balanceLabels(_ dict: [String: Any]) -> [String] {
+        balanceLabelKeys.compactMap { key in
+            guard let raw = firstValue(forKeys: [key], in: dict) as? String else { return nil }
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }
+    }
+
+    /// Lowercased, diacritic-stripped form: "Débit crédit" → "debit credit".
+    private static func normalizedLabel(_ string: String) -> String {
+        string
+            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+            .lowercased()
+    }
+
+    /// "Débit crédit" / "debit credit", or any label containing "débit"/"crédit".
+    private static func isDebitCreditLabel(_ label: String) -> Bool {
+        let normalized = normalizedLabel(label)
+        return normalized == "debit credit"
+            || normalized.contains("debit")
+            || normalized.contains("credit")
+    }
+
+    /// "<amount> <unit>" when both are present, else the amount, else the label.
+    private static func debitCreditDisplay(balance: [String: Any], fallback: String) -> String {
+        let amount = numberText(firstValue(forKeys: amountKeys, in: balance))
+        let unit = unitText(firstValue(forKeys: unitKeys, in: balance))
+        switch (amount, unit) {
+        case let (amount?, unit?):
+            return "\(amount) \(unit)"
+        case let (amount?, nil):
+            return amount
+        default:
+            return fallback
+        }
+    }
+
+    /// String / NSNumber → display text without trailing zeros ("7.50" → "7.5").
+    /// JSON booleans are NSNumber too, so they are rejected.
+    private static func numberText(_ value: Any?) -> String? {
+        if let string = value as? String {
+            let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return nil }
+            if let number = Double(trimmed) { return trimmedNumber(number) }
+            return trimmed
+        }
+        if let number = value as? NSNumber {
+            if CFGetTypeID(number) == CFBooleanGetTypeID() { return nil }
+            return trimmedNumber(number.doubleValue)
+        }
+        return nil
+    }
+
+    /// Double → shortest text with no trailing zeros.
+    private static func trimmedNumber(_ value: Double) -> String {
+        guard value.isFinite else { return String(value) }
+        var text = String(value) // "7.0" / "7.5" / "12.25"
+        if text.hasSuffix(".0") { text.removeLast(2) }
+        return text
+    }
+
+    /// String, or a `{ name | shortName }` dictionary (ADP unit shapes).
+    private static func unitText(_ value: Any?) -> String? {
+        if let string = value as? String {
+            let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }
+        if let dict = value as? [String: Any],
+           let name = firstValue(forKeys: ["name", "shortName"], in: dict) as? String {
+            let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }
+        return nil
     }
 }

@@ -76,7 +76,7 @@ POST https://mon.adp.com/events/time/v1/clock.punch
 | `GET /redboxapi/core/v1/version` | `{"ui":{"version":"2026.02.2.2"}}` |
 | `GET /core/v1/user-profile` | entitlement graph (session check: resp.ok) |
 | `GET /time/v2/workers/ldelcroix-hwx/time-cards` | time cards — not yet captured |
-| `GET /time/v3/workers/ldelcroix-hwx/time-off-balances` | leave balances — out of scope |
+| `GET /time/v3/workers/ldelcroix-hwx/time-off-balances` | Leave/time-off balances (used since 2026-11). **Schema still undiscovered** — the client walks the JSON tolerantly (pure static parser, unit-tested): any dictionary with a `name`/`label`/`type` counts as a balance; the "Débit crédit" balance (case/diacritic-insensitive match, also on "débit"/"crédit" alone) yields a display string "amount + unit" shown in the popover. Balance names are logged once for diagnostics — names only, never cookies/tokens. |
 | `GET /time/v3/workers/ldelcroix-hwx/time-off-requests` | leave requests — out of scope |
 
 ## 6. Observed data rules

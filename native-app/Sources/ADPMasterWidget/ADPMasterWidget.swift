@@ -10,8 +10,9 @@
 //
 // Visual design: native macOS look — the system widget material shows through
 // (`Color.clear` container background), one information column per family, a
-// secondary/tertiary label hierarchy, SF Symbols, a capsule direction chip and a
-// native `.borderedProminent` action button.
+// secondary/tertiary label hierarchy, SF Symbols, a capsule direction chip, a
+// compact progress ring (worked/target, blue while time remains, green once the
+// target is reached) and a native `.borderedProminent` action button.
 //
 // The snapshot schema is mirrored by the private `WidgetSnapshot` decoder below;
 // every field is optional-tolerant so an older file cannot crash the widget.
@@ -220,6 +221,11 @@ struct WidgetStrings {
     func workedTarget(worked: String, target: String) -> String {
         pick("Travaillé \(worked) / cible \(target)", "Worked \(worked) / target \(target)")
     }
+
+    /// Caption under the ring, e.g. "Cible 7h 24m" / "Target 7h 24m".
+    func targetLegend(_ t: String) -> String {
+        pick("Cible \(t)", "Target \(t)")
+    }
 }
 
 // MARK: - Intents (deep links only — nothing is written to ADP here)
@@ -288,7 +294,7 @@ struct ADPMasterWidgetView: View {
         }
     }
 
-    // MARK: Small (single column: label · figure · bar · footer row)
+    // MARK: Small (single column: label · ring · footer row)
 
     private var small: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -298,9 +304,16 @@ struct ADPMasterWidgetView: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
 
-                figure(size: 24)
-
-                MiniProgressBar(fraction: progressFraction, done: isDone)
+                // The ring carries both the figure (centre text) and the
+                // worked/target progress (arc), so it replaces the old hero
+                // number + linear bar pair.
+                WidgetRing(
+                    fraction: progressFraction,
+                    done: isDone,
+                    diameter: 30,
+                    label: headline
+                )
+                .frame(maxWidth: .infinity, alignment: .center)
 
                 Spacer(minLength: 0)
 
@@ -355,22 +368,43 @@ struct ADPMasterWidgetView: View {
         }
     }
 
-    // MARK: Medium (single column: header · figure · bar · info row · button)
+    // MARK: Medium (header · ring column + details/action column)
 
     private var medium: some View {
         VStack(alignment: .leading, spacing: 6) {
             if snapshot.valid {
                 header
 
-                figure(size: 30)
+                HStack(spacing: 12) {
+                    // Left column: the ring with its remaining/overtime figure
+                    // centred inside, target caption directly underneath.
+                    VStack(alignment: .leading, spacing: 3) {
+                        WidgetRing(
+                            fraction: progressFraction,
+                            done: isDone,
+                            diameter: 44,
+                            label: headline
+                        )
 
-                MiniProgressBar(fraction: progressFraction, done: isDone)
+                        Text(strings.targetLegend(DayCore.formatDuration(snapshot.target)))
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
 
-                infoRow
+                    // Right column: worked/target, last punch, primary action.
+                    VStack(alignment: .leading, spacing: 3) {
+                        workedTargetRow
 
-                Spacer(minLength: 4)
+                        mediumLastPunch
 
-                punchButton(compact: false)
+                        Spacer(minLength: 2)
+
+                        punchButton(compact: false)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
             } else {
                 loggedOutMedium
             }
@@ -409,29 +443,28 @@ struct ADPMasterWidgetView: View {
         }
     }
 
-    /// "Travaillé 4h 12m / cible 7h 24m" on the left, last punch on the right
-    /// (nothing on the right when the day has no punch yet).
-    private var infoRow: some View {
-        HStack(spacing: 6) {
-            Text(strings.workedTarget(
-                worked: DayCore.formatDuration(snapshot.worked),
-                target: DayCore.formatDuration(snapshot.target)
-            ))
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-            .minimumScaleFactor(0.75)
+    /// "Travaillé 4h 12m / cible 7h 24m" — the medium details column.
+    private var workedTargetRow: some View {
+        Text(strings.workedTarget(
+            worked: DayCore.formatDuration(snapshot.worked),
+            target: DayCore.formatDuration(snapshot.target)
+        ))
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+        .minimumScaleFactor(0.75)
+    }
 
-            Spacer(minLength: 4)
-
-            if let last = snapshot.lastPunchTime {
-                Text("→ \(last)")
-                    .font(.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .accessibilityLabel("\(strings.lastPunch) \(last)")
-            }
+    /// "→ 12:45", or nothing when the day has no punch yet.
+    @ViewBuilder
+    private var mediumLastPunch: some View {
+        if let last = snapshot.lastPunchTime {
+            Text("→ \(last)")
+                .font(.caption)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .accessibilityLabel("\(strings.lastPunch) \(last)")
         }
     }
 
@@ -460,23 +493,6 @@ struct ADPMasterWidgetView: View {
     }
 
     // MARK: Shared pieces
-
-    /// Remaining time as the hero figure, or the over-time once the target is
-    /// reached: `.green` then (positive "finished" cue), `.secondary` for the
-    /// unsynced "–".
-    private func figure(size: CGFloat) -> some View {
-        Text(headline)
-            .font(.system(size: size, weight: .semibold, design: .rounded))
-            .monospacedDigit()
-            .foregroundStyle(figureColor)
-            .lineLimit(1)
-            .minimumScaleFactor(0.55)
-    }
-
-    private var figureColor: Color {
-        guard snapshot.valid else { return .secondary }
-        return isDone ? .green : .primary
-    }
 
     /// Primary action, full width in medium, compact (small control size) in small.
     private func punchButton(compact: Bool) -> some View {
@@ -547,23 +563,44 @@ struct ADPMasterWidgetView: View {
     }
 }
 
-/// 6 pt worked/target bar: blue while time remains, green once done.
-private struct MiniProgressBar: View {
+/// Compact circular progress ring with the remaining/over-time figure centred
+/// inside it: blue while time remains, green once the target is reached.
+///
+/// The track is a faint circle; the arc is `trim(from: 0, to: fraction)` rotated
+/// so it starts at 12 o'clock and runs clockwise. Rounded caps keep the small
+/// sizes from looking clipped. The centre text scales down instead of truncating
+/// (a 30 pt ring only has ~20 pt of usable width).
+private struct WidgetRing: View {
     let fraction: Double
     let done: Bool
+    let diameter: CGFloat
+    let label: String
+
+    private var lineWidth: CGFloat { diameter >= 40 ? 5 : 4 }
 
     var body: some View {
-        GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                Capsule()
-                    .fill(Color.secondary.opacity(0.18))
+        ZStack {
+            Circle()
+                .stroke(Color.secondary.opacity(0.18), lineWidth: lineWidth)
 
-                Capsule()
-                    .fill(done ? Color.green : Color.blue)
-                    .frame(width: max(0, geo.size.width * fraction))
-            }
+            Circle()
+                .trim(from: 0, to: fraction)
+                .stroke(
+                    done ? Color.green : Color.blue,
+                    style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
+                )
+                .rotationEffect(.degrees(-90))
+
+            Text(label)
+                .font(.system(size: diameter * 0.26, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(done ? Color.green : Color.primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                .padding(.horizontal, lineWidth + 1)
         }
-        .frame(height: 6)
-        .accessibilityHidden(true)
+        .frame(width: diameter, height: diameter)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
     }
 }

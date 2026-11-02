@@ -72,6 +72,11 @@ struct Strings: Equatable {
     var punches: String { pick("Pointages du jour", "Today's punches") }
     var noPunches: String { pick("Aucun pointage aujourd'hui.", "No punches today.") }
 
+    /// "Cible 7h24" — legend shown under the ring gauge / widget ring.
+    func targetLegend(_ t: String) -> String {
+        pick("Cible \(t)", "Target \(t)")
+    }
+
     /// "Travaillé 4h 12m / cible 7h 24m"
     func workedTarget(worked: String, target: String) -> String {
         pick("Travaillé \(worked) / cible \(target)", "Worked \(worked) / target \(target)")
@@ -153,6 +158,10 @@ struct Strings: Equatable {
     var quit: String { pick("Quitter", "Quit") }
     var targetLabel: String { pick("Cible quotidienne", "Daily target") }
     var lunchLabel: String { pick("Pause déjeuner min.", "Min. lunch break") }
+    /// Label for the automatically applied lunch break.
+    var virtualLunch: String { pick("Pause auto", "Auto break") }
+    /// Balance row label in the popover ("débit/crédit" in ADP's own wording).
+    var debitCreditLabel: String { pick("Débit crédit", "Debit credit") }
     var windowLabel: String { pick("Fenêtre déjeuner", "Lunch window") }
     var langLabel: String { pick("Langue", "Language") }
     var notifyLabel: String { pick("Notifications", "Notifications") }
