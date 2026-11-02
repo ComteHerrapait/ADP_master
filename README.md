@@ -10,10 +10,11 @@ A menu-bar app for **mon.adp.com** that makes punching the clock fast and keeps 
 - Always shows your **remaining time** (`3h12`, `45m`, `OK` when the target is reached, `!` when logged out), with a status glyph that follows your progress (clock while grinding → checkmark within ±15 min of the target → overtime clock once you're past it), next to a `Synchro HH:MM` stamp telling you when ADP was last contacted.
 
 ### Popover (click the menu bar)
-- A **circular ring gauge** of worked vs. target — blue while time remains, green once you're over your target — with the remaining time (or green `+0h 12m` over-time) in the center and the target below it.
-- **A timeline of your day**: worked periods in blue, the lunch gap in orange (with its duration), the automatic lunch as a hatched "Pause auto" block, punch times as small labels, the current moment as a cursor, and a flag at your **suggested punch-out time** (which anticipates the lunch break).
-- Worked / target summary, your last punch time, and the **Débit crédit** balance from ADP when available.
-- **Pointer** button, with the predicted direction (Entrée/Sortie) shown as a chip.
+- A **circular ring gauge** of worked vs. target — blue while time remains, green once you're over your target — with the signed figure in the center (`-7h 24m` to go / green `+0h 10m` over-time), next to the worked-time hero (`7h 34m`, `sur 7h 24m de cible`, `Fin de journée : 18:08`).
+- **A timeline of your day**: worked periods in blue, the lunch gap in orange (with its duration), the automatic lunch as a hatched "Pause auto" block, `HH:MM · maintenant` at the right end.
+- Today's punches with in/out arrows and per-row durations (`2h 57m` worked, `pause 1h 18m` breaks).
+- **Pointer** button with the predicted direction (`Prochain pointage : Entrée`).
+- **Dark design, always**: the popover and widget use the fixed palette of `docs/designs/punch-assist-revised-popover.html` regardless of the system appearance.
 
 ### Punching
 - One click on **Pointer** opens an inline time editor: the time defaults to *now*, but you can **change it** before confirming (e.g. to correct a forgotten punch). The backend stores exactly what you send.
@@ -26,7 +27,7 @@ A menu-bar app for **mon.adp.com** that makes punching the clock fast and keeps 
 - Each fires at most once per day.
 
 ### Desktop widget
-- Small and medium WidgetKit widgets: a progress ring with remaining time, worked/target summary, last punch.
+- Small and medium WidgetKit widgets: a dark progress ring with the signed remaining/over-time figure, worked/target summary, last punch.
 - Its **Pointer** button opens the app's confirmation window — the widget itself never talks to ADP.
 
 ### Settings

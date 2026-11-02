@@ -8,11 +8,15 @@
 //   • The only input is the snapshot JSON the app writes (see
 //     Sources/ADPMaster/WidgetSnapshot.swift). Missing file → "not signed in".
 //
-// Visual design: native macOS look — the system widget material shows through
-// (`Color.clear` container background), one information column per family, a
-// secondary/tertiary label hierarchy, SF Symbols, a capsule direction chip, a
-// compact progress ring (worked/target, blue while time remains, green once the
-// target is reached) and a native `.borderedProminent` action button.
+// Visual design: the always-dark card of the popover mockup
+// (docs/designs/punch-assist-revised-popover.html), palette below in
+// `WidgetPalette`. Solid `#1d1d20` container background (no system material), a
+// `#f2f2f4` / `#a9a9b2` text hierarchy, one information column per family, SF
+// Symbols, a `#2c2c30` capsule direction chip, a compact progress ring
+// (worked/target — `#4f9bff` while time remains, `#34c759` once the target is
+// reached) whose centre carries the signed figure ("-3h 12m" / "+0h 10m"), and
+// a `#2f6fed` `.borderedProminent` action button (green once done). Every figure
+// is `.monospacedDigit()`.
 //
 // The snapshot schema is mirrored by the private `WidgetSnapshot` decoder below;
 // every field is optional-tolerant so an older file cannot crash the widget.
@@ -22,6 +26,43 @@ import AppIntents
 import AppKit
 import SwiftUI
 import WidgetKit
+
+// MARK: - Palette
+
+/// Fixed palette, sampled from the popover mockup
+/// (`docs/designs/punch-assist-revised-popover.html`). The widget is always
+/// dark: it never follows the system appearance, so these are opaque literals
+/// rather than semantic/asset colours.
+private enum WidgetPalette {
+    /// Card surface — the widget container background.
+    static let card = Color(hex: 0x1D1D20)
+    /// Dividers, ring track, chip fill.
+    static let track = Color(hex: 0x2C2C30)
+    /// Primary text (figures, titles).
+    static let textPrimary = Color(hex: 0xF2F2F4)
+    /// Secondary text (captions, legends, last punch).
+    static let textSecondary = Color(hex: 0xA9A9B2)
+    /// Progress arc while time remains.
+    static let ringProgress = Color(hex: 0x4F9BFF)
+    /// Primary action button fill.
+    static let buttonBlue = Color(hex: 0x2F6FED)
+    /// Done state: arc, signed "+" figure, punch button.
+    static let green = Color(hex: 0x34C759)
+}
+
+private extension Color {
+    /// Opaque sRGB colour from `0xRRGGBB`, so the palette above reads exactly
+    /// like the mockup's hex values.
+    init(hex: UInt32) {
+        self.init(
+            .sRGB,
+            red: Double((hex >> 16) & 0xFF) / 255,
+            green: Double((hex >> 8) & 0xFF) / 255,
+            blue: Double(hex & 0xFF) / 255,
+            opacity: 1
+        )
+    }
+}
 
 // MARK: - Entry point
 
@@ -287,10 +328,11 @@ struct ADPMasterWidgetView: View {
         }
         // Whole-widget link (outside the interactive buttons): "open the app".
         .widgetURL(WidgetLink.open)
-        // Let the system widget material show through — that *is* the native
-        // macOS look; a flat custom fill reads as a foreign card.
+        // Always-dark card: the mockup's solid surface, not the system widget
+        // material — the palette is tuned for `#1d1d20` and only reads correctly
+        // on it.
         .containerBackground(for: .widget) {
-            Color.clear
+            WidgetPalette.card
         }
     }
 
@@ -301,17 +343,18 @@ struct ADPMasterWidgetView: View {
             if snapshot.valid {
                 Text(isDone ? strings.overtimeLabel : strings.remaining)
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(WidgetPalette.textSecondary)
                     .lineLimit(1)
 
-                // The ring carries both the figure (centre text) and the
+                // The ring carries both the figure (signed centre text) and the
                 // worked/target progress (arc), so it replaces the old hero
-                // number + linear bar pair.
+                // number + linear bar pair. 34 pt (not 30): the signed label is
+                // one glyph wider, so the extra room keeps it legible.
                 WidgetRing(
                     fraction: progressFraction,
                     done: isDone,
-                    diameter: 30,
-                    label: headline
+                    diameter: 34,
+                    label: ringLabel
                 )
                 .frame(maxWidth: .infinity, alignment: .center)
 
@@ -349,10 +392,10 @@ struct ADPMasterWidgetView: View {
             HStack(spacing: 4) {
                 Image(systemName: "person.crop.circle.badge.exclamationmark")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(WidgetPalette.textSecondary)
                 Text(strings.loggedOut)
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(WidgetPalette.textPrimary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
@@ -360,7 +403,7 @@ struct ADPMasterWidgetView: View {
             Text("–")
                 .font(.system(size: 24, weight: .semibold, design: .rounded))
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(WidgetPalette.textSecondary)
 
             Spacer(minLength: 0)
 
@@ -383,12 +426,12 @@ struct ADPMasterWidgetView: View {
                             fraction: progressFraction,
                             done: isDone,
                             diameter: 44,
-                            label: headline
+                            label: ringLabel
                         )
 
                         Text(strings.targetLegend(DayCore.formatDuration(snapshot.target)))
                             .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(WidgetPalette.textSecondary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
                     }
@@ -423,7 +466,7 @@ struct ADPMasterWidgetView: View {
                 systemImage: isDone ? "clock.badge.checkmark" : "hourglass"
             )
             .font(.caption)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(WidgetPalette.textSecondary)
             .lineLimit(1)
 
             Spacer(minLength: 4)
@@ -435,10 +478,10 @@ struct ADPMasterWidgetView: View {
                     .font(.caption2)
                     .lineLimit(1)
             }
-            .foregroundStyle(.secondary)
+            .foregroundStyle(WidgetPalette.textSecondary)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
-            .background(Capsule().fill(.quaternary))
+            .background(Capsule().fill(WidgetPalette.track))
             .accessibilityElement(children: .combine)
         }
     }
@@ -450,7 +493,7 @@ struct ADPMasterWidgetView: View {
             target: DayCore.formatDuration(snapshot.target)
         ))
         .font(.caption)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(WidgetPalette.textSecondary)
         .lineLimit(1)
         .minimumScaleFactor(0.75)
     }
@@ -462,7 +505,7 @@ struct ADPMasterWidgetView: View {
             Text("→ \(last)")
                 .font(.caption)
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(WidgetPalette.textSecondary)
                 .lineLimit(1)
                 .accessibilityLabel("\(strings.lastPunch) \(last)")
         }
@@ -473,16 +516,16 @@ struct ADPMasterWidgetView: View {
             HStack(spacing: 6) {
                 Image(systemName: "person.crop.circle.badge.exclamationmark")
                     .font(.title3)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(WidgetPalette.textSecondary)
                 Text(strings.loggedOut)
                     .font(.headline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(WidgetPalette.textPrimary)
                     .lineLimit(1)
             }
 
             Text(strings.loggedOutPrompt)
                 .font(.caption)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(WidgetPalette.textSecondary)
                 .lineLimit(2)
                 .minimumScaleFactor(0.85)
 
@@ -495,26 +538,30 @@ struct ADPMasterWidgetView: View {
     // MARK: Shared pieces
 
     /// Primary action, full width in medium, compact (small control size) in small.
+    /// Blue `#2f6fed` while time remains, green `#34c759` once done; the label is
+    /// white on both fills.
     private func punchButton(compact: Bool) -> some View {
         Button(intent: PunchIntent()) {
             Label(strings.punch, systemImage: "clock.arrow.circlepath")
                 .font(.callout.weight(.semibold))
+                .foregroundStyle(.white)
                 .lineLimit(1)
                 .frame(maxWidth: compact ? nil : .infinity)
         }
         .buttonStyle(.borderedProminent)
-        .tint(isDone ? Color.green : Color.blue)
+        .tint(isDone ? WidgetPalette.green : WidgetPalette.buttonBlue)
     }
 
     private func logInButton(compact: Bool) -> some View {
         Button(intent: OpenAppIntent()) {
             Label(strings.logIn, systemImage: "person.crop.circle")
                 .font(.callout.weight(.semibold))
+                .foregroundStyle(.white)
                 .lineLimit(1)
                 .frame(maxWidth: compact ? nil : .infinity)
         }
         .buttonStyle(.borderedProminent)
-        .tint(.blue)
+        .tint(WidgetPalette.buttonBlue)
     }
 
     /// "→ 12:45" when a punch exists, "Aucun pointage" on a fresh day.
@@ -524,24 +571,26 @@ struct ADPMasterWidgetView: View {
             Text("→ \(last)")
                 .font(.caption2)
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(WidgetPalette.textSecondary)
                 .lineLimit(1)
                 .accessibilityLabel("\(strings.lastPunch) \(last)")
         } else {
             Text(strings.noPunch)
                 .font(.caption2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(WidgetPalette.textSecondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
         }
     }
 
-    /// "7h 24m" · "+0h 12m" over-time once the target is reached · "–" unsynced.
-    private var headline: String {
+    /// Signed centre figure of the ring: "-3h 12m" while time remains, "+0h 10m"
+    /// of over-time once the target is reached, "–" unsynced. The sign replaces
+    /// the old "Restant" / "Heures sup." caption inside the ring.
+    private var ringLabel: String {
         guard snapshot.valid else { return "–" }
         return isDone
             ? "+" + DayCore.formatDuration(max(0, snapshot.worked - snapshot.target))
-            : DayCore.formatDuration(snapshot.remaining)
+            : "-" + DayCore.formatDuration(snapshot.remaining)
     }
 
     private var isDone: Bool { snapshot.valid && snapshot.remaining <= 0 }
@@ -563,13 +612,15 @@ struct ADPMasterWidgetView: View {
     }
 }
 
-/// Compact circular progress ring with the remaining/over-time figure centred
-/// inside it: blue while time remains, green once the target is reached.
+/// Compact circular progress ring with the signed remaining/over-time figure
+/// centred inside it: `#4f9bff` while time remains, `#34c759` once the target is
+/// reached (figure and arc share that state).
 ///
-/// The track is a faint circle; the arc is `trim(from: 0, to: fraction)` rotated
-/// so it starts at 12 o'clock and runs clockwise. Rounded caps keep the small
-/// sizes from looking clipped. The centre text scales down instead of truncating
-/// (a 30 pt ring only has ~20 pt of usable width).
+/// The track is `#2c2c30`; the arc is `trim(from: 0, to: fraction)` rotated so it
+/// starts at 12 o'clock and runs clockwise. Rounded caps keep the small sizes
+/// from looking clipped. The centre text scales down instead of truncating (a
+/// 34 pt ring only has ~24 pt of usable width, and the signed label is one glyph
+/// wider than the old unsigned one).
 private struct WidgetRing: View {
     let fraction: Double
     let done: Bool
@@ -581,12 +632,12 @@ private struct WidgetRing: View {
     var body: some View {
         ZStack {
             Circle()
-                .stroke(Color.secondary.opacity(0.18), lineWidth: lineWidth)
+                .stroke(WidgetPalette.track, lineWidth: lineWidth)
 
             Circle()
                 .trim(from: 0, to: fraction)
                 .stroke(
-                    done ? Color.green : Color.blue,
+                    done ? WidgetPalette.green : WidgetPalette.ringProgress,
                     style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
                 )
                 .rotationEffect(.degrees(-90))
@@ -594,7 +645,7 @@ private struct WidgetRing: View {
             Text(label)
                 .font(.system(size: diameter * 0.26, weight: .semibold, design: .rounded))
                 .monospacedDigit()
-                .foregroundStyle(done ? Color.green : Color.primary)
+                .foregroundStyle(done ? WidgetPalette.green : WidgetPalette.textPrimary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
                 .padding(.horizontal, lineWidth + 1)

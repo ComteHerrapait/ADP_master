@@ -99,8 +99,8 @@ to confirm the extension is still registered.
 
 | Size | Content |
 |---|---|
-| Small | `Restant` + remaining (`7h 24m`, `travail terminé` once the target is reached, `–` when the snapshot is missing), an 8 pt worked/target bar (blue, green when done), and the last punch (`→ 12:45`). |
-| Medium | The same on the left, plus `Travaillé 4h 12m / cible 7h 24m`, and on the right the **Pointer / Punch** button with an Entrée/Sortie hint. |
+| Small | `Restant` + a dark progress ring (34 pt) whose center carries the signed figure (`-7h 24m` / `+0h 10m`), and the last punch (`→ 12:45`). |
+| Medium | The same ring (44 pt, `Cible 7h 24m` caption under it) on the left, plus `Travaillé 4h 12m / cible 7h 24m`, the last punch, and on the right the **Pointer / Punch** button with an Entrée/Sortie hint. |
 
 Clicking anywhere else on the widget opens the app (`adpmaster://open`).
 
@@ -173,21 +173,21 @@ a fixed white-on-blue raster cannot do.
   invalid; the text is `3h12` / `45m` while time remains, `OK` when the target is reached.
   It refreshes every 30 s while clocked in (60 s otherwise) and whenever the
   popover opens or the Mac wakes from sleep.
-- **Popover** (~330 pt): status dot (Prêt / Session expirée), remaining time,
-  `Travaillé 4h 12m / cible 7h 24m`, a **circular ring gauge** (~64 pt, blue
-  while time remains, green when the target is reached, full when `target == 0`,
-  remaining time or green "+overtime" centered, target caption below), a
-  **day timeline** (first punch → now/suggestion: solid blue worked pairs,
-  lighter blue open period, orange detected lunch gap with its duration, gray
-  other breaks, punch-time captions alternating above/below the track, a
-  hatched indigo **"Pause auto"** block for the automatic lunch, a "now" cursor
-  and a flag at the suggested punch-out, labelled with the axis start/end
-  times), suggested punch-out time when clocked in, a full-width **Pointer /
-  Punch** button with an Entrée/Sortie subtitle, today's punches (collapsed
-  disclosure), the **Débit crédit** balance row (when the ADP endpoint reports
-  one), and the lunch line (detected duration, adjustment, or "non détectée").
-  All visualizations are derived views of the same `DayResult` — no business
-  rule changes.
+- **Popover** (~340 pt, **always dark** — fixed palette from
+  `docs/designs/punch-assist-revised-popover.html`, card `#1d1d20`, text
+  `#f2f2f4`/`#a9a9b2`, blue `#4f9bff`, green `#34c759`, orange `#f5a524`):
+  status dot (Prêt / Session expirée) + Synchro, a **112 pt ring** whose center
+  carries the signed figure (`-7h 24m` while work remains, green `+0h 10m`
+  over-time once done) next to the worked-time hero (`7h 34m`, `sur 7h 24m de
+  cible`, `Fin de journée : 18:08`), a thin **day timeline** (8 pt: blue worked
+  pairs/open period, orange detected lunch gap with its duration, gray other
+  breaks, hatched indigo "Pause auto" auto-lunch block, `HH:MM · maintenant` at
+  the right end), today's punches (open by default, in/out arrows, per-row pair
+  or break durations), a full-width 44 pt **Pointer / Punch** button with the
+  `Prochain pointage : Entrée` direction line under it, the lunch line and the
+  **Débit crédit** balance row. The settings section and punch-time editor are
+  unchanged. All visualizations are derived views of the same `DayResult` — no
+  business rule changes.
 - **Punch confirmation window** (~380×200, transient): clicking **Pointer** no
   longer punches immediately — it opens a small window showing the predicted
   direction (`Pointage : Entrée` / `Sortie`) and an editable **HH:MM** field
@@ -267,7 +267,7 @@ a fixed white-on-blue raster cannot do.
 | `Sources/ADPMaster/AppState.swift` | `@MainActor ObservableObject`: status/day/settings, adaptive tick (30 s clocked in, 60 s idle) + wake-from-sleep refresh, punch confirmation flow + punch + timeout reconciliation, login presentation, `evaluateNotifications` (port of `background.js`). |
 | `Sources/ADPMaster/LoginFlow.swift` | Transient login window (`WKWebView`, 900×680), detection, cookie check, web-view destruction. |
 | `Sources/ADPMaster/PunchConfirmController.swift` | Transient punch confirmation window (SwiftUI in `NSHostingView`): direction, editable HH:MM, validation + before-last-punch warning, `PunchDecision`. Reusable by the future widget. |
-| `Sources/ADPMaster/PopoverView.swift` | Popover UI, including the progress bar and the day timeline. |
+| `Sources/ADPMaster/PopoverView.swift` | Popover UI: fixed dark palette (docs/designs/punch-assist-revised-popover.html), 112 pt signed ring + worked hero, day timeline, punch list, punch button + inline time editor, inline settings. |
 | `Sources/ADPMaster/SettingsView.swift` | Settings form (validated lunch window, live updates, launch at login via `SMAppService`). |
 | `Sources/ADPMaster/AppSettings.swift` | Codable settings (legacy-compatible decode) + `SettingsStore` (UserDefaults). |
 | `Sources/ADPMaster/Strings.swift` | All FR/EN user-facing text (FR default). No strings in views. |

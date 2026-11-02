@@ -82,10 +82,26 @@ struct Strings: Equatable {
         pick("Travaillé \(worked) / cible \(target)", "Worked \(worked) / target \(target)")
     }
 
+    /// "sur 7h 24m de cible" — sub-line under the worked figure.
+    func workedOverTarget(_ target: String) -> String {
+        pick("sur \(target) de cible", "of \(target) target")
+    }
+
+    /// "Fin de journée : 18:08" — suggested clock-out, or the last punch.
+    func endOfDay(_ time: String) -> String {
+        pick("Fin de journée : \(time)", "End of day: \(time)")
+    }
+
     /// "Sortie conseillée 17:09"
     func suggestLine(_ time: String) -> String {
         pick("Sortie conseillée \(time)", "Suggested punch-out \(time)")
     }
+
+    /// Right end of the timeline: "18:59 · maintenant".
+    var nowMarker: String { pick("maintenant", "now") }
+
+    /// "Prochain pointage :" — followed by the direction word.
+    var nextPunchLabel: String { pick("Prochain pointage :", "Next punch:") }
 
     // MARK: - Punch
 
@@ -149,6 +165,16 @@ struct Strings: Equatable {
 
     var lunchNotDetected: String { pick("Pause déjeuner non détectée",
                                         "No lunch break detected") }
+
+    /// "Pause 1h 18m" — orange label under the detected lunch gap.
+    func lunchTimelineLabel(_ duration: String) -> String {
+        pick("Pause \(duration)", "Break \(duration)")
+    }
+
+    /// "pause 1h 18m" — trailing break length on a clock-in row.
+    func breakDuration(_ duration: String) -> String {
+        pick("pause \(duration)", "break \(duration)")
+    }
 
     // MARK: - Footer / settings
 
