@@ -2,9 +2,9 @@
 //
 // Visual language is shared with the WidgetKit extension (see
 // Sources/ADPMasterWidget/ADPMasterWidget.swift): hourglass label row with a
-// direction chip, hero figure that turns green once the day is complete, a 6 pt
-// progress bar, an info row pairing worked/target with the last punch, and a
-// full-width primary `clock.arrow.circlepath` button.
+// direction chip, hero figure that turns green and shows the over-time once the
+// day is complete, a 6 pt progress bar, an info row pairing worked/target with
+// the last punch, and a full-width primary `clock.arrow.circlepath` button.
 //
 // Order: status line, remaining header + figure, progress bar, info row, day
 // timeline, suggested punch-out, punch button, today's punches, lunch line,
@@ -128,15 +128,19 @@ struct PopoverView: View {
     }
 
     /// "Restant" (hourglass) on the left, next-punch direction chip on the right —
-    /// the same header the widget's medium family uses. The chip only makes sense
-    /// for a live session, so it is hidden otherwise.
+    /// the same header the widget's medium family uses. Once the target is
+    /// reached the label switches to over-time ("Heures sup."). The chip only
+    /// makes sense for a live session, so it is hidden otherwise.
     @ViewBuilder
     private func remainingHeader(_ day: DayResult) -> some View {
         HStack(spacing: 6) {
-            Label(state.strings.remaining, systemImage: "hourglass")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+            Label(
+                day.remaining <= 0 ? state.strings.overtimeLabel : state.strings.remaining,
+                systemImage: day.remaining <= 0 ? "clock.badge.checkmark" : "hourglass"
+            )
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
 
             Spacer(minLength: 4)
 
@@ -157,11 +161,15 @@ struct PopoverView: View {
         }
     }
 
-    /// Remaining time as the hero figure; green once the day is complete, as a
-    /// positive "done" cue (same rule as the widget).
+    /// Remaining time as the hero figure, or the over-time ("+0h 12m") once the
+    /// target is reached; green then, as a positive "done" cue (same rule as the
+    /// widget).
     private func remainingFigure(_ day: DayResult) -> some View {
         let done = day.remaining <= 0
-        return Text(done ? state.strings.workedOut : DayCore.formatDuration(day.remaining))
+        let text = done
+            ? "+" + DayCore.formatDuration(max(0, day.worked - day.target))
+            : DayCore.formatDuration(day.remaining)
+        return Text(text)
             .font(.system(size: 30, weight: .semibold, design: .rounded))
             .monospacedDigit()
             .foregroundStyle(done ? Color.green : Color.primary)
@@ -446,46 +454,61 @@ struct PopoverView: View {
         .disabled(state.isPunching)
     }
 
-    /// Direction line, editable HH:MM, inline validation, then Pointer / Annuler.
-    /// Mirrors `PunchConfirmView` so both entry points behave identically.
+    /// One-row editor: editable HH:MM, an optional warning glyph, Pointer and a
+    /// compact Annuler. The direction already lives in the header chip, and
+    /// validation is carried by the primary button's enabled state, so nothing
+    /// here needs a second or third line.
+    ///
+    /// Height stability is structural rather than hard-coded: the tallest
+    /// element of the row is the primary button, which is literally the same
+    /// `.borderedProminent` + `.controlSize(.large)` control as `punchButton()`,
+    /// so the HStack is exactly as tall as the button it replaces and the
+    /// popover never resizes. The icon-only Cancel button, the 12 pt warning
+    /// slot and the `.roundedBorder` field all stay below that height.
     private func inlinePunchEditor(_ day: DayResult) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(state.strings.confirmPunchDirection(day.nextAction))
-                .font(.headline)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
+        HStack(spacing: 8) {
+            TextField("HH:MM", text: $punchTimeText)
+                .textFieldStyle(.roundedBorder)
+                .font(.system(.body, design: .monospaced))
+                .multilineTextAlignment(.center)
+                .frame(width: 80)
+                .focused($timeFieldFocused)
 
-            HStack(spacing: 8) {
-                Text(state.strings.punchTimeLabel)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                Spacer(minLength: 4)
-                TextField("HH:MM", text: $punchTimeText)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.system(.body, design: .monospaced))
-                    .multilineTextAlignment(.center)
-                    .frame(width: 80)
-                    .focused($timeFieldFocused)
-            }
-
-            punchMessageLine()
-
-            HStack(spacing: 8) {
-                Spacer(minLength: 0)
-                Button(state.strings.cancel) {
-                    isEditingPunchTime = false
-                    timeFieldFocused = false
+            // Fixed-width slot: the warning must appear/disappear without
+            // moving the buttons or changing the row height.
+            ZStack {
+                if isBeforeLastPunch {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.orange)
+                        .help(state.strings.timeBeforeLastWarning)
                 }
-                .keyboardShortcut(.cancelAction)
-
-                Button(state.isPunching ? state.strings.punching : state.strings.punchIn) {
-                    confirmPunch(day)
-                }
-                .keyboardShortcut(.defaultAction)
-                .buttonStyle(.borderedProminent)
-                .disabled(chosenPunchDate == nil || state.isPunching)
             }
+            .frame(width: 12, height: 12)
+
+            Spacer(minLength: 0)
+
+            Button {
+                confirmPunch(day)
+            } label: {
+                Label(state.isPunching ? state.strings.punching : state.strings.punchIn,
+                      systemImage: "clock.arrow.circlepath")
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .keyboardShortcut(.defaultAction)
+            .disabled(chosenPunchDate == nil || state.isPunching)
+
+            Button {
+                isEditingPunchTime = false
+                timeFieldFocused = false
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .keyboardShortcut(.cancelAction)
+            .help(state.strings.cancel)
         }
     }
 
@@ -502,25 +525,6 @@ struct PopoverView: View {
               let last = DayCore.parseISO(lastISO)
         else { return false }
         return chosen < last
-    }
-
-    /// One fixed-height row: red error, orange non-blocking warning, or nothing.
-    private func punchMessageLine() -> some View {
-        Group {
-            if chosenPunchDate == nil {
-                Text(state.strings.invalidTime)
-                    .foregroundStyle(.red)
-            } else if isBeforeLastPunch {
-                Text(state.strings.timeBeforeLastWarning)
-                    .foregroundStyle(.orange)
-            } else {
-                Color.clear
-            }
-        }
-        .font(.caption)
-        .lineLimit(1)
-        .minimumScaleFactor(0.8)
-        .frame(height: 16, alignment: .leading)
     }
 
     /// Close the editor first, then punch — the popover must be back to its

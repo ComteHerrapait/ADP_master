@@ -204,6 +204,8 @@ struct WidgetStrings {
     var worked: String { pick("Travaillé", "Worked") }
     var target: String { pick("Cible", "Target") }
     var done: String { pick("travail terminé", "work done") }
+    /// Header label once the target is reached (over-time replaces the remaining).
+    var overtimeLabel: String { pick("Heures sup.", "Over time") }
     var punch: String { pick("Pointer", "Punch") }
     var logIn: String { pick("Se connecter", "Log in") }
     var lastPunch: String { pick("Dernier pointage", "Last punch") }
@@ -291,7 +293,7 @@ struct ADPMasterWidgetView: View {
     private var small: some View {
         VStack(alignment: .leading, spacing: 4) {
             if snapshot.valid {
-                Text(strings.remaining)
+                Text(isDone ? strings.overtimeLabel : strings.remaining)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -377,14 +379,18 @@ struct ADPMasterWidgetView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 
-    /// "Restant" label on the left, next-punch direction chip on the right
-    /// (this merges what used to be a duplicated separate direction line).
+    /// "Restant" label on the left (over-time once the target is reached), next-
+    /// punch direction chip on the right (this merges what used to be a
+    /// duplicated separate direction line).
     private var header: some View {
         HStack(spacing: 6) {
-            Label(strings.remaining, systemImage: "hourglass")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+            Label(
+                isDone ? strings.overtimeLabel : strings.remaining,
+                systemImage: isDone ? "clock.badge.checkmark" : "hourglass"
+            )
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
 
             Spacer(minLength: 4)
 
@@ -455,8 +461,9 @@ struct ADPMasterWidgetView: View {
 
     // MARK: Shared pieces
 
-    /// Remaining time as the hero figure: `.green` once the day is complete
-    /// (positive "finished" cue), `.secondary` for the unsynced "–".
+    /// Remaining time as the hero figure, or the over-time once the target is
+    /// reached: `.green` then (positive "finished" cue), `.secondary` for the
+    /// unsynced "–".
     private func figure(size: CGFloat) -> some View {
         Text(headline)
             .font(.system(size: size, weight: .semibold, design: .rounded))
@@ -513,10 +520,12 @@ struct ADPMasterWidgetView: View {
         }
     }
 
-    /// "7h 24m" · "travail terminé" when the target is reached · "–" unsynced.
+    /// "7h 24m" · "+0h 12m" over-time once the target is reached · "–" unsynced.
     private var headline: String {
         guard snapshot.valid else { return "–" }
-        return isDone ? strings.done : DayCore.formatDuration(snapshot.remaining)
+        return isDone
+            ? "+" + DayCore.formatDuration(max(0, snapshot.worked - snapshot.target))
+            : DayCore.formatDuration(snapshot.remaining)
     }
 
     private var isDone: Bool { snapshot.valid && snapshot.remaining <= 0 }

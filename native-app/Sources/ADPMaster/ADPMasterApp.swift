@@ -216,14 +216,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
 /// Mirrors the extension badge text; also the safety net that bootstraps the
 /// state in case the launch notification fires before `AppState` exists.
+///
+/// The clock glyph is the same motif as the app icon (artwork/AppIcon.icns), but
+/// it is the SF Symbol and deliberately not a bitmap: a menu bar item must stay
+/// template-adaptive (it inverts with the light/dark menu bar and the highlighted
+/// state), which a raster image cannot do without shipping two variants.
 struct MenuBarLabelView: View {
     @ObservedObject var state: AppState
 
     var body: some View {
-        Text(state.menuBarLabel)
-            .help(state.menuBarTooltip)
-            .onAppear {
-                state.start()
-            }
+        HStack(spacing: 4) {
+            Image(systemName: "clock.fill")
+                .font(.system(size: 12))
+            Text(state.menuBarLabel)
+        }
+        .help(state.menuBarTooltip)
+        .onAppear {
+            state.start()
+        }
     }
 }

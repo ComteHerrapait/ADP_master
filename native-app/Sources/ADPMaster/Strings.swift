@@ -66,6 +66,9 @@ struct Strings: Equatable {
     var target: String { pick("Cible", "Target") }
     var suggest: String { pick("Sortie conseillée", "Suggested punch-out") }
     var workedOut: String { pick("travail terminé", "work done") }
+    /// Header label once the day's target is reached (over-time is shown instead
+    /// of a remaining time).
+    var overtimeLabel: String { pick("Heures sup.", "Over time") }
     var punches: String { pick("Pointages du jour", "Today's punches") }
     var noPunches: String { pick("Aucun pointage aujourd'hui.", "No punches today.") }
 

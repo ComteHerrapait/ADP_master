@@ -136,9 +136,38 @@ available on a free Apple Development account. Handy check:
 The widget has **no network code, no cookie access and no ADP auth**: it is a
 view of the snapshot, nothing more.
 
+## Artwork
+
+The app's branding is a single motif, the **clock**: the app icon (Phosphor
+"clock-fill" on a blue rounded-rect tile) and the menu bar label's SF Symbol
+`clock.fill` are the same shape. The app name is unchanged ("ADP Master").
+
+| Path | Role |
+|---|---|
+| `artwork/clock-fill.svg` | Phosphor `clock-fill` source (256×256), from `https://raw.githubusercontent.com/phosphor-icons/core/main/assets/fill/clock-fill.svg`. **Phosphor Icons, MIT License — https://phosphoricons.com**. |
+| `scripts/make-icon.swift` | Regenerates the icon: blue continuous-corner tile (`cornerRadius = size * 0.225`) + white glyph at 62% of the tile, rendered with SwiftUI `ImageRenderer` into an `.iconset`, then `iconutil -c icns`. |
+| `artwork/AppIcon.icns` | Committed output (16 → 1024 px variants). `make-app.sh` copies it to `Contents/Resources/AppIcon.icns` and declares `CFBundleIconFile` — the icon only shows from the `.app` bundle, never under `swift run`. |
+
+```bash
+cd native-app
+swift scripts/make-icon.swift   # rewrite artwork/AppIcon.icns, prints glyph source + sizes
+```
+
+The script prints `glyph: phosphor-svg` when the SVG rendered through CoreSVG
+(macOS 11+ `NSImage(contentsOf:)`) and `glyph: sf-symbol` when it fell back to
+`clock.fill` — the fallback covers a missing/unreadable SVG or a render with no
+visible pixels, so the icon can always be rebuilt offline. The `.iconset` is an
+intermediate and is deleted at the end; only the `.icns` and the `.svg` are
+committed.
+
+The menu bar item uses the SF Symbol rather than the bitmap on purpose: menu bar
+images must be template-adaptive (light/dark menu bar, highlighted state), which
+a fixed white-on-blue raster cannot do.
+
 ## What it does
 
-- **Menu bar label** mirrors the Chrome extension badge: `!` when the session is
+- **Menu bar label** mirrors the Chrome extension badge next to a small
+  `clock.fill` glyph: `!` when the session is
   invalid, `3h12` / `45m` while time remains, `OK` when the target is reached.
   It refreshes every 30 s while clocked in (60 s otherwise) and whenever the
   popover opens or the Mac wakes from sleep.
@@ -237,7 +266,9 @@ view of the snapshot, nothing more.
 | `Sources/ADPMaster/Logging.swift` | Single stdout diagnostic sink (never receives cookie values). |
 | `Sources/ADPMaster/WidgetSnapshot.swift` | Snapshot schema + `WidgetSnapshotStore` (atomic JSON written into the widget extension's sandbox container) and `AppState.publishWidgetSnapshot()` (write + `reloadAllTimelines`). |
 | `Sources/ADPMasterWidget/ADPMasterWidget.swift` | WidgetKit extension (`@main` `WidgetBundle`): small/medium views, 15 min timeline, FR/EN strings, `PunchIntent` / `OpenAppIntent` (deep links only, no ADP access). |
-| `make-app.sh` | Wraps the binaries into `build/ADP Master.app`: Info.plist (`LSUIElement`, `adpmaster://` URL scheme), embedded `ADPMasterWidgetExtension.appex` (+ its sandbox entitlements), signed with the local `Apple Development` identity (ad-hoc fallback). |
+| `artwork/` | `clock-fill.svg` (Phosphor source) + committed `AppIcon.icns`. See **Artwork**. |
+| `scripts/make-icon.swift` | Offline icon generator (`swift scripts/make-icon.swift`): SwiftUI render → `.iconset` → `iconutil`. Not part of the build. |
+| `make-app.sh` | Wraps the binaries into `build/ADP Master.app`: Info.plist (`LSUIElement`, `adpmaster://` URL scheme, `CFBundleIconFile`), `Contents/Resources/AppIcon.icns`, embedded `ADPMasterWidgetExtension.appex` (+ its sandbox entitlements), signed with the local `Apple Development` identity (ad-hoc fallback). |
 
 ## Verify
 
