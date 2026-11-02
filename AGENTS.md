@@ -16,7 +16,7 @@ Project: punch helper for mon.adp.com, in `/Users/l_delcroix/playground/adp_mast
 - Verify before claiming success: run the build/tests, show the output.
 - Code and comments in English; UI strings in FR + EN (toggle, FR default).
 - When something fails: step back and diagnose before editing. Add logging instead of guessing.
-- Keep the punch logic identical to the unit-tested `poc-extension/core.js` semantics (ported, not reinvented).
+- Keep the punch logic identical to the unit-tested `ADPCore/DayCore` semantics (spec in `docs/BUSINESS-RULES.md`; ported, not reinvented).
 
 ## Layout
 
@@ -25,4 +25,3 @@ Project: punch helper for mon.adp.com, in `/Users/l_delcroix/playground/adp_mast
 - `docs/BUSINESS-RULES.md` — time computation + notification rules (source of truth).
 - `docs/01-tooling-review.md`, `docs/03-design.md` — archival history.
 - `native-app/` — the native macOS app (SwiftPM; build/test in `native-app/README.md`).
-- `poc-extension/` — working Chrome extension v1 (MV3, punch + status + badge + notifications).

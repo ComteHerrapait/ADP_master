@@ -1,6 +1,6 @@
 # ADP Master
 
-One-click punch + live worked/remaining time on **mon.adp.com** (ADP France/EMEA, Legallais). The product is the **native macOS menu-bar app** in `native-app/`; a working Chrome extension v1 lives in `poc-extension/`.
+One-click punch + live worked/remaining time on **mon.adp.com** (ADP France/EMEA, Legallais). The product is the **native macOS menu-bar app** in `native-app/`.
 
 ## Read order (for an LLM or agent)
 
@@ -12,7 +12,6 @@ One-click punch + live worked/remaining time on **mon.adp.com** (ADP France/EMEA
 | 4 | `native-app/README.md` | macOS app: architecture, run/build/test, feature details, milestones |
 | 5 | `AGENTS.md` | Working rules for agents (delegation policy, security, conventions) |
 | — | `docs/WIDGET-TROUBLESHOOTING.md` | **Widget gallery issues**: signing, sandbox, App Group, registration commands |
-| — | `poc-extension/README.md` | Chrome extension v1 (legacy reference) |
 | — | `docs/01-tooling-review.md`, `docs/03-design.md` | **[archival]** history of prior projects/design |
 
 ## Commands (native app)
@@ -27,9 +26,9 @@ swift run adp-master   # dev run (no notifications / launch-at-login: bundle-onl
 
 ## Status
 
-- Chrome extension v1: validated end-to-end (punch works).
 - Native app **M1–M4 done**: login (WKWebView, validated live), core logic (39 tests), menu-bar UI + settings FR/EN, notifications + launch at login, punch confirmation window with editable time.
 - **M5 widget done** (P2): small + medium WidgetKit widget showing remaining time, worked/target progress and the last punch; its **Pointer** button deep-links to the app's confirmation window. The widget is a derived view of a local snapshot — no ADP access, no cookie, no auto-punch (details in `native-app/README.md`).
+- The Chrome extension v1 (validated end-to-end in 2026-11) was **removed from this repo** — the native app replaces it.
 
 ## Security (non-negotiable)
 

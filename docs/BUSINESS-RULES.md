@@ -1,6 +1,6 @@
 # Business rules — source of truth
 
-The exact spec the Swift port (`native-app/Sources/ADPCore/DayCore.swift`) must match, ported 1:1 from the unit-tested `poc-extension/core.js`. Any divergence = bug. Last verified: 2026-11-02 (39 unit tests pin these rules).
+The exact spec the Swift port (`native-app/Sources/ADPCore/DayCore.swift`) must match. Originally ported 1:1 from the Chrome extension v1's `core.js` (validated end-to-end; the extension was removed from this repo in 2026-11) — the 39 unit tests in `ADPCoreTests` now pin these rules. Any divergence = bug. Last verified: 2026-11-02.
 
 ## 1. Settings (defaults)
 

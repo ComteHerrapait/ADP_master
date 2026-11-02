@@ -4,7 +4,7 @@ SwiftPM package, no Xcode project. macOS 14+. The app is a **menu-bar-only app**
 (`LSUIElement`, no Dock icon): the whole UI is a popover opened from the menu bar
 plus a standard Settings window.
 
-M1 (login PoC) and M2 (`ADPCore`: port of `poc-extension/core.js` + API client) are
+M1 (login PoC) and M2 (`ADPCore`: port of the validated day-computation logic — see `docs/BUSINESS-RULES.md` — + API client) are
 done; M3 added the real UX: menu-bar remaining time, one-click punch, today's
 punches, lunch info, FR/EN settings (FR default). M4 adds the two UserNotifications
 alerts (same rules as the Chrome extension), the **Pointer** notification action,
@@ -183,10 +183,9 @@ view of the snapshot, nothing more.
   Stored as one JSON blob in `UserDefaults` and applied live (a blob written by an
   older version still loads: `launchAtLogin` defaults to `false`).
 - **Notifications** (UserNotifications, permission asked once at launch; denied =
-  silent no-op). Ported verbatim from `poc-extension/background.js`
-  `evaluateNotifications`, evaluated after every successful refresh, **max once
-  per day** per kind (`notify.target.<date>` / `notify.lunch.<date>` in
-  `UserDefaults`):
+  silent no-op). Same rules as the validated extension v1 (`docs/BUSINESS-RULES.md` §4),
+  evaluated after every successful refresh, **max once per day** per kind
+  (`notify.target.<date>` / `notify.lunch.<date>` in `UserDefaults`):
 
   | Kind | Condition | Content | Actions |
   |---|---|---|---|

@@ -8,6 +8,11 @@
 //   • The only input is the snapshot JSON the app writes (see
 //     Sources/ADPMaster/WidgetSnapshot.swift). Missing file → "not signed in".
 //
+// Visual design: native macOS look — the system widget material shows through
+// (`Color.clear` container background), one information column per family, a
+// secondary/tertiary label hierarchy, SF Symbols, a capsule direction chip and a
+// native `.borderedProminent` action button.
+//
 // The snapshot schema is mirrored by the private `WidgetSnapshot` decoder below;
 // every field is optional-tolerant so an older file cannot crash the widget.
 
@@ -104,6 +109,23 @@ struct WidgetSnapshot: Decodable, Equatable {
 
     /// What the widget shows when the app has never published anything.
     static let loggedOut = WidgetSnapshot()
+
+    /// Static gallery/snapshot preview data only (never read from disk, never
+    /// written): a representative mid-day state — 4h 12m worked of 7h 24m,
+    /// clocked in, punched out at 12:45, so the gallery shows a live-looking day
+    /// instead of the "not signed in" placeholder.
+    static let galleryPreview = WidgetSnapshot(
+        updatedAt: ISO8601DateFormatter().string(from: Date()),
+        lang: "fr",
+        valid: true,
+        worked: 252,
+        remaining: 192,
+        target: 444,
+        open: true,
+        nextAction: "out",
+        lastPunchTime: "12:45",
+        entriesCount: 3
+    )
 }
 
 /// Reads `<group container>/Library/Application Support/ADPMaster/snapshot.json`.
@@ -150,9 +172,9 @@ struct SnapshotProvider: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping (SnapshotEntry) -> Void) {
-        // The gallery preview has no real data: show a representative state.
+        // The gallery preview has no real data: show a representative day.
         if context.isPreview {
-            completion(SnapshotEntry(date: Date(), snapshot: .loggedOut))
+            completion(SnapshotEntry(date: Date(), snapshot: .galleryPreview))
             return
         }
         completion(SnapshotEntry(date: Date(), snapshot: SnapshotFile.read() ?? .loggedOut))
@@ -186,6 +208,9 @@ struct WidgetStrings {
     var logIn: String { pick("Se connecter", "Log in") }
     var lastPunch: String { pick("Dernier pointage", "Last punch") }
     var loggedOut: String { pick("Non connecté", "Not signed in") }
+    var loggedOutPrompt: String {
+        pick("Ouvrez ADP Master pour vous connecter.", "Open ADP Master to sign in.")
+    }
     var noPunch: String { pick("Aucun pointage", "No punch yet") }
     var clockIn: String { pick("Entrée", "Clock-in") }
     var clockOut: String { pick("Sortie", "Clock-out") }
@@ -254,108 +279,239 @@ struct ADPMasterWidgetView: View {
         }
         // Whole-widget link (outside the interactive buttons): "open the app".
         .widgetURL(WidgetLink.open)
+        // Let the system widget material show through — that *is* the native
+        // macOS look; a flat custom fill reads as a foreign card.
         .containerBackground(for: .widget) {
-            // Appearance-aware solid background: the default material can look
-            // washed out on bright wallpapers and this widget is text-heavy.
-            Color(nsColor: .controlBackgroundColor)
+            Color.clear
         }
     }
 
-    // MARK: Small
+    // MARK: Small (single column: label · figure · bar · footer row)
 
     private var small: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(strings.remaining)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-
-            Text(headline)
-                .font(.system(size: 26, weight: .semibold, design: .rounded))
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.55)
-
+        VStack(alignment: .leading, spacing: 4) {
             if snapshot.valid {
+                Text(strings.remaining)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+
+                figure(size: 24)
+
                 MiniProgressBar(fraction: progressFraction, done: isDone)
+
+                Spacer(minLength: 0)
+
+                smallFooter
+            } else {
+                loggedOutSmall
             }
-
-            Spacer(minLength: 0)
-
-            footerLine
         }
         .padding(.horizontal, 2)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 
-    // MARK: Medium
-
-    private var medium: some View {
-        HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(strings.remaining)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                Text(headline)
-                    .font(.system(size: 30, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.55)
-
-                if snapshot.valid {
-                    MiniProgressBar(fraction: progressFraction, done: isDone)
-                    Text(strings.workedTarget(
-                        worked: DayCore.formatDuration(snapshot.worked),
-                        target: DayCore.formatDuration(snapshot.target)
-                    ))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                } else {
-                    Text(strings.loggedOut)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
+    /// Compact footer: "→ 12:45" (or "Aucun pointage") + the punch button.
+    /// `ViewThatFits` keeps the time when it fits at the smallest small size and
+    /// falls back to the button alone (never a truncated pair).
+    private var smallFooter: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) {
+                compactPunchTime
                 Spacer(minLength: 0)
-                footerLine
+                punchButton(compact: true)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 0) {
+                Spacer(minLength: 0)
+                punchButton(compact: true)
+            }
+        }
+        .controlSize(.small)
+    }
 
-            VStack(spacing: 8) {
-                if snapshot.valid {
-                    Button(intent: PunchIntent()) {
-                        Label(strings.punch, systemImage: "clock")
-                            .font(.callout.weight(.semibold))
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.blue)
-                } else {
-                    Button(intent: OpenAppIntent()) {
-                        Label(strings.logIn, systemImage: "person.crop.circle")
-                            .font(.callout.weight(.semibold))
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.blue)
-                }
-
-                Text(snapshot.valid ? directionLine : strings.loggedOut)
+    private var loggedOutSmall: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 4) {
+                Image(systemName: "person.crop.circle.badge.exclamationmark")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text(strings.loggedOut)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-
-                Spacer(minLength: 0)
+                    .minimumScaleFactor(0.8)
             }
-            .frame(width: 120)
+
+            Text("–")
+                .font(.system(size: 24, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+
+            Spacer(minLength: 0)
+
+            logInButton(compact: true)
+        }
+    }
+
+    // MARK: Medium (single column: header · figure · bar · info row · button)
+
+    private var medium: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if snapshot.valid {
+                header
+
+                figure(size: 30)
+
+                MiniProgressBar(fraction: progressFraction, done: isDone)
+
+                infoRow
+
+                Spacer(minLength: 4)
+
+                punchButton(compact: false)
+            } else {
+                loggedOutMedium
+            }
         }
         .padding(.horizontal, 2)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    }
+
+    /// "Restant" label on the left, next-punch direction chip on the right
+    /// (this merges what used to be a duplicated separate direction line).
+    private var header: some View {
+        HStack(spacing: 6) {
+            Label(strings.remaining, systemImage: "hourglass")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+
+            Spacer(minLength: 4)
+
+            HStack(spacing: 3) {
+                Image(systemName: directionSymbol)
+                    .font(.system(size: 10, weight: .semibold))
+                Text(directionLabel)
+                    .font(.caption2)
+                    .lineLimit(1)
+            }
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Capsule().fill(.quaternary))
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    /// "Travaillé 4h 12m / cible 7h 24m" on the left, last punch on the right
+    /// (nothing on the right when the day has no punch yet).
+    private var infoRow: some View {
+        HStack(spacing: 6) {
+            Text(strings.workedTarget(
+                worked: DayCore.formatDuration(snapshot.worked),
+                target: DayCore.formatDuration(snapshot.target)
+            ))
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+
+            Spacer(minLength: 4)
+
+            if let last = snapshot.lastPunchTime {
+                Text("→ \(last)")
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .accessibilityLabel("\(strings.lastPunch) \(last)")
+            }
+        }
+    }
+
+    private var loggedOutMedium: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "person.crop.circle.badge.exclamationmark")
+                    .font(.title3)
+                    .foregroundStyle(.secondary)
+                Text(strings.loggedOut)
+                    .font(.headline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+
+            Text(strings.loggedOutPrompt)
+                .font(.caption)
+                .foregroundStyle(.tertiary)
+                .lineLimit(2)
+                .minimumScaleFactor(0.85)
+
+            Spacer(minLength: 4)
+
+            logInButton(compact: false)
+        }
     }
 
     // MARK: Shared pieces
+
+    /// Remaining time as the hero figure: `.green` once the day is complete
+    /// (positive "finished" cue), `.secondary` for the unsynced "–".
+    private func figure(size: CGFloat) -> some View {
+        Text(headline)
+            .font(.system(size: size, weight: .semibold, design: .rounded))
+            .monospacedDigit()
+            .foregroundStyle(figureColor)
+            .lineLimit(1)
+            .minimumScaleFactor(0.55)
+    }
+
+    private var figureColor: Color {
+        guard snapshot.valid else { return .secondary }
+        return isDone ? .green : .primary
+    }
+
+    /// Primary action, full width in medium, compact (small control size) in small.
+    private func punchButton(compact: Bool) -> some View {
+        Button(intent: PunchIntent()) {
+            Label(strings.punch, systemImage: "clock.arrow.circlepath")
+                .font(.callout.weight(.semibold))
+                .lineLimit(1)
+                .frame(maxWidth: compact ? nil : .infinity)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(isDone ? Color.green : Color.blue)
+    }
+
+    private func logInButton(compact: Bool) -> some View {
+        Button(intent: OpenAppIntent()) {
+            Label(strings.logIn, systemImage: "person.crop.circle")
+                .font(.callout.weight(.semibold))
+                .lineLimit(1)
+                .frame(maxWidth: compact ? nil : .infinity)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(.blue)
+    }
+
+    /// "→ 12:45" when a punch exists, "Aucun pointage" on a fresh day.
+    @ViewBuilder
+    private var compactPunchTime: some View {
+        if let last = snapshot.lastPunchTime {
+            Text("→ \(last)")
+                .font(.caption2)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .accessibilityLabel("\(strings.lastPunch) \(last)")
+        } else {
+            Text(strings.noPunch)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+    }
 
     /// "7h 24m" · "travail terminé" when the target is reached · "–" unsynced.
     private var headline: String {
@@ -372,33 +528,17 @@ struct ADPMasterWidgetView: View {
         return min(max(Double(snapshot.worked) / Double(snapshot.target), 0), 1)
     }
 
-    /// "→ 12:45" when a punch exists, "Aucun pointage" on a fresh day.
-    @ViewBuilder
-    private var footerLine: some View {
-        if !snapshot.valid {
-            Text(strings.loggedOut)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-        } else if let last = snapshot.lastPunchTime {
-            Text("→ \(last)")
-                .font(.caption)
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-                .accessibilityLabel("\(strings.lastPunch) \(last)")
-        } else {
-            Text(strings.noPunch)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-        }
+    /// Next punch direction, as an SF Symbol + short label.
+    private var directionSymbol: String {
+        snapshot.nextAction == "out" ? "arrow.down.circle.fill" : "arrow.up.circle.fill"
     }
 
-    /// "Entrée" / "Sortie" hint under the button (direction only, no action).
-    private var directionLine: String {
+    private var directionLabel: String {
         snapshot.nextAction == "out" ? strings.clockOut : strings.clockIn
     }
 }
 
-/// 8 pt worked/target bar: blue while time remains, green once done.
+/// 6 pt worked/target bar: blue while time remains, green once done.
 private struct MiniProgressBar: View {
     let fraction: Double
     let done: Bool
@@ -414,7 +554,7 @@ private struct MiniProgressBar: View {
                     .frame(width: max(0, geo.size.width * fraction))
             }
         }
-        .frame(height: 8)
+        .frame(height: 6)
         .accessibilityHidden(true)
     }
 }
