@@ -9,3 +9,6 @@ native-app/build/
 
 # macOS
 .DS_Store
+
+# AIR
+.air/**
