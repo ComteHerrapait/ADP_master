@@ -1,8 +1,14 @@
 // PopoverView.swift — the menu-bar popover (fixed ~330 pt wide).
 //
-// Order matches the M3 spec + P1: status line, remaining, worked/target,
-// progress bar, day timeline, suggested punch-out, punch button, today's
-// punches, lunch line, footer.
+// Visual language is shared with the WidgetKit extension (see
+// Sources/ADPMasterWidget/ADPMasterWidget.swift): hourglass label row with a
+// direction chip, hero figure that turns green once the day is complete, a 6 pt
+// progress bar, an info row pairing worked/target with the last punch, and a
+// full-width primary `clock.arrow.circlepath` button.
+//
+// Order: status line, remaining header + figure, progress bar, info row, day
+// timeline, suggested punch-out, punch button, today's punches, lunch line,
+// footer.
 // All text comes from `state.strings` (FR default, EN toggle in Settings).
 //
 // The visualizations are pure derived views of the same `DayResult`: no rule is
@@ -68,16 +74,10 @@ struct PopoverView: View {
 
     private func dayContent(_ day: DayResult) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            remainingBlock(day)
-
-            Text(state.strings.workedTarget(
-                worked: DayCore.formatDuration(day.worked),
-                target: DayCore.formatDuration(day.target)
-            ))
-            .font(.callout)
-            .foregroundStyle(.secondary)
-
+            remainingHeader(day)
+            remainingFigure(day)
             progressBar(day)
+            infoRow(day)
 
             if day.count > 0 {
                 dayTimeline(day)
@@ -88,7 +88,7 @@ struct PopoverView: View {
                     .font(.callout)
             }
 
-            punchButton(nextAction: day.nextAction)
+            punchButton()
 
             if let feedback = state.punchFeedback {
                 Text(feedback)
@@ -104,33 +104,94 @@ struct PopoverView: View {
         }
     }
 
-    private func remainingBlock(_ day: DayResult) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(state.strings.remaining)
+    /// "Restant" (hourglass) on the left, next-punch direction chip on the right —
+    /// the same header the widget's medium family uses. The chip only makes sense
+    /// for a live session, so it is hidden otherwise.
+    @ViewBuilder
+    private func remainingHeader(_ day: DayResult) -> some View {
+        HStack(spacing: 6) {
+            Label(state.strings.remaining, systemImage: "hourglass")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            Text(day.remaining > 0
-                 ? DayCore.formatDuration(day.remaining)
-                 : state.strings.workedOut)
-                .font(.system(size: 28, weight: .semibold, design: .rounded))
-                .monospacedDigit()
+                .lineLimit(1)
+
+            Spacer(minLength: 4)
+
+            if state.isSessionValid {
+                HStack(spacing: 3) {
+                    Image(systemName: directionSymbol(day))
+                        .font(.system(size: 10, weight: .semibold))
+                    Text(directionLabel(day))
+                        .font(.caption2)
+                        .lineLimit(1)
+                }
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(Capsule().fill(.quaternary))
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+
+    /// Remaining time as the hero figure; green once the day is complete, as a
+    /// positive "done" cue (same rule as the widget).
+    private func remainingFigure(_ day: DayResult) -> some View {
+        let done = day.remaining <= 0
+        return Text(done ? state.strings.workedOut : DayCore.formatDuration(day.remaining))
+            .font(.system(size: 30, weight: .semibold, design: .rounded))
+            .monospacedDigit()
+            .foregroundStyle(done ? Color.green : Color.primary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+    }
+
+    /// "Travaillé 4h 12m / cible 7h 24m" on the left, last punch time on the
+    /// right (nothing on the right when the day has no punch yet).
+    private func infoRow(_ day: DayResult) -> some View {
+        let lastPunch = day.entries.last
+            .map { DayCore.formatTime(DayCore.toMinutes(iso: $0.iso)) }
+        return HStack(spacing: 6) {
+            Text(state.strings.workedTarget(
+                worked: DayCore.formatDuration(day.worked),
+                target: DayCore.formatDuration(day.target)
+            ))
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+
+            Spacer(minLength: 4)
+
+            if let lastPunch {
+                Text("→ \(lastPunch)")
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .accessibilityLabel(state.strings.punchRow(
+                        time: lastPunch,
+                        isClockIn: (day.entries.count - 1) % 2 == 0
+                    ))
+            }
         }
     }
 
     // MARK: - Progress bar (worked vs target)
 
-    /// Worked/target ratio as a bar. `target == 0` means `remaining` is always 0
-    /// (DayCore), so the bar reads as full — "target reached" from the start.
+    /// Worked/target ratio as a 6 pt bar (same height as the widget's).
+    /// `target == 0` means `remaining` is always 0 (DayCore), so the bar reads as
+    /// full — "target reached" from the start.
     private func progressBar(_ day: DayResult) -> some View {
         let raw = Double(day.worked) / Double(max(day.target, 1))
         let fraction = day.target == 0 ? 1 : min(max(raw, 0), 1)
         let done = day.remaining <= 0
         return GeometryReader { geo in
             ZStack(alignment: .leading) {
-                RoundedRectangle(cornerRadius: 4)
+                RoundedRectangle(cornerRadius: 3)
                     .fill(Color.secondary.opacity(0.15))
 
-                RoundedRectangle(cornerRadius: 4)
+                RoundedRectangle(cornerRadius: 3)
                     .fill(done ? Color.green : Color.blue)
                     .frame(width: geo.size.width * fraction)
 
@@ -141,7 +202,7 @@ struct PopoverView: View {
                     .offset(x: max(0, geo.size.width - 2))
             }
         }
-        .frame(height: 10)
+        .frame(height: 6)
         // Recomputed `fraction` on each refresh drives the animation.
         .animation(.easeInOut(duration: 0.4), value: fraction)
         .help("\(state.strings.worked) \(DayCore.formatDuration(day.worked)) / "
@@ -329,24 +390,28 @@ struct PopoverView: View {
         return best.index
     }
 
-    private func punchButton(nextAction: String) -> some View {
+    /// Full-width primary action. The direction ("Entrée" / "Sortie") now lives
+    /// in the header chip, so the button carries a single line + SF Symbol.
+    private func punchButton() -> some View {
         Button {
             state.startPunchFlow()
         } label: {
-            VStack(spacing: 1) {
-                Text(state.isPunching ? state.strings.punching : state.strings.punchIn)
-                    .font(.headline)
-                if !state.isPunching {
-                    Text(nextAction == "in" ? state.strings.subIn : state.strings.subOut)
-                        .font(.caption)
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 4)
+            Label(state.isPunching ? state.strings.punching : state.strings.punchIn,
+                  systemImage: "clock.arrow.circlepath")
+                .frame(maxWidth: .infinity)
         }
         .buttonStyle(.borderedProminent)
         .controlSize(.large)
         .disabled(state.isPunching)
+    }
+
+    /// Next punch direction, as an SF Symbol + short label (widget parity).
+    private func directionSymbol(_ day: DayResult) -> String {
+        day.nextAction == "out" ? "arrow.down.circle.fill" : "arrow.up.circle.fill"
+    }
+
+    private func directionLabel(_ day: DayResult) -> String {
+        day.nextAction == "out" ? state.strings.subOut : state.strings.subIn
     }
 
     private func punchesSection(_ day: DayResult) -> some View {
@@ -396,7 +461,7 @@ struct PopoverView: View {
             Button {
                 state.presentLogin()
             } label: {
-                Label(state.strings.connect, systemImage: "person.crop.circle")
+                Label(state.strings.connect, systemImage: "person.crop.circle.badge.exclamationmark")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
