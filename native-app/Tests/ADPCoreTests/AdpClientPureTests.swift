@@ -56,8 +56,10 @@ final class AdpClientPureTests: XCTestCase {
     }
 
     func testPunchPayloadEncodesToValidJSON() throws {
-        let data = try XCTUnwrap(
-            AdpClient.punchPayloadData(associateOID: associateOID, entryDateTime: entryDateTime)
+        // Same encoding as `AdpClient.fetch` uses for the POST body.
+        let data = try JSONSerialization.data(
+            withJSONObject: AdpClient.punchPayload(associateOID: associateOID, entryDateTime: entryDateTime),
+            options: [.sortedKeys]
         )
         let decoded = try XCTUnwrap(
             JSONSerialization.jsonObject(with: data) as? [String: Any]
@@ -78,30 +80,19 @@ final class AdpClientPureTests: XCTestCase {
     }
 
     func testInterpretPunchComplete() {
-        let verdict = AdpClient.interpretPunch(status: 200, json: response(codeValue: "complete"))
-        XCTAssertTrue(verdict.ok)
-        XCTAssertNil(verdict.error)
-        XCTAssertEqual(verdict.status, 200)
+        XCTAssertTrue(AdpClient.interpretPunch(status: 200, json: response(codeValue: "complete")))
     }
 
     func testInterpretPunchOtherStatusCode() {
-        let verdict = AdpClient.interpretPunch(status: 200, json: response(codeValue: "incomplete"))
-        XCTAssertFalse(verdict.ok)
-        XCTAssertEqual(verdict.error, "not_complete")
-        XCTAssertEqual(verdict.status, 200)
+        XCTAssertFalse(AdpClient.interpretPunch(status: 200, json: response(codeValue: "incomplete")))
     }
 
     func testInterpretPunchNon200() {
-        let verdict = AdpClient.interpretPunch(status: 500, json: response(codeValue: "complete"))
-        XCTAssertFalse(verdict.ok)
-        XCTAssertNotNil(verdict.error)
-        XCTAssertEqual(verdict.status, 500)
+        XCTAssertFalse(AdpClient.interpretPunch(status: 500, json: response(codeValue: "complete")))
     }
 
     func testInterpretPunchUnparseableBody() {
-        let verdict = AdpClient.interpretPunch(status: 200, json: nil)
-        XCTAssertFalse(verdict.ok)
-        XCTAssertEqual(verdict.error, "not_complete")
+        XCTAssertFalse(AdpClient.interpretPunch(status: 200, json: nil))
     }
 
     // MARK: - Discovery
@@ -138,13 +129,5 @@ final class AdpClientPureTests: XCTestCase {
         XCTAssertEqual(AdpClient.identityPath, "/redboxapi/identity/v1/self?isFuse=true")
         XCTAssertEqual(AdpClient.sessionCookieName, "EMEASMSESSION")
         XCTAssertEqual(AdpClient.xsrfCookieName, "XSRF-TOKEN")
-    }
-
-    func testClockEntriesPath() {
-        let client = AdpClient(session: .shared, defaults: UserDefaults(suiteName: "adpcore.tests")!)
-        XCTAssertEqual(
-            client.clockEntriesPath(associateOID: "ldelcroix-hwx"),
-            "/time/v2/workers/ldelcroix-hwx/clock-entries"
-        )
     }
 }

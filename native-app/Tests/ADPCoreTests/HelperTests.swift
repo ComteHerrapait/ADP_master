@@ -19,13 +19,6 @@ final class HelperTests: XCTestCase {
         XCTAssertEqual(DayCore.formatDuration(435), "7h 15m")
     }
 
-    func testFormatDurationRounding() {
-        // JS Math.round: .5 rounds up.
-        XCTAssertEqual(DayCore.formatDuration(65.4), "1h 05m")
-        XCTAssertEqual(DayCore.formatDuration(59.5), "1h 00m")
-        XCTAssertEqual(DayCore.formatDuration(Double(444)), "7h 24m")
-    }
-
     // MARK: - parseHHMM
 
     func testParseHHMM() {

@@ -37,16 +37,9 @@ struct ADPMasterApp: App {
     }
 }
 
-/// Notification identifiers shared by the delegate (registration/dispatch) and
-/// `AppState` (which posts the notifications).
+/// Notification availability shared by the delegate and `AppState` (which
+/// posts the notifications).
 enum PunchNotification {
-    /// Category carrying the two actions.
-    static let categoryID = "PUNCH"
-    /// Action that actually punches (mirrors the extension's "Pointer" button).
-    static let punchActionID = "PUNCH"
-    /// Action that opens mon.adp.com in the default browser.
-    static let openActionID = "OPEN"
-
     /// `UNUserNotificationCenter.current()` is unusable when the process has no
     /// bundle identifier (a bare `swift run` binary): every notification path is
     /// skipped there instead of trapping. Same condition as `SMAppService`.
@@ -57,27 +50,18 @@ enum PunchNotification {
 
 /// `adpmaster://` deep links (declared in the bundle's `CFBundleURLTypes`).
 ///
-/// The widget only ever links: `punch` opens the app's confirmation window,
-/// `open` just raises the app. No deep link punches by itself.
+/// The widget is display-only: its single link, `open`, just raises the app.
+/// No deep link punches.
 enum URLScheme {
     static let name = "adpmaster"
-    static let punch = "adpmaster://punch"
-    static let open = "adpmaster://open"
 }
 
 /// Belt and braces with `LSUIElement`: a bare SwiftPM binary has no Info.plist,
 /// so the activation policy is set in code too.
 ///
 /// M4: also the `UNUserNotificationCenter` delegate, so a click on a
-/// notification action reaches `AppState`.
+/// notification banner opens ADP.
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
-
-    /// Set by `AppState.start()` once the delegate exists.
-    weak var appState: AppState?
-
-    /// Deep links received before `AppState` exists (cold launch from the
-    /// widget). Replayed by `flushPendingURLs()`.
-    private var pendingPunchRequest = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         #if DEBUG_MODE
@@ -92,44 +76,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     // MARK: - URL scheme (`adpmaster://…`)
 
-    /// Widget deep links. `punch` opens the confirmation window (the widget can
-    /// never punch on its own); anything else just brings the app forward.
+    /// Widget deep links (`open`, or anything unknown): bring the app forward.
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls {
             handle(url)
         }
     }
 
+    /// Only activates the app: the popover is menu-bar driven, so there is no
+    /// route to dispatch and nothing is ever punched from a URL.
     private func handle(_ url: URL) {
         guard url.scheme?.lowercased() == URLScheme.name else { return }
-        // `adpmaster://punch` → host "punch"; tolerate a `adpmaster:punch` form.
+        // `adpmaster://open` → host "open"; tolerate a `adpmaster:open` form.
         let route = (url.host ?? url.path).lowercased()
         logLine("[app] url: adpmaster://\(route)")
-
-        switch route {
-        case "punch":
-            guard let appState else {
-                // Cold launch: deliver once `AppState.start()` has run.
-                pendingPunchRequest = true
-                return
-            }
-            Task { @MainActor in
-                await appState.handleExternalPunchRequest()
-            }
-        default:
-            // "open" and anything unknown: the popover is menu-bar driven, so
-            // activation is all there is to do.
-            NSApp.activate(ignoringOtherApps: true)
-        }
-    }
-
-    /// Replays a deep link that arrived before the state was ready.
-    func flushPendingURLs() {
-        guard pendingPunchRequest, let appState else { return }
-        pendingPunchRequest = false
-        Task { @MainActor in
-            await appState.handleExternalPunchRequest()
-        }
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     /// Release: the login window closing must never quit the app.
@@ -154,44 +115,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         let center = UNUserNotificationCenter.current()
         center.delegate = self
 
-        // Categories are registered before AppState exists, so the titles are
-        // read straight from the persisted language.
-        AppDelegate.registerCategories(strings: Strings(lang: SettingsStore.load().lang))
-
         center.requestAuthorization(options: [.alert, .sound]) { granted, error in
             let detail = error.map { "error: \($0.localizedDescription)" } ?? "no error"
             logLine("[notif] authorization granted: \(granted) · \(detail)")
         }
     }
 
-    /// (Re)declares the "PUNCH" category; also called when the language changes
-    /// so the action titles follow without a restart.
-    static func registerCategories(strings: Strings) {
-        guard PunchNotification.isAvailable else { return }
-
-        let punch = UNNotificationAction(
-            identifier: PunchNotification.punchActionID,
-            title: strings.notifTargetPunch,
-            options: []
-        )
-        let open = UNNotificationAction(
-            identifier: PunchNotification.openActionID,
-            title: strings.notifTargetOpen,
-            options: []
-        )
-        UNUserNotificationCenter.current().setNotificationCategories([
-            UNNotificationCategory(
-                identifier: PunchNotification.categoryID,
-                actions: [punch, open],
-                intentIdentifiers: [],
-                options: []
-            )
-        ])
-    }
-
-    /// A notification action is a user action: this is the only path that
-    /// punches without the popover being visible (same exception as the
-    /// extension's "Pointer" button).
+    /// Notifications carry no actions (nothing punches from a notification):
+    /// a plain click on the banner opens ADP, like the extension's
+    /// `chrome.notifications.onClicked`. Dismissal does nothing.
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse,
@@ -200,22 +132,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         let action = response.actionIdentifier
         logLine("[notif] action: \(action)")
 
-        switch action {
-        case PunchNotification.punchActionID:
-            Task { @MainActor [weak self] in
-                await self?.appState?.punch()
-            }
-        case PunchNotification.openActionID, UNNotificationDefaultActionIdentifier:
-            // Plain click on the banner: open ADP, like the extension's
-            // `chrome.notifications.onClicked`.
+        if action == UNNotificationDefaultActionIdentifier {
             Task { @MainActor in
                 if let url = URL(string: AdpClient.referer) {
                     NSWorkspace.shared.open(url)
                 }
             }
-        default:
-            // Dismissed: nothing to do.
-            break
         }
         completionHandler()
     }

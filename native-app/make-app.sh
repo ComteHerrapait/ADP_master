@@ -12,9 +12,9 @@
 #
 # P2 adds a WidgetKit extension, embedded the way Xcode would do it:
 #   ADP Master.app/Contents/PlugIns/ADPMasterWidgetExtension.appex
-# The widget reads the snapshot JSON the app writes and its Pointer button only
-# opens `adpmaster://punch` — the app's confirmation window. The URL scheme is
-# declared in the app's Info.plist.
+# The widget is display-only: it reads the snapshot JSON the app writes, and a
+# tap opens `adpmaster://open` (raises the app). The URL scheme is declared in
+# the app's Info.plist.
 #
 # SIGNING (required for the widget): macOS refuses to register a widget
 # extension that is unsigned or ad-hoc signed, and refuses an UNSANDBOXED .appex

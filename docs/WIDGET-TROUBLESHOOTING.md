@@ -47,7 +47,7 @@ Fallback without an identity: ad-hoc + loud warning (widget will not register).
 - The app (`WidgetSnapshotStore`) writes and the widget (`SnapshotFile`, a mirrored copy) reads `FileManager.containerURL(forSecurityApplicationGroupIdentifier: "Y5M72SD82P.com.legallais.adpmaster")` + `Library/Application Support/ADPMaster/snapshot.json` → `~/Library/Group Containers/Y5M72SD82P.com.legallais.adpmaster/Library/Application Support/ADPMaster/snapshot.json`. (Earlier the widget read its own sandbox Application Support instead — a mismatch, now fixed.)
 - Fallback if the group does not resolve: the widget's own sandbox container (`~/Library/Containers/com.legallais.adpmaster.widget/Data/Library/Application Support/ADPMaster/…`). The app builds that path explicitly; the sandboxed widget gets it from `homeDirectoryForCurrentUser`.
 - The widget NEVER touches ADP (no network, no cookies). Snapshot = times/ints/lang only.
-- Widget Pointer button → deep link `adpmaster://punch` → app opens its confirmation window → punch only on user click.
+- The widget is display-only: a tap opens `adpmaster://open` (raises the app). Punching happens only from the popover.
 
 ## Registration / gallery refresh
 

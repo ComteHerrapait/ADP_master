@@ -44,10 +44,6 @@ final class AppState: ObservableObject {
         didSet {
             guard settings != oldValue else { return }
             SettingsStore.save(settings)
-            // Notification action titles must follow a language switch too.
-            if settings.lang != oldValue.lang {
-                AppDelegate.registerCategories(strings: Strings(lang: settings.lang))
-            }
             // Settings take effect immediately in the popover.
             recomputeDay()
             // The widget mirrors `day`, so a target/lunch change must reach it
@@ -84,7 +80,6 @@ final class AppState: ObservableObject {
     // MARK: - Private state
 
     private var loginFlow: LoginFlowController?
-    private var punchConfirm: PunchConfirmController?
     private var refreshLoop: Task<Void, Never>?
     private var feedbackClear: Task<Void, Never>?
     private var launchObserver: AnyCancellable?
@@ -183,7 +178,7 @@ final class AppState: ObservableObject {
         guard day.remaining > 0 else { return "OK" }
         let hours = day.remaining / 60
         let minutes = day.remaining % 60
-        return hours > 0 ? "\(hours)h\(Self.twoDigits(minutes))" : "\(minutes)m"
+        return hours > 0 ? "\(hours)h\(DayCore.pad(minutes))" : "\(minutes)m"
     }
 
     var menuBarTooltip: String {
@@ -194,22 +189,12 @@ final class AppState: ObservableObject {
         return "\(strings.appName) — \(strings.remaining) : \(DayCore.formatDuration(day.remaining))"
     }
 
-    private static func twoDigits(_ value: Int) -> String {
-        value < 10 ? "0\(value)" : "\(value)"
-    }
-
     // MARK: - Lifecycle
 
     /// Probe the session, present the login window if needed, then start ticking.
     func start() {
         guard !didStart else { return }
         didStart = true
-        // The AppDelegate dispatches notification actions (Punch / Open) and
-        // needs a way back to the state.
-        (NSApp.delegate as? AppDelegate)?.appState = self
-        // A widget deep link that launched the app arrived before this state
-        // existed; deliver it now that the punching path is wired.
-        (NSApp.delegate as? AppDelegate)?.flushPendingURLs()
         #if DEBUG_MODE
         // Offline: no probe, no login window, no refresh loop. The day is
         // computed from the fake entries and the simulated clock only.
@@ -261,7 +246,7 @@ final class AppState: ObservableObject {
 
         let result = await client.status()
         apply(result)
-        log("[app] refresh → valid: \(result.valid) · HTTP \(result.httpStatus) · entries: \(result.entries.count)")
+        logLine("[app] refresh → valid: \(result.valid) · HTTP \(result.httpStatus) · entries: \(result.entries.count)")
         #endif
     }
 
@@ -321,7 +306,7 @@ final class AppState: ObservableObject {
             defer { self.debitCreditTask = nil }
 
             let result = await self.client.timeOffBalances()
-            self.log("[app] debit-credit → ok: \(result.ok)")
+            logLine("[app] debit-credit → ok: \(result.ok)")
             guard result.ok else { return }
 
             self.debitCreditText = result.debitCredit
@@ -351,101 +336,19 @@ final class AppState: ObservableObject {
 
     // MARK: - Punch
 
-    /// Entry point for the widget's **Pointer** button (`adpmaster://punch`).
-    ///
-    /// The widget never punches: this is a deep link, and it opens the exact same
-    /// confirmation window as the popover button, so the rule "never write to ADP
-    /// without an explicit click in the app" still holds.
-    ///
-    /// A cold-start URL event can arrive before the very first probe, where
-    /// `status == nil` means "not yet known" rather than "session expired": probe
-    /// (or wait for the launch probe) first, then decide, so the user is not sent
-    /// to the login window by mistake.
-    func handleExternalPunchRequest() async {
-        await awaitFirstStatus()
-        if status == nil {
-            await refreshStatus()
-        }
-        if isSessionValid {
-            startPunchFlow()
-        } else {
-            presentLogin()
-        }
-    }
-
-    /// Waits for an in-flight launch probe instead of treating `status == nil`
-    /// as invalid. Bounded (~6 s) so a hung refresh still falls through to
-    /// `refreshStatus()`, which is a no-op while one is running.
-    private func awaitFirstStatus() async {
-        for _ in 0..<20 {
-            guard status == nil, isRefreshing else { return }
+    /// Polls every 300 ms until no refresh is in flight; false if `attempts`
+    /// polls all saw one running.
+    private func waitForRefreshToEnd(attempts: Int) async -> Bool {
+        for _ in 0..<attempts {
+            guard isRefreshing else { return true }
             try? await Task.sleep(nanoseconds: 300_000_000)
         }
-    }
-
-    /// Popover **Pointer** button: capture the predicted direction and open the
-    /// confirmation window instead of punching straight away. The punch itself
-    /// runs from `punch(at:)` once the user confirms.
-    func startPunchFlow() {
-        guard !isPunching else { return }
-
-        guard isSessionValid else {
-            lastError = strings.sessionExpired
-            presentLogin()
-            return
-        }
-
-        // A window is already up (double click) — just raise it, no second punch.
-        if let punchConfirm {
-            punchConfirm.bringToFront()
-            return
-        }
-
-        // The day is normally already computed; if a tick is between two states,
-        // recompute so the Entrée/Sortie label matches parity.
-        if day == nil {
-            recomputeDay()
-        }
-        guard let day else { return }
-
-        let nextAction = day.nextAction
-        let now = currentDate()
-        let initialTime = DayCore.formatTime(
-            DayCore.minutesSinceMidnight(now, calendar: .current, timeZone: .current)
-        )
-
-        let controller = PunchConfirmController(
-            direction: nextAction,
-            initialTime: initialTime,
-            lastPunchISO: day.entries.last?.iso,
-            strings: strings
-        ) { [weak self] decision in
-            Task { @MainActor in
-                self?.handlePunchDecision(decision, nextAction: nextAction)
-            }
-        }
-        punchConfirm = controller
-        controller.show()
-    }
-
-    private func handlePunchDecision(_ decision: PunchDecision?, nextAction: String) {
-        punchConfirm = nil
-        // nil = manual window close → same as cancel, nothing is punched.
-        guard case .confirm(let date) = decision else { return }
-        Task { @MainActor in
-            await punch(at: date, nextAction: nextAction)
-        }
-    }
-
-    /// Notification **Pointer** action: punch now, no confirmation window — the
-    /// notification click is already an explicit user action.
-    func punch() async {
-        await punch(at: currentDate())
+        return false
     }
 
     /// One punch at `date`, never automatic.
     ///
-    /// `nextAction` is the direction the confirmation window showed the user;
+    /// `nextAction` is the direction the popover editor showed the user;
     /// nil → predicted from the current day (notification path).
     func punch(at date: Date, nextAction captured: String? = nil) async {
         guard !isPunching else { return }
@@ -470,7 +373,7 @@ final class AppState: ObservableObject {
         clearFeedback()
         let result = await client.punch(now: date)
         isPunching = false
-        log("[app] punch → ok: \(result.ok) · HTTP \(result.status.map(String.init) ?? "-") · error: \(result.error ?? "none")")
+        logLine("[app] punch → ok: \(result.ok) · HTTP \(result.status.map(String.init) ?? "-") · error: \(result.error ?? "none")")
 
         if result.ok {
             await reportSuccess(result, nextAction: nextAction)
@@ -496,12 +399,13 @@ final class AppState: ObservableObject {
         #endif
     }
 
-    private func reportSuccess(_ result: PunchResult, nextAction: String) async {
+    private func successMessage(_ result: PunchResult, nextAction: String) -> String {
         let time = DayCore.formatTime(DayCore.toMinutes(iso: result.entryDateTime))
-        let message = nextAction == "in"
-            ? strings.punchOkIn(time)
-            : strings.punchOkOut(time)
-        setFeedback(message, isError: false)
+        return nextAction == "in" ? strings.punchOkIn(time) : strings.punchOkOut(time)
+    }
+
+    private func reportSuccess(_ result: PunchResult, nextAction: String) async {
+        setFeedback(successMessage(result, nextAction: nextAction), isError: false)
         // The 60 s tick may be in flight; its result predates the punch, so wait
         // for it to land and fetch once more instead of showing stale times.
         await refreshStatusEventually()
@@ -509,13 +413,8 @@ final class AppState: ObservableObject {
 
     /// Refresh, waiting out a concurrent refresh (which `refreshStatus` drops).
     private func refreshStatusEventually(attempts: Int = 10) async {
-        for _ in 0..<attempts {
-            if isRefreshing {
-                try? await Task.sleep(nanoseconds: 300_000_000)
-                continue
-            }
+        if await waitForRefreshToEnd(attempts: attempts) {
             await refreshStatus()
-            return
         }
     }
 
@@ -541,10 +440,7 @@ final class AppState: ObservableObject {
         }
 
         if check.entries.contains(where: { $0.entryDateTime == result.entryDateTime }) {
-            let time = DayCore.formatTime(DayCore.toMinutes(iso: result.entryDateTime))
-            let confirmed = nextAction == "in"
-                ? strings.punchOkIn(time)
-                : strings.punchOkOut(time)
+            let confirmed = successMessage(result, nextAction: nextAction)
             setFeedback("\(strings.punchConfirmedTimeout) \(confirmed)", isError: false)
         } else {
             setFeedback(strings.punchFailedTimeout, isError: true)
@@ -576,7 +472,7 @@ final class AppState: ObservableObject {
         let strings = self.strings
         let defaults = UserDefaults.standard
 
-        // Target reached: offer to punch out (background.js "Objectif atteint").
+        // Target reached: remind to punch out (background.js "Objectif atteint").
         if settings.notifyEnabled, day.open, day.remaining <= 0 {
             let key = Self.targetNotifyPrefix + day.today
             if defaults.object(forKey: key) == nil {
@@ -584,7 +480,6 @@ final class AppState: ObservableObject {
                 content.title = strings.notifTargetTitle
                 content.body = strings.notifTargetBody(DayCore.formatDuration(day.target))
                 content.sound = .default
-                content.categoryIdentifier = PunchNotification.categoryID
                 post(
                     identifier: "punchOut." + day.today,
                     content: content,
@@ -637,7 +532,7 @@ final class AppState: ObservableObject {
             }
         }
         defaults.set(Date(), forKey: gateKey)
-        log("[notif] posted \(identifier)")
+        logLine("[notif] posted \(identifier)")
     }
 
     // MARK: - Feedback
@@ -656,13 +551,6 @@ final class AppState: ObservableObject {
     private func clearFeedback() {
         feedbackClear?.cancel()
         punchFeedback = nil
-    }
-
-    // MARK: - Logging
-
-    /// Diagnostics only — never contains cookie values, tokens or passwords.
-    private func log(_ message: String) {
-        logLine(message)
     }
 
     // MARK: - Login
@@ -688,7 +576,7 @@ final class AppState: ObservableObject {
     private func loginDidFinish(success: Bool) {
         loginFlow = nil
         isLoggingIn = false
-        log("[app] login finished success=\(success)")
+        logLine("[app] login finished success=\(success)")
         guard success else { return }
 
         Task { @MainActor in

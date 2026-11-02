@@ -34,12 +34,6 @@ public struct DaySettings: Equatable, Sendable {
         lunchWindowStart: "11:30",
         lunchWindowEnd: "14:15"
     )
-
-    /// `targetHours * 60 + targetMinutes`, kept for parity with the extension
-    /// settings (`background.js` buildStatus: `s.targetHours * 60 + s.targetMinutes`).
-    public static func targetMinutes(hours: Int, minutes: Int) -> Int {
-        hours * 60 + minutes
-    }
 }
 
 /// One punch as returned by `GET /time/v2/workers/{aoid}/clock-entries`.
@@ -74,6 +68,9 @@ public struct DayResult: Equatable, Sendable {
     public let target: Int
     /// Longest out→in gap touching the lunch window, nil when none was seen.
     public let lunchDetected: Int?
+    /// Index in the sorted punches of the out punch opening that gap (the gap is
+    /// `[index, index + 1]`), nil when `lunchDetected` is nil.
+    public let lunchGapIndex: Int?
     public let lunchAdjust: Int
     public let open: Bool
     /// Minutes since midnight of the last punch when `open` is true.
@@ -92,6 +89,7 @@ public struct DayResult: Equatable, Sendable {
         remaining: Int,
         target: Int,
         lunchDetected: Int?,
+        lunchGapIndex: Int?,
         lunchAdjust: Int,
         open: Bool,
         openStart: Int?,
@@ -106,6 +104,7 @@ public struct DayResult: Equatable, Sendable {
         self.remaining = remaining
         self.target = target
         self.lunchDetected = lunchDetected
+        self.lunchGapIndex = lunchGapIndex
         self.lunchAdjust = lunchAdjust
         self.open = open
         self.openStart = openStart

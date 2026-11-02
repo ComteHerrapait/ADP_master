@@ -21,6 +21,7 @@ final class DayCoreTests: XCTestCase {
         XCTAssertEqual(day.worked, 435)
         XCTAssertEqual(day.remaining, 9)
         XCTAssertEqual(day.lunchDetected, 45)
+        XCTAssertEqual(day.lunchGapIndex, 1)
         XCTAssertEqual(day.lunchAdjust, 0)
         XCTAssertEqual(day.open, false)
         XCTAssertEqual(day.nextAction, "in")

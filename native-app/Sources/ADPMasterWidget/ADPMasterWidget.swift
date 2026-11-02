@@ -2,67 +2,23 @@
 //
 // Hard constraints, by design:
 //   • The widget NEVER talks to ADP: no URLSession, no cookie store, no auth.
-//   • The widget NEVER punches. Its Pointer button is a deep link
-//     (`adpmaster://punch`) that opens the app's confirmation window; the punch
-//     only happens after the user clicks in that window.
-//   • The only input is the snapshot JSON the app writes (see
-//     Sources/ADPMaster/WidgetSnapshot.swift). Missing file → "not signed in".
+//   • The widget NEVER punches: it is display-only. A tap anywhere opens the
+//     app (`adpmaster://open`); punching happens only from the popover.
+//   • The only input is the snapshot JSON the app writes (schema and path in
+//     Sources/ADPCore/WidgetSnapshot.swift). Missing/undecodable → "not signed in".
 //
 // Visual design: the always-dark card of the popover mockup
-// (docs/designs/punch-assist-revised-popover.html), palette below in
-// `WidgetPalette`. Solid `#1d1d20` container background (no system material), a
+// (docs/designs/punch-assist-revised-popover.html), palette in ADPCore
+// `Palette`. Solid `#1d1d20` container background (no system material), a
 // `#f2f2f4` / `#a9a9b2` text hierarchy, one information column per family, SF
 // Symbols, a `#2c2c30` capsule direction chip, a compact progress ring
 // (worked/target — `#4f9bff` while time remains, `#34c759` once the target is
-// reached) whose centre carries the signed figure ("-3h 12m" / "+0h 10m"), and
-// a `#2f6fed` `.borderedProminent` action button (green once done). Every figure
-// is `.monospacedDigit()`.
-//
-// The snapshot schema is mirrored by the private `WidgetSnapshot` decoder below;
-// every field is optional-tolerant so an older file cannot crash the widget.
+// reached) whose centre carries the signed figure ("-3h 12m" / "+0h 10m").
+// Every figure is `.monospacedDigit()`.
 
 import ADPCore
-import AppIntents
-import AppKit
 import SwiftUI
 import WidgetKit
-
-// MARK: - Palette
-
-/// Fixed palette, sampled from the popover mockup
-/// (`docs/designs/punch-assist-revised-popover.html`). The widget is always
-/// dark: it never follows the system appearance, so these are opaque literals
-/// rather than semantic/asset colours.
-private enum WidgetPalette {
-    /// Card surface — the widget container background.
-    static let card = Color(hex: 0x1D1D20)
-    /// Dividers, ring track, chip fill.
-    static let track = Color(hex: 0x2C2C30)
-    /// Primary text (figures, titles).
-    static let textPrimary = Color(hex: 0xF2F2F4)
-    /// Secondary text (captions, legends, last punch).
-    static let textSecondary = Color(hex: 0xA9A9B2)
-    /// Progress arc while time remains.
-    static let ringProgress = Color(hex: 0x4F9BFF)
-    /// Primary action button fill.
-    static let buttonBlue = Color(hex: 0x2F6FED)
-    /// Done state: arc, signed "+" figure, punch button.
-    static let green = Color(hex: 0x34C759)
-}
-
-private extension Color {
-    /// Opaque sRGB colour from `0xRRGGBB`, so the palette above reads exactly
-    /// like the mockup's hex values.
-    init(hex: UInt32) {
-        self.init(
-            .sRGB,
-            red: Double((hex >> 16) & 0xFF) / 255,
-            green: Double((hex >> 8) & 0xFF) / 255,
-            blue: Double(hex & 0xFF) / 255,
-            opacity: 1
-        )
-    }
-}
 
 // MARK: - Entry point
 
@@ -88,111 +44,30 @@ struct ADPMasterWidget: Widget {
     }
 }
 
-// MARK: - Snapshot (read-only mirror of the app's schema)
+// MARK: - Snapshot (read-only)
 
-/// Decoded snapshot. All fields optional-tolerant: a partially written or older
-/// file degrades to the "not signed in" state instead of failing the timeline.
-struct WidgetSnapshot: Decodable, Equatable {
-    var updatedAt: String?
-    var lang: String
-    var valid: Bool
-    var worked: Int
-    var remaining: Int
-    var target: Int
-    var open: Bool
-    var nextAction: String
-    var lastPunchTime: String?
-    var entriesCount: Int
-
-    private enum CodingKeys: String, CodingKey {
-        case updatedAt, lang, valid, worked, remaining, target
-        case open, nextAction, lastPunchTime, entriesCount
-    }
-
-    /// Explicit memberwise initializer (declaring `init(from:)` suppresses the
-    /// synthesized one) — used for previews and the "no snapshot" placeholder.
-    init(
-        updatedAt: String? = nil,
-        lang: String = "fr",
-        valid: Bool = false,
-        worked: Int = 0,
-        remaining: Int = 0,
-        target: Int = 0,
-        open: Bool = false,
-        nextAction: String = "in",
-        lastPunchTime: String? = nil,
-        entriesCount: Int = 0
-    ) {
-        self.updatedAt = updatedAt
-        self.lang = lang
-        self.valid = valid
-        self.worked = worked
-        self.remaining = remaining
-        self.target = target
-        self.open = open
-        self.nextAction = nextAction
-        self.lastPunchTime = lastPunchTime
-        self.entriesCount = entriesCount
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        updatedAt = try container.decodeIfPresent(String.self, forKey: .updatedAt)
-        lang = try container.decodeIfPresent(String.self, forKey: .lang) ?? "fr"
-        valid = try container.decodeIfPresent(Bool.self, forKey: .valid) ?? false
-        worked = try container.decodeIfPresent(Int.self, forKey: .worked) ?? 0
-        remaining = try container.decodeIfPresent(Int.self, forKey: .remaining) ?? 0
-        target = try container.decodeIfPresent(Int.self, forKey: .target) ?? 0
-        open = try container.decodeIfPresent(Bool.self, forKey: .open) ?? false
-        nextAction = try container.decodeIfPresent(String.self, forKey: .nextAction) ?? "in"
-        lastPunchTime = try container.decodeIfPresent(String.self, forKey: .lastPunchTime)
-        entriesCount = try container.decodeIfPresent(Int.self, forKey: .entriesCount) ?? 0
-    }
-
-    /// What the widget shows when the app has never published anything.
-    static let loggedOut = WidgetSnapshot()
+extension WidgetSnapshot {
+    /// What the widget shows when the app has never published anything (or the
+    /// file does not decode).
+    static let loggedOut = WidgetSnapshot(
+        lang: "fr", valid: false, worked: 0, remaining: 0, target: 0,
+        nextAction: "in", lastPunchTime: nil
+    )
 
     /// Static gallery/snapshot preview data only (never read from disk, never
     /// written): a representative mid-day state — 4h 12m worked of 7h 24m,
     /// clocked in, punched out at 12:45, so the gallery shows a live-looking day
     /// instead of the "not signed in" placeholder.
     static let galleryPreview = WidgetSnapshot(
-        updatedAt: ISO8601DateFormatter().string(from: Date()),
-        lang: "fr",
-        valid: true,
-        worked: 252,
-        remaining: 192,
-        target: 444,
-        open: true,
-        nextAction: "out",
-        lastPunchTime: "12:45",
-        entriesCount: 3
+        lang: "fr", valid: true, worked: 252, remaining: 192, target: 444,
+        nextAction: "out", lastPunchTime: "12:45"
     )
-}
 
-/// Reads `<group container>/Library/Application Support/ADPMaster/snapshot.json`.
-///
-/// Mirrors `WidgetSnapshotStore.directoryURL` in the app target (mirrored, not
-/// shared: the widget target must not depend on the app executable). Fallback
-/// when the App Group does not resolve: the sandboxed widget's home, i.e. its own
-/// container Data dir — the same path as the app's `widgetContainerURL`.
-private enum SnapshotFile {
-
-    /// Must equal `WidgetSnapshotStore.appGroupID`.
-    static let appGroupID = "Y5M72SD82P.com.legallais.adpmaster"
-
-    static var url: URL {
-        (FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupID)
-            ?? FileManager.default.homeDirectoryForCurrentUser)
-            .appendingPathComponent("Library", isDirectory: true)
-            .appendingPathComponent("Application Support", isDirectory: true)
-            .appendingPathComponent("ADPMaster", isDirectory: true)
-            .appendingPathComponent("snapshot.json")
-    }
-
-    static func read() -> WidgetSnapshot? {
-        guard let data = try? Data(contentsOf: url) else { return nil }
-        return try? JSONDecoder().decode(WidgetSnapshot.self, from: data)
+    /// Reads the app's snapshot. Fallback when the App Group does not resolve:
+    /// the sandboxed widget's home, i.e. its own container Data dir.
+    static func read() -> WidgetSnapshot {
+        let url = fileURL(fallbackBase: FileManager.default.homeDirectoryForCurrentUser)
+        return (try? JSONDecoder().decode(WidgetSnapshot.self, from: Data(contentsOf: url))) ?? .loggedOut
     }
 }
 
@@ -219,94 +94,20 @@ struct SnapshotProvider: TimelineProvider {
             completion(SnapshotEntry(date: Date(), snapshot: .galleryPreview))
             return
         }
-        completion(SnapshotEntry(date: Date(), snapshot: SnapshotFile.read() ?? .loggedOut))
+        completion(SnapshotEntry(date: Date(), snapshot: WidgetSnapshot.read()))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<SnapshotEntry>) -> Void) {
-        let entry = SnapshotEntry(date: Date(), snapshot: SnapshotFile.read() ?? .loggedOut)
+        let entry = SnapshotEntry(date: Date(), snapshot: WidgetSnapshot.read())
         let next = Date().addingTimeInterval(Self.refreshInterval)
         completion(Timeline(entries: [entry], policy: .after(next)))
     }
 }
 
-// MARK: - Strings
-
-/// Tiny FR/EN table for the widget only. The app's `Strings` type lives in the
-/// app executable and cannot be imported here; wording is kept identical.
-struct WidgetStrings {
-    let lang: String
-
-    init(lang: String) {
-        self.lang = lang == "en" ? "en" : "fr"
-    }
-
-    private func pick(_ fr: String, _ en: String) -> String { lang == "fr" ? fr : en }
-
-    var remaining: String { pick("Restant", "Remaining") }
-    var worked: String { pick("Travaillé", "Worked") }
-    var target: String { pick("Cible", "Target") }
-    var done: String { pick("travail terminé", "work done") }
-    /// Header label once the target is reached (over-time replaces the remaining).
-    var overtimeLabel: String { pick("Heures sup.", "Over time") }
-    var punch: String { pick("Pointer", "Punch") }
-    var logIn: String { pick("Se connecter", "Log in") }
-    var lastPunch: String { pick("Dernier pointage", "Last punch") }
-    var loggedOut: String { pick("Non connecté", "Not signed in") }
-    var loggedOutPrompt: String {
-        pick("Ouvrez ADP Master pour vous connecter.", "Open ADP Master to sign in.")
-    }
-    var noPunch: String { pick("Aucun pointage", "No punch yet") }
-    var clockIn: String { pick("Entrée", "Clock-in") }
-    var clockOut: String { pick("Sortie", "Clock-out") }
-
-    func workedTarget(worked: String, target: String) -> String {
-        pick("Travaillé \(worked) / cible \(target)", "Worked \(worked) / target \(target)")
-    }
-
-    /// Caption under the ring, e.g. "Cible 7h 24m" / "Target 7h 24m".
-    func targetLegend(_ t: String) -> String {
-        pick("Cible \(t)", "Target \(t)")
-    }
-}
-
-// MARK: - Intents (deep links only — nothing is written to ADP here)
+// MARK: - Deep link (opens the app; nothing is written to ADP here)
 
 private enum WidgetLink {
-    static let punch = URL(string: "adpmaster://punch")!
     static let open = URL(string: "adpmaster://open")!
-}
-
-/// Widget **Pointer** button: opens the app's punch confirmation window.
-///
-/// The extension only requests the URL: `AppDelegate.application(_:open:)` turns
-/// it into `AppState.startPunchFlow()`, i.e. the same confirmation window the
-/// popover uses. Nothing is punched until the user clicks in that window.
-///
-/// Note: `NSWorkspace.open` is the app-launching route the design specifies; a
-/// sandboxed extension can be denied URL opening by the system, in which case
-/// only the widget's own link areas (`widgetURL`) still work.
-struct PunchIntent: AppIntent {
-    static var title: LocalizedStringResource = "Pointer"
-    static var description = IntentDescription(
-        "Ouvre la fenêtre de confirmation du pointage dans ADP Master."
-    )
-
-    func perform() async throws -> some IntentResult {
-        NSWorkspace.shared.open(WidgetLink.punch)
-        return .result()
-    }
-}
-
-/// "Log in" button when the snapshot says the session is not valid: raises the
-/// app, which presents its login window.
-struct OpenAppIntent: AppIntent {
-    static var title: LocalizedStringResource = "Ouvrir ADP Master"
-    static var description = IntentDescription("Ouvre ADP Master.")
-
-    func perform() async throws -> some IntentResult {
-        NSWorkspace.shared.open(WidgetLink.open)
-        return .result()
-    }
 }
 
 // MARK: - Views
@@ -317,7 +118,7 @@ struct ADPMasterWidgetView: View {
     let entry: SnapshotEntry
 
     private var snapshot: WidgetSnapshot { entry.snapshot }
-    private var strings: WidgetStrings { WidgetStrings(lang: snapshot.lang) }
+    private var strings: Strings { Strings(lang: snapshot.lang) }
 
     var body: some View {
         Group {
@@ -326,13 +127,13 @@ struct ADPMasterWidgetView: View {
             default: small
             }
         }
-        // Whole-widget link (outside the interactive buttons): "open the app".
+        // Whole-widget link: "open the app".
         .widgetURL(WidgetLink.open)
         // Always-dark card: the mockup's solid surface, not the system widget
         // material — the palette is tuned for `#1d1d20` and only reads correctly
         // on it.
         .containerBackground(for: .widget) {
-            WidgetPalette.card
+            Palette.background
         }
     }
 
@@ -343,24 +144,19 @@ struct ADPMasterWidgetView: View {
             if snapshot.valid {
                 Text(isDone ? strings.overtimeLabel : strings.remaining)
                     .font(.caption2)
-                    .foregroundStyle(WidgetPalette.textSecondary)
+                    .foregroundStyle(Palette.textSecondary)
                     .lineLimit(1)
 
                 // The ring carries both the figure (signed centre text) and the
                 // worked/target progress (arc), so it replaces the old hero
                 // number + linear bar pair. 34 pt (not 30): the signed label is
                 // one glyph wider, so the extra room keeps it legible.
-                WidgetRing(
-                    fraction: progressFraction,
-                    done: isDone,
-                    diameter: 34,
-                    label: ringLabel
-                )
-                .frame(maxWidth: .infinity, alignment: .center)
+                ring(diameter: 34, lineWidth: 4)
+                    .frame(maxWidth: .infinity, alignment: .center)
 
                 Spacer(minLength: 0)
 
-                smallFooter
+                compactPunchTime
             } else {
                 loggedOutSmall
             }
@@ -369,33 +165,15 @@ struct ADPMasterWidgetView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 
-    /// Compact footer: "→ 12:45" (or "Aucun pointage") + the punch button.
-    /// `ViewThatFits` keeps the time when it fits at the smallest small size and
-    /// falls back to the button alone (never a truncated pair).
-    private var smallFooter: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 6) {
-                compactPunchTime
-                Spacer(minLength: 0)
-                punchButton(compact: true)
-            }
-            HStack(spacing: 0) {
-                Spacer(minLength: 0)
-                punchButton(compact: true)
-            }
-        }
-        .controlSize(.small)
-    }
-
     private var loggedOutSmall: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 4) {
                 Image(systemName: "person.crop.circle.badge.exclamationmark")
                     .font(.caption)
-                    .foregroundStyle(WidgetPalette.textSecondary)
+                    .foregroundStyle(Palette.textSecondary)
                 Text(strings.loggedOut)
                     .font(.caption2)
-                    .foregroundStyle(WidgetPalette.textPrimary)
+                    .foregroundStyle(Palette.textPrimary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
@@ -403,7 +181,7 @@ struct ADPMasterWidgetView: View {
             Text("–")
                 .font(.system(size: 24, weight: .semibold, design: .rounded))
                 .monospacedDigit()
-                .foregroundStyle(WidgetPalette.textSecondary)
+                .foregroundStyle(Palette.textSecondary)
 
             Spacer(minLength: 0)
 
@@ -411,7 +189,7 @@ struct ADPMasterWidgetView: View {
         }
     }
 
-    // MARK: Medium (header · ring column + details/action column)
+    // MARK: Medium (header · ring column + details column)
 
     private var medium: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -422,29 +200,20 @@ struct ADPMasterWidgetView: View {
                     // Left column: the ring with its remaining/overtime figure
                     // centred inside, target caption directly underneath.
                     VStack(alignment: .leading, spacing: 3) {
-                        WidgetRing(
-                            fraction: progressFraction,
-                            done: isDone,
-                            diameter: 44,
-                            label: ringLabel
-                        )
+                        ring(diameter: 44, lineWidth: 5)
 
                         Text(strings.targetLegend(DayCore.formatDuration(snapshot.target)))
                             .font(.caption2)
-                            .foregroundStyle(WidgetPalette.textSecondary)
+                            .foregroundStyle(Palette.textSecondary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
                     }
 
-                    // Right column: worked/target, last punch, primary action.
+                    // Right column: worked/target, last punch.
                     VStack(alignment: .leading, spacing: 3) {
                         workedTargetRow
 
                         mediumLastPunch
-
-                        Spacer(minLength: 2)
-
-                        punchButton(compact: false)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -466,7 +235,7 @@ struct ADPMasterWidgetView: View {
                 systemImage: isDone ? "clock.badge.checkmark" : "hourglass"
             )
             .font(.caption)
-            .foregroundStyle(WidgetPalette.textSecondary)
+            .foregroundStyle(Palette.textSecondary)
             .lineLimit(1)
 
             Spacer(minLength: 4)
@@ -478,10 +247,10 @@ struct ADPMasterWidgetView: View {
                     .font(.caption2)
                     .lineLimit(1)
             }
-            .foregroundStyle(WidgetPalette.textSecondary)
+            .foregroundStyle(Palette.textSecondary)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
-            .background(Capsule().fill(WidgetPalette.track))
+            .background(Capsule().fill(Palette.border))
             .accessibilityElement(children: .combine)
         }
     }
@@ -493,7 +262,7 @@ struct ADPMasterWidgetView: View {
             target: DayCore.formatDuration(snapshot.target)
         ))
         .font(.caption)
-        .foregroundStyle(WidgetPalette.textSecondary)
+        .foregroundStyle(Palette.textSecondary)
         .lineLimit(1)
         .minimumScaleFactor(0.75)
     }
@@ -505,7 +274,7 @@ struct ADPMasterWidgetView: View {
             Text("→ \(last)")
                 .font(.caption)
                 .monospacedDigit()
-                .foregroundStyle(WidgetPalette.textSecondary)
+                .foregroundStyle(Palette.textSecondary)
                 .lineLimit(1)
                 .accessibilityLabel("\(strings.lastPunch) \(last)")
         }
@@ -516,16 +285,16 @@ struct ADPMasterWidgetView: View {
             HStack(spacing: 6) {
                 Image(systemName: "person.crop.circle.badge.exclamationmark")
                     .font(.title3)
-                    .foregroundStyle(WidgetPalette.textSecondary)
+                    .foregroundStyle(Palette.textSecondary)
                 Text(strings.loggedOut)
                     .font(.headline)
-                    .foregroundStyle(WidgetPalette.textPrimary)
+                    .foregroundStyle(Palette.textPrimary)
                     .lineLimit(1)
             }
 
             Text(strings.loggedOutPrompt)
                 .font(.caption)
-                .foregroundStyle(WidgetPalette.textSecondary)
+                .foregroundStyle(Palette.textSecondary)
                 .lineLimit(2)
                 .minimumScaleFactor(0.85)
 
@@ -537,31 +306,18 @@ struct ADPMasterWidgetView: View {
 
     // MARK: Shared pieces
 
-    /// Primary action, full width in medium, compact (small control size) in small.
-    /// Blue `#2f6fed` while time remains, green `#34c759` once done; the label is
-    /// white on both fills.
-    private func punchButton(compact: Bool) -> some View {
-        Button(intent: PunchIntent()) {
-            Label(strings.punch, systemImage: "clock.arrow.circlepath")
-                .font(.callout.weight(.semibold))
-                .foregroundStyle(.white)
-                .lineLimit(1)
-                .frame(maxWidth: compact ? nil : .infinity)
-        }
-        .buttonStyle(.borderedProminent)
-        .tint(isDone ? WidgetPalette.green : WidgetPalette.buttonBlue)
-    }
-
+    /// "Log in" call-to-action when the session is not valid: a link that
+    /// raises the app, which presents its login window.
     private func logInButton(compact: Bool) -> some View {
-        Button(intent: OpenAppIntent()) {
-            Label(strings.logIn, systemImage: "person.crop.circle")
+        Link(destination: WidgetLink.open) {
+            Label(strings.connect, systemImage: "person.crop.circle")
                 .font(.callout.weight(.semibold))
                 .foregroundStyle(.white)
                 .lineLimit(1)
                 .frame(maxWidth: compact ? nil : .infinity)
         }
         .buttonStyle(.borderedProminent)
-        .tint(WidgetPalette.buttonBlue)
+        .tint(Palette.buttonBlue)
     }
 
     /// "→ 12:45" when a punch exists, "Aucun pointage" on a fresh day.
@@ -571,16 +327,32 @@ struct ADPMasterWidgetView: View {
             Text("→ \(last)")
                 .font(.caption2)
                 .monospacedDigit()
-                .foregroundStyle(WidgetPalette.textSecondary)
+                .foregroundStyle(Palette.textSecondary)
                 .lineLimit(1)
                 .accessibilityLabel("\(strings.lastPunch) \(last)")
         } else {
-            Text(strings.noPunch)
+            Text(strings.noPunchYet)
                 .font(.caption2)
-                .foregroundStyle(WidgetPalette.textSecondary)
+                .foregroundStyle(Palette.textSecondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
         }
+    }
+
+    /// Shared ring: track/arc/label sizes scale with the diameter (the label is
+    /// one glyph wider when signed, so it scales down instead of truncating).
+    private func ring(diameter: CGFloat, lineWidth: CGFloat) -> some View {
+        Ring(
+            fraction: progressFraction,
+            done: isDone,
+            diameter: diameter,
+            lineWidth: lineWidth,
+            label: ringLabel,
+            font: .system(size: diameter * 0.26, weight: .semibold, design: .rounded),
+            labelPadding: lineWidth + 1
+        )
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(ringLabel)
     }
 
     /// Signed centre figure of the ring: "-3h 12m" while time remains, "+0h 10m"
@@ -608,50 +380,6 @@ struct ADPMasterWidgetView: View {
     }
 
     private var directionLabel: String {
-        snapshot.nextAction == "out" ? strings.clockOut : strings.clockIn
-    }
-}
-
-/// Compact circular progress ring with the signed remaining/over-time figure
-/// centred inside it: `#4f9bff` while time remains, `#34c759` once the target is
-/// reached (figure and arc share that state).
-///
-/// The track is `#2c2c30`; the arc is `trim(from: 0, to: fraction)` rotated so it
-/// starts at 12 o'clock and runs clockwise. Rounded caps keep the small sizes
-/// from looking clipped. The centre text scales down instead of truncating (a
-/// 34 pt ring only has ~24 pt of usable width, and the signed label is one glyph
-/// wider than the old unsigned one).
-private struct WidgetRing: View {
-    let fraction: Double
-    let done: Bool
-    let diameter: CGFloat
-    let label: String
-
-    private var lineWidth: CGFloat { diameter >= 40 ? 5 : 4 }
-
-    var body: some View {
-        ZStack {
-            Circle()
-                .stroke(WidgetPalette.track, lineWidth: lineWidth)
-
-            Circle()
-                .trim(from: 0, to: fraction)
-                .stroke(
-                    done ? WidgetPalette.green : WidgetPalette.ringProgress,
-                    style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
-                )
-                .rotationEffect(.degrees(-90))
-
-            Text(label)
-                .font(.system(size: diameter * 0.26, weight: .semibold, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(done ? WidgetPalette.green : WidgetPalette.textPrimary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-                .padding(.horizontal, lineWidth + 1)
-        }
-        .frame(width: diameter, height: diameter)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(label)
+        snapshot.nextAction == "out" ? strings.subOut : strings.subIn
     }
 }

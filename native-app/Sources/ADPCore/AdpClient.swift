@@ -23,31 +23,8 @@ public struct AdpHTTPResult {
     /// Mirrors `Response.ok` in the extension (HTTP 2xx).
     public let ok: Bool
     public let json: Any?
-    public let text: String
     /// "timeout" or a description; nil on a received response.
     public let error: String?
-
-    public init(status: Int, ok: Bool, json: Any?, text: String, error: String?) {
-        self.status = status
-        self.ok = ok
-        self.json = json
-        self.text = text
-        self.error = error
-    }
-}
-
-/// Cookie presence + the XSRF value needed for POST headers (never logged).
-public struct CookieSnapshot {
-    public let hasSession: Bool
-    public let hasXsrf: Bool
-    /// Secret-ish: only used to set `x-xsrf-token`. Do not log or persist.
-    public let xsrfToken: String?
-
-    public init(hasSession: Bool, hasXsrf: Bool, xsrfToken: String?) {
-        self.hasSession = hasSession
-        self.hasXsrf = hasXsrf
-        self.xsrfToken = xsrfToken
-    }
 }
 
 /// Result of `GET /time/v2/workers/{aoid}/clock-entries`.
@@ -56,25 +33,6 @@ public struct StatusResult {
     /// A 2xx JSON body containing a `clockEntries` array = session is valid.
     public let valid: Bool
     public let httpStatus: Int
-
-    public init(entries: [ClockEntry], valid: Bool, httpStatus: Int) {
-        self.entries = entries
-        self.valid = valid
-        self.httpStatus = httpStatus
-    }
-}
-
-/// Verdict for one punch attempt (background.js `interpretPunch`).
-public struct PunchVerdict: Equatable {
-    public let ok: Bool
-    public let status: Int?
-    public let error: String?
-
-    public init(ok: Bool, status: Int?, error: String?) {
-        self.ok = ok
-        self.status = status
-        self.error = error
-    }
 }
 
 /// Full outcome of `punch()`, including the timestamp that was sent so a caller
@@ -86,13 +44,6 @@ public struct PunchResult: Equatable {
     public let error: String?
     /// The `entryDateTime` that was sent.
     public let entryDateTime: String
-
-    public init(ok: Bool, status: Int?, error: String?, entryDateTime: String) {
-        self.ok = ok
-        self.status = status
-        self.error = error
-        self.entryDateTime = entryDateTime
-    }
 }
 
 /// Result of `GET /time/v3/workers/{aoid}/time-off-balances`.
@@ -101,14 +52,8 @@ public struct TimeOffBalancesResult: Equatable, Sendable {
     public let ok: Bool
     /// Display string for the "Débit crédit" balance; nil when not found.
     public let debitCredit: String?
-    /// Every balance-name-ish string seen while walking the JSON (diagnostics).
+    /// Every time-off policy name in the payload (diagnostics).
     public let names: [String]
-
-    public init(ok: Bool, debitCredit: String?, names: [String]) {
-        self.ok = ok
-        self.debitCredit = debitCredit
-        self.names = names
-    }
 }
 
 // MARK: - Client
@@ -128,10 +73,6 @@ public final class AdpClient: @unchecked Sendable {
     public static let xsrfCookieName = "XSRF-TOKEN"
     public static let defaultTimeout: TimeInterval = 10
 
-    /// Diagnostics switch (M3 bug hunt). Logs method/path/status only — never
-    /// headers, cookies, tokens or bodies.
-    public static var loggingEnabled = true
-
     /// UserDefaults keys mirroring the extension's `chrome.storage.local` keys.
     public static let appOidDefaultsKey = "appOid"
     public static let associateOIDDefaultsKey = "aoid"
@@ -140,19 +81,6 @@ public final class AdpClient: @unchecked Sendable {
     private let session: URLSession
     private let defaults: UserDefaults
     private let cookieStorage: HTTPCookieStorage
-    private let identityCache = IdentityCache()
-
-    /// Actor holding just the discovered strings, so the class stays free of
-    /// locks while remaining safe to share.
-    private actor IdentityCache {
-        private var appOid: String?
-        private var associateOID: String?
-
-        func appOidValue() -> String? { appOid }
-        func store(appOid value: String) { appOid = value }
-        func associateOIDValue() -> String? { associateOID }
-        func store(associateOID value: String) { associateOID = value }
-    }
 
     public init(
         session: URLSession = .shared,
@@ -168,29 +96,13 @@ public final class AdpClient: @unchecked Sendable {
 
     // MARK: - Cookies (names / presence only)
 
-    /// Reads `EMEASMSESSION` (presence only) and `XSRF-TOKEN` (value for headers).
+    /// `XSRF-TOKEN` value for the `x-xsrf-token` header (never logged/persisted).
     /// First tries the exact origin, then falls back to a domain-wide sweep of
     /// `.adp.com` — same two-step strategy as background.js `getCookies`.
-    public func cookieSnapshot() -> CookieSnapshot {
-        let originCookies = cookieStorage.cookies(for: baseURL) ?? []
-        var session = originCookies.first { $0.name == AdpClient.sessionCookieName }?.value
-        var xsrf = originCookies.first { $0.name == AdpClient.xsrfCookieName }?.value
-
-        if session == nil || xsrf == nil {
-            let all = cookieStorage.cookies ?? []
-            if session == nil {
-                session = all.first { $0.name == AdpClient.sessionCookieName }?.value
-            }
-            if xsrf == nil {
-                xsrf = all.first { $0.name == AdpClient.xsrfCookieName }?.value
-            }
-        }
-
-        return CookieSnapshot(
-            hasSession: !(session ?? "").isEmpty,
-            hasXsrf: !(xsrf ?? "").isEmpty,
-            xsrfToken: (xsrf ?? "").isEmpty ? nil : xsrf
-        )
+    public func xsrfToken() -> String? {
+        let xsrf = (cookieStorage.cookies(for: baseURL) ?? []).first { $0.name == AdpClient.xsrfCookieName }?.value
+            ?? (cookieStorage.cookies ?? []).first { $0.name == AdpClient.xsrfCookieName }?.value
+        return (xsrf ?? "").isEmpty ? nil : xsrf
     }
 
     // MARK: - Transport
@@ -216,7 +128,7 @@ public final class AdpClient: @unchecked Sendable {
         appOid: String
     ) async -> AdpHTTPResult {
         guard let url = URL(string: path, relativeTo: baseURL) else {
-            return AdpHTTPResult(status: 0, ok: false, json: nil, text: "", error: "bad_url")
+            return AdpHTTPResult(status: 0, ok: false, json: nil, error: "bad_url")
         }
 
         var request = URLRequest(url: url.absoluteURL)
@@ -240,14 +152,12 @@ public final class AdpClient: @unchecked Sendable {
         do {
             let (data, response) = try await session.data(for: request)
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            let text = String(data: data, encoding: .utf8) ?? ""
             let json: Any? = data.isEmpty ? nil : try? JSONSerialization.jsonObject(with: data)
             AdpClient.log("[client] \(method) \(path) → HTTP \(status) · JSON \(json != nil ? "yes" : "no")")
             return AdpHTTPResult(
                 status: status,
                 ok: (200..<300).contains(status),
                 json: json,
-                text: text,
                 error: nil
             )
         } catch {
@@ -258,7 +168,6 @@ public final class AdpClient: @unchecked Sendable {
                 status: 0,
                 ok: false,
                 json: nil,
-                text: "",
                 error: message
             )
         }
@@ -269,7 +178,6 @@ public final class AdpClient: @unchecked Sendable {
     /// One line per event, method/path/status only. `fflush` so the lines survive
     /// a GUI launch (stdout is a pipe, not a tty).
     private static func log(_ line: String) {
-        guard loggingEnabled else { return }
         print(line)
         fflush(stdout)
     }
@@ -279,9 +187,7 @@ public final class AdpClient: @unchecked Sendable {
     /// GET /redboxapi/core/v1/version → `ui.version` "2026.02.2.2" → "RDBX:2026.02".
     /// Cached in UserDefaults under "appOid" (extension: chrome.storage.local).
     public func appOid() async -> String {
-        if let cached = await identityCache.appOidValue() { return cached }
         if let stored = defaults.string(forKey: AdpClient.appOidDefaultsKey), !stored.isEmpty {
-            await identityCache.store(appOid: stored)
             return stored
         }
 
@@ -294,37 +200,29 @@ public final class AdpClient: @unchecked Sendable {
         )
         let resolved = AdpClient.deriveAppOid(fromVersionJSON: result.json) ?? AdpClient.fallbackAppOid
         defaults.set(resolved, forKey: AdpClient.appOidDefaultsKey)
-        await identityCache.store(appOid: resolved)
         return resolved
     }
 
     /// GET /redboxapi/identity/v1/self?isFuse=true → `associateoid`.
     /// Cached in UserDefaults under "aoid".
     public func associateOID() async -> String {
-        if let cached = await identityCache.associateOIDValue() { return cached }
         if let stored = defaults.string(forKey: AdpClient.associateOIDDefaultsKey), !stored.isEmpty {
-            await identityCache.store(associateOID: stored)
             return stored
         }
 
         let result = await fetch(path: AdpClient.identityPath, method: "GET")
         let resolved = AdpClient.deriveAssociateOID(fromSelfJSON: result.json) ?? AdpClient.fallbackAssociateOID
         defaults.set(resolved, forKey: AdpClient.associateOIDDefaultsKey)
-        await identityCache.store(associateOID: resolved)
         return resolved
     }
 
     // MARK: - Status
 
-    public func clockEntriesPath(associateOID: String) -> String {
-        "/time/v2/workers/\(associateOID)/clock-entries"
-    }
-
     /// GET clock-entries. `valid` = 2xx + JSON containing a `clockEntries` array
     /// (`Response.ok && json` in the extension; identical in practice).
     public func status() async -> StatusResult {
         let aoid = await associateOID()
-        let result = await fetch(path: clockEntriesPath(associateOID: aoid))
+        let result = await fetch(path: "/time/v2/workers/\(aoid)/clock-entries")
         let rawEntries = (result.json as? [String: Any])?["clockEntries"] as? [Any]
         let entries: [ClockEntry] = (rawEntries ?? []).compactMap { item in
             guard let dict = item as? [String: Any],
@@ -342,19 +240,14 @@ public final class AdpClient: @unchecked Sendable {
 
     // MARK: - Time off balances
 
-    public func timeOffBalancesPath(associateOID: String) -> String {
-        "/time/v3/workers/\(associateOID)/time-off-balances"
-    }
-
     /// GET time-off-balances. Read endpoint: same headers as every other GET, no
-    /// XSRF needed. The payload shape is not documented in PROTOCOL.md, so the
-    /// parse is deliberately tolerant (`extractDebitCredit`).
+    /// XSRF needed. Schema in PROTOCOL.md §5; parsed by `extractDebitCredit`.
     ///
     /// Diagnostics: exactly one line, balance NAMES only — never cookies, tokens
     /// or the raw body.
     public func timeOffBalances() async -> TimeOffBalancesResult {
         let aoid = await associateOID()
-        let result = await fetch(path: timeOffBalancesPath(associateOID: aoid))
+        let result = await fetch(path: "/time/v3/workers/\(aoid)/time-off-balances")
         let parsed = AdpClient.extractDebitCredit(fromJSON: result.json)
         AdpClient.log(
             "[client] time-off-balances → HTTP \(result.status) · balances: [\(parsed.names.joined(separator: ", "))]"
@@ -370,17 +263,14 @@ public final class AdpClient: @unchecked Sendable {
     /// POST clock.punch. One `entryDateTime` per attempt, built from local time.
     public func punch(now: Date = Date(), timeZone: TimeZone = .current) async -> PunchResult {
         let entryDateTime = DayCore.localISO(date: now, timeZone: timeZone)
-        let cookies = cookieSnapshot()
-        guard let xsrf = cookies.xsrfToken else {
+        guard let xsrf = xsrfToken() else {
             return PunchResult(ok: false, status: nil, error: "no_xsrf", entryDateTime: entryDateTime)
         }
 
         let aoid = await associateOID()
         let payload = AdpClient.punchPayload(associateOID: aoid, entryDateTime: entryDateTime)
         let result = await fetch(path: AdpClient.punchPath, method: "POST", body: payload, xsrf: xsrf)
-        let verdict = AdpClient.interpretPunch(status: result.status, json: result.json)
-
-        if verdict.ok {
+        if AdpClient.interpretPunch(status: result.status, json: result.json) {
             return PunchResult(ok: true, status: result.status, error: nil, entryDateTime: entryDateTime)
         }
         // Extension maps 401/302/0 to "session expired" for the user-facing message.
@@ -395,7 +285,7 @@ public final class AdpClient: @unchecked Sendable {
         return PunchResult(
             ok: false,
             status: result.status,
-            error: verdict.error,
+            error: "not_complete",
             entryDateTime: entryDateTime
         )
     }
@@ -419,18 +309,10 @@ public final class AdpClient: @unchecked Sendable {
         ]
     }
 
-    /// Deterministic JSON encoding of the punch payload (sorted keys).
-    public static func punchPayloadData(associateOID: String, entryDateTime: String) -> Data? {
-        try? JSONSerialization.data(
-            withJSONObject: punchPayload(associateOID: associateOID, entryDateTime: entryDateTime),
-            options: [.sortedKeys]
-        )
-    }
-
     /// background.js `interpretPunch`: success = response `ok` (2xx) **and**
-    /// `events[0].eventStatusCode.codeValue == "complete"`; otherwise
-    /// "not_complete" (the caller adds the session-expired mapping).
-    public static func interpretPunch(status: Int?, json: Any?) -> PunchVerdict {
+    /// `events[0].eventStatusCode.codeValue == "complete"`. On failure the caller
+    /// reports "not_complete" (or the session-expired mapping).
+    public static func interpretPunch(status: Int?, json: Any?) -> Bool {
         let isSuccessStatus = status.map { (200..<300).contains($0) } ?? false
         let isComplete =
             ((json as? [String: Any])?["events"] as? [Any])?
@@ -438,11 +320,7 @@ public final class AdpClient: @unchecked Sendable {
                 .flatMap { $0 as? [String: Any] }
                 .flatMap { $0["eventStatusCode"] as? [String: Any] }?["codeValue"] as? String
             == "complete"
-
-        if isSuccessStatus && isComplete {
-            return PunchVerdict(ok: true, status: status, error: nil)
-        }
-        return PunchVerdict(ok: false, status: status, error: "not_complete")
+        return isSuccessStatus && isComplete
     }
 
     /// "2026.02.2.2" → "RDBX:2026.02". Nil when the version is missing or has
@@ -466,147 +344,38 @@ public final class AdpClient: @unchecked Sendable {
 
     // MARK: - Time off balances parsing (pure, no network)
 
-    /// Keys that make a dictionary a "balance" (case-insensitive match).
-    private static let balanceLabelKeys = ["name", "label", "type"]
-    /// Keys carrying the amount, in priority order.
-    private static let amountKeys = ["amount", "balance", "value", "hours", "timeValue"]
-    /// Keys carrying the unit, in priority order.
-    private static let unitKeys = ["unit", "uom", "unitOfMeasure"]
-
-    /// Tolerant walk over a time-off-balances payload (JSONSerialization shapes:
-    /// `[String: Any]`, `[Any]`, `NSString`, `NSNumber`).
+    /// Parses `timeOffBalances[].timeOffPolicyBalances[]` (JSONSerialization shapes).
     ///
-    /// - `names`: every `name`/`label`/`type` string found on a balance, in walk
-    ///   order, deduplicated. Diagnostics only.
-    /// - `debitCredit`: display string of the first balance whose label matches
-    ///   "Débit crédit" (or contains "débit"/"crédit"), built from that same
-    ///   dictionary: "<amount> <unit>", else the amount, else the label.
+    /// - `names`: every policy `longName` (else `shortName`), deduplicated. Diagnostics only.
+    /// - `debitCredit`: signed "+08:04" / "-03:15" of the "Débit crédit" policy (name contains
+    ///   "debit"/"credit", case/diacritic-insensitive; else codeValue "MOB120"), from its
+    ///   `available` balance (else the first) `totalTime.timeValue` (always hours:minutes).
     ///
-    /// nil root, non-dictionary root or no balance → `(nil, [])`.
+    /// Unparseable / missing → `(nil, [])` / nil `debitCredit`.
     public static func extractDebitCredit(fromJSON json: Any?) -> (debitCredit: String?, names: [String]) {
-        guard let root = json as? [String: Any] else { return (nil, []) }
+        let policies = ((json as? [String: Any])?["timeOffBalances"] as? [[String: Any]] ?? [])
+            .flatMap { $0["timeOffPolicyBalances"] as? [[String: Any]] ?? [] }
+        func code(_ policy: [String: Any]) -> [String: Any] { policy["timeOffPolicyCode"] as? [String: Any] ?? [:] }
+        func name(_ policy: [String: Any]) -> String? { (code(policy)["longName"] ?? code(policy)["shortName"]) as? String }
+
         var names: [String] = []
-        var debitCredit: String?
+        for case let label? in policies.map(name) where !names.contains(label) { names.append(label) }
 
-        walkBalances(root) { balance in
-            let labels = balanceLabels(balance)
-            for label in labels where !names.contains(label) {
-                names.append(label)
-            }
-            guard debitCredit == nil else { return }
-            for label in labels where isDebitCreditLabel(label) {
-                debitCredit = debitCreditDisplay(balance: balance, fallback: label)
-                return
-            }
+        let isDebitCredit = { (policy: [String: Any]) -> Bool in
+            let normalized = (name(policy) ?? "").folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+            return normalized.contains("debit") || normalized.contains("credit")
         }
+        guard let policy = policies.first(where: isDebitCredit)
+                ?? policies.first(where: { code($0)["codeValue"] as? String == "MOB120" }),
+              let balances = policy["policyBalances"] as? [[String: Any]],
+              let balance = balances.first(where: {
+                  ($0["balanceTypeCode"] as? [String: Any])?["codeValue"] as? String == "available"
+              }) ?? balances.first
+        else { return (nil, names) }
 
-        return (debitCredit, names)
-    }
-
-    /// Depth-first walk; `visit` runs for every dictionary that has at least one
-    /// of `balanceLabelKeys`. Keys are visited in sorted order so the output is
-    /// deterministic (Swift dictionaries have no stable order).
-    private static func walkBalances(_ value: Any, visit: ([String: Any]) -> Void) {
-        if let dict = value as? [String: Any] {
-            if isBalance(dict) { visit(dict) }
-            for key in dict.keys.sorted() {
-                if let child = dict[key] { walkBalances(child, visit: visit) }
-            }
-        } else if let array = value as? [Any] {
-            for item in array { walkBalances(item, visit: visit) }
-        }
-    }
-
-    /// A balance = dictionary carrying at least one of name/label/type.
-    private static func isBalance(_ dict: [String: Any]) -> Bool {
-        let lowered = Set(dict.keys.map { $0.lowercased() })
-        return balanceLabelKeys.contains { lowered.contains($0) }
-    }
-
-    /// Case-insensitive lookup, first key of `keys` that exists wins.
-    private static func firstValue(forKeys keys: [String], in dict: [String: Any]) -> Any? {
-        for wanted in keys {
-            let target = wanted.lowercased()
-            if let match = dict.keys.sorted().first(where: { $0.lowercased() == target }) {
-                return dict[match]
-            }
-        }
-        return nil
-    }
-
-    /// The `name`/`label`/`type` strings of one balance, in that fixed order.
-    private static func balanceLabels(_ dict: [String: Any]) -> [String] {
-        balanceLabelKeys.compactMap { key in
-            guard let raw = firstValue(forKeys: [key], in: dict) as? String else { return nil }
-            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            return trimmed.isEmpty ? nil : trimmed
-        }
-    }
-
-    /// Lowercased, diacritic-stripped form: "Débit crédit" → "debit credit".
-    private static func normalizedLabel(_ string: String) -> String {
-        string
-            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
-            .lowercased()
-    }
-
-    /// "Débit crédit" / "debit credit", or any label containing "débit"/"crédit".
-    private static func isDebitCreditLabel(_ label: String) -> Bool {
-        let normalized = normalizedLabel(label)
-        return normalized == "debit credit"
-            || normalized.contains("debit")
-            || normalized.contains("credit")
-    }
-
-    /// "<amount> <unit>" when both are present, else the amount, else the label.
-    private static func debitCreditDisplay(balance: [String: Any], fallback: String) -> String {
-        let amount = numberText(firstValue(forKeys: amountKeys, in: balance))
-        let unit = unitText(firstValue(forKeys: unitKeys, in: balance))
-        switch (amount, unit) {
-        case let (amount?, unit?):
-            return "\(amount) \(unit)"
-        case let (amount?, nil):
-            return amount
-        default:
-            return fallback
-        }
-    }
-
-    /// String / NSNumber → display text without trailing zeros ("7.50" → "7.5").
-    /// JSON booleans are NSNumber too, so they are rejected.
-    private static func numberText(_ value: Any?) -> String? {
-        if let string = value as? String {
-            let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty else { return nil }
-            if let number = Double(trimmed) { return trimmedNumber(number) }
-            return trimmed
-        }
-        if let number = value as? NSNumber {
-            if CFGetTypeID(number) == CFBooleanGetTypeID() { return nil }
-            return trimmedNumber(number.doubleValue)
-        }
-        return nil
-    }
-
-    /// Double → shortest text with no trailing zeros.
-    private static func trimmedNumber(_ value: Double) -> String {
-        guard value.isFinite else { return String(value) }
-        var text = String(value) // "7.0" / "7.5" / "12.25"
-        if text.hasSuffix(".0") { text.removeLast(2) }
-        return text
-    }
-
-    /// String, or a `{ name | shortName }` dictionary (ADP unit shapes).
-    private static func unitText(_ value: Any?) -> String? {
-        if let string = value as? String {
-            let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
-            return trimmed.isEmpty ? nil : trimmed
-        }
-        if let dict = value as? [String: Any],
-           let name = firstValue(forKeys: ["name", "shortName"], in: dict) as? String {
-            let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-            return trimmed.isEmpty ? nil : trimmed
-        }
-        return nil
+        guard let value = (balance["totalTime"] as? [String: Any])?["timeValue"] as? String,
+              !value.isEmpty
+        else { return (nil, names) }
+        return (value.hasPrefix("-") || value.hasPrefix("+") ? value : "+" + value, names)
     }
 }

@@ -44,26 +44,26 @@ Notes: overnight shifts unsupported (day filter splits them). `targetMinutes = 0
 - **Timeout reconcile (double-punch safety):** if the response is lost (status 0), fetch `clock-entries` and look for the sent `entryDateTime`: found → punch landed, report success; not found → report failure. Never blind-retry.
 - 401/302 → session expired → show login. `no_xsrf` → cookie missing → show login.
 - Never write to ADP without an explicit user click.
-- **Custom punch time (implemented):** the popover's **Pointer** button opens a
-  confirmation window showing the predicted direction and an editable `HH:MM`
-  field (default: now, local). Confirming punches with the chosen instant; the
-  date is locked to **today** (seconds zeroed, no yesterday/half-day guessing),
-  invalid input is rejected inline, and an orange non-blocking warning appears
-  when the chosen time is before the last punch of the day. The server truncates
-  to the minute and stores whatever `entryDateTime` is sent. The window closes
-  before the punch runs; cancelling (Annuler / Esc / close) writes nothing. The
-  notification's **Pointer** action still punches with `now`, no window.
+- **Custom punch time (implemented):** the popover's **Pointer** button swaps in
+  an inline editor with an editable `HH:MM` field (default: now, local) — the
+  only manual punch path. Confirming punches with the chosen instant; the date is
+  locked to **today** (seconds zeroed, no yesterday/half-day guessing), invalid
+  input keeps the confirm button disabled, and an orange non-blocking warning
+  appears when the chosen time is before the last punch of the day. The server
+  truncates to the minute and stores whatever `entryDateTime` is sent. The editor
+  closes before the punch runs; cancelling (✕ / Esc) writes nothing. Punching
+  happens only from this editor (notifications have no actions).
 
 ## 4. Notifications (evaluated after every successful refresh)
 
 | Kind | Condition (ALL must hold) | Content | Actions | Gate |
 |---|---|---|---|---|
-| 🎯 Target reached | session valid + **clocked in** (`day.open`) + `remaining ≤ 0` + notifyEnabled | `{target} travaillées — pointez pour sortir.` | **Pointer** (punches) · Ouvrir ADP | once/day: `notify.target.<YYYY-MM-DD>` |
+| 🎯 Target reached | session valid + **clocked in** (`day.open`) + `remaining ≤ 0` + notifyEnabled | `{target} travaillées — pointez pour sortir.` | — | once/day: `notify.target.<YYYY-MM-DD>` |
 | 🍽️ Lunch reminder | **clocked in** (`day.open`) + no lunch detected + started before window + now ≥ windowEnd + 30 min + lunchReminderEnabled | `Toujours pointé(e) en entrée — pensez à pointer la pause.` | — | once/day: `notify.lunch.<YYYY-MM-DD>` |
 
 - Gates reset automatically each local day; the gate is written even if delivery fails.
 - Permission asked once at launch; denied → silent no-op. Bundle-only (no notifications under `swift run`).
-- The **Pointer** action is an explicit user click (the only non-popover punch path).
+- Notifications carry no action buttons and never punch; clicking a banner opens ADP (`mon.adp.com`) in the default browser.
 
 ## 5. Menu-bar label
 
@@ -77,4 +77,4 @@ The popover and the widget are **always dark** (fixed palette from `docs/designs
 
 ## 7. Widget (derived view, no rule change)
 
-The macOS widget (small + medium) renders a **snapshot** the app writes after every successful refresh — `~/Library/Application Support/ADPMaster/snapshot.json`: `updatedAt`, `lang`, `valid`, `worked`, `remaining`, `target`, `open`, `nextAction`, `lastPunchTime`, `entriesCount` (minutes and integers only). It never computes a day, never reads cookies and never calls ADP. Its **Pointer** button is an `adpmaster://punch` deep link that opens the app's confirmation window (§3): the "never write to ADP without an explicit click" rule is unchanged — the widget itself cannot punch, and a stale snapshot only makes the widget ask the app to refresh.
+The macOS widget (small + medium) renders a **snapshot** the app writes after every successful refresh — `~/Library/Application Support/ADPMaster/snapshot.json`: `lang`, `valid`, `worked`, `remaining`, `target`, `nextAction`, `lastPunchTime` (minutes and integers only). It never computes a day, never reads cookies and never calls ADP. It is **display-only**: it has no punch button, and a tap anywhere opens the app (`adpmaster://open`). Punching happens only from the popover (§3).

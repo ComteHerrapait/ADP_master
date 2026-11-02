@@ -7,14 +7,13 @@ plus a standard Settings window.
 M1 (login PoC) and M2 (`ADPCore`: port of the validated day-computation logic — see `docs/BUSINESS-RULES.md` — + API client) are
 done; M3 added the real UX: menu-bar remaining time, one-click punch, today's
 punches, lunch info, FR/EN settings (FR default). M4 adds the two UserNotifications
-alerts (same rules as the Chrome extension), the **Pointer** notification action,
-and launch at login. Punching now goes through a small confirmation window with
+alerts (same rules as the Chrome extension; no action buttons, a banner click
+opens ADP) and launch at login. Punching goes through the popover's inline editor with
 an editable HH:MM, so a forgotten/early/late punch can be corrected. P1 adds the
 popover visualizations (progress bar + day timeline) and refresh tuning (30 s
 while clocked in, refresh on wake from sleep). P2 adds the macOS **widget**
-(small + medium): a **derived view** of the app's snapshot, whose Pointer button
-only opens the app's confirmation window — the widget never punches and never
-talks to ADP.
+(small + medium): a display-only **derived view** of the app's snapshot — a tap
+opens the app; the widget never punches and never talks to ADP.
 
 **Roadmap:** milestones M1–M4, P1 and P2 are done. Open ideas (not committed):
 Developer ID signing/notarization, data freshness for a widget while the app is
@@ -133,16 +132,13 @@ to confirm the extension is still registered.
 | Size | Content |
 |---|---|
 | Small | `Restant` + a dark progress ring (34 pt) whose center carries the signed figure (`-7h 24m` / `+0h 10m`), and the last punch (`→ 12:45`). |
-| Medium | The same ring (44 pt, `Cible 7h 24m` caption under it) on the left, plus `Travaillé 4h 12m / cible 7h 24m`, the last punch, and on the right the **Pointer / Punch** button with an Entrée/Sortie hint. |
+| Medium | An Entrée/Sortie direction chip in the header, the same ring (44 pt, `Cible 7h 24m` caption under it) on the left, plus `Travaillé 4h 12m / cible 7h 24m` and the last punch. |
 
-Clicking anywhere else on the widget opens the app (`adpmaster://open`).
-
-**The Pointer button does not punch.** It opens `adpmaster://punch`, which the
-app's `AppDelegate` routes to `AppState.handleExternalPunchRequest()` → the very
-same confirmation window as the popover button (predicted direction, editable
-HH:MM). The punch runs only after the user clicks **Pointer** in that window.
-When the snapshot says the session is not valid, the button becomes
-**Se connecter** (`adpmaster://open` → the app presents its login window).
+**The widget is display-only.** It has no punch button; clicking anywhere opens
+the app (`adpmaster://open`, which `AppDelegate` answers by activating the app).
+Punching happens only from the popover. When the snapshot says the session is
+not valid, it shows a **Se connecter** link (same `adpmaster://open` → the app
+presents its login window).
 
 **Data flow (no App Group, no entitlement on the app)**
 
@@ -221,21 +217,17 @@ a fixed white-on-blue raster cannot do.
   **Débit crédit** balance row. The settings section and punch-time editor are
   unchanged. All visualizations are derived views of the same `DayResult` — no
   business rule changes.
-- **Punch confirmation window** (~380×200, transient): clicking **Pointer** no
-  longer punches immediately — it opens a small window showing the predicted
-  direction (`Pointage : Entrée` / `Sortie`) and an editable **HH:MM** field
-  defaulting to now (local). Invalid input shows a red `Heure invalide (HH:MM)`
-  and keeps the window open; a time earlier than the last punch of the day shows
-  an orange, non-blocking `Horaire antérieur au dernier pointage.`. **Pointer**
-  (or Return) confirms, **Annuler** (or Esc, or closing the window) cancels.
-  The window closes *before* the punch runs. The date is always today (seconds
-  zeroed) — no "yesterday" guessing; ADP stores the sent `entryDateTime`
-  truncated to the minute. `PunchConfirmController` is reused by the widget's
-  Pointer button (deep link → same window), so there is exactly one punch path.
-- **Punch** is the only write to ADP and only runs on click (the popover button
-  — via the confirmation window — or the **Pointer** action of the
-  target-reached notification, which punches with `now` and no window since the
-  banner click is already explicit). Success shows a
+- **Inline punch editor** (in the popover, the only manual punch path):
+  clicking **Pointer** no longer punches immediately — it swaps the button for a
+  one-row editor with an editable **HH:MM** field defaulting to now (local).
+  Invalid input keeps the confirm button disabled; a time earlier than the last
+  punch of the day shows an orange, non-blocking warning glyph (`Horaire
+  antérieur au dernier pointage.` as its tooltip). **Pointer** (or Return)
+  confirms, ✕ (or Esc) cancels. The editor closes *before* the punch runs. The
+  date is always today (seconds zeroed) — no "yesterday" guessing; ADP stores
+  the sent `entryDateTime` truncated to the minute.
+- **Punch** is the only write to ADP and only runs on click (the popover button,
+  via the inline editor; notifications never punch). Success shows a
   transient `Pointage OK — Entrée à 09:01` then refreshes. On a lost response
   (timeout) it reconciles against `clock-entries` before reporting anything, so a
   punch that landed anyway is not retried (double-punch protection, same rule as
@@ -259,13 +251,11 @@ a fixed white-on-blue raster cannot do.
 
   | Kind | Condition | Content | Actions |
   |---|---|---|---|
-  | Target reached | `notifyEnabled` && clocked in (`day.open`) && `remaining <= 0` | 🎯 Objectif atteint — `7h 24m travaillées — pointez pour sortir.` | **Pointer** (punches) · Ouvrir ADP |
+  | Target reached | `notifyEnabled` && clocked in (`day.open`) && `remaining <= 0` | 🎯 Objectif atteint — `7h 24m travaillées — pointez pour sortir.` | — |
   | Lunch reminder | `lunchReminderEnabled` && no break detected (`lunchDetected == nil`) && clocked in since before the window (`startedBeforeLunch`) && now ≥ window end + 30 min | 🍽️ Pause déjeuner — `Toujours pointé(e) en entrée — pensez à pointer la pause.` | — |
 
-  **Pointer** is the *only* way the app punches without the popover being
-  visible — it is still an explicit user click, exactly like the extension's
-  notification button. "Ouvrir ADP" (and clicking the notification itself) opens
-  `mon.adp.com` in the default browser.
+  Notifications have no action buttons and never punch: clicking the banner
+  opens `mon.adp.com` in the default browser.
 - **Launch at login** (`SMAppService.mainApp`, macOS 13+): Settings → "Lancer au
   démarrage". Only works from the `.app` bundle — run through `swift run` the
   toggle is disabled with a note, because `SMAppService` needs a bundled app with
@@ -282,31 +272,27 @@ a fixed white-on-blue raster cannot do.
 - Cookie **names** only (never values) are logged once after login, to prove the
   session exists. `XSRF-TOKEN`'s value is used solely to fill the `x-xsrf-token`
   header on POSTs.
-- Nothing is written to ADP without a click (popover button or the notification's
-  **Pointer** action).
+- Nothing is written to ADP without a click on the popover button (inline editor).
 - The notification path never touches cookies: it only reads the already-computed
   day result, and logs `[notif] ...` lines that contain no session data.
 - The **widget never talks to ADP.** It reads one local JSON snapshot
-  (`worked`, `remaining`, `target`, `open`, `nextAction`, `lastPunchTime`,
-  `lang` — times and integers only) and its buttons are `adpmaster://` deep
-  links. No cookie, token or password is ever written to that file.
+  (`worked`, `remaining`, `target`, `nextAction`, `lastPunchTime`,
+  `lang` — times and integers only) and its only link is `adpmaster://open`. No cookie, token or password is ever written to that file.
 
 ## Structure
 
 | File | Role |
 |---|---|
-| `Sources/ADPCore/` | M2 library: `DayCore` (port of `core.js`), `AdpClient` (URLSession + cookie store), models. 39 unit tests. |
-| `Sources/ADPMaster/ADPMasterApp.swift` | `@main` SwiftUI app: `MenuBarExtra` + `Settings` scenes, accessory activation policy, notification permission/categories and notification action dispatch. |
-| `Sources/ADPMaster/AppState.swift` | `@MainActor ObservableObject`: status/day/settings, adaptive tick (30 s clocked in, 60 s idle) + wake-from-sleep refresh, punch confirmation flow + punch + timeout reconciliation, login presentation, `evaluateNotifications` (port of `background.js`). |
+| `Sources/ADPCore/` | M2 library: `DayCore` (port of `core.js`), `AdpClient` (URLSession + cookie store), models; plus what the app and widget share: `Strings` (all FR/EN text), `Theme` (`Palette` + `Ring`), `WidgetSnapshot` (schema + file path). |
+| `Sources/ADPMaster/ADPMasterApp.swift` | `@main` SwiftUI app: `MenuBarExtra` + `Settings` scenes, accessory activation policy, notification permission and banner-click handling (opens ADP). |
+| `Sources/ADPMaster/AppState.swift` | `@MainActor ObservableObject`: status/day/settings, adaptive tick (30 s clocked in, 60 s idle) + wake-from-sleep refresh, punch + timeout reconciliation, login presentation, `evaluateNotifications` (port of `background.js`). |
 | `Sources/ADPMaster/LoginFlow.swift` | Transient login window (`WKWebView`, 900×680), detection, cookie check, web-view destruction. |
-| `Sources/ADPMaster/PunchConfirmController.swift` | Transient punch confirmation window (SwiftUI in `NSHostingView`): direction, editable HH:MM, validation + before-last-punch warning, `PunchDecision`. Reusable by the future widget. |
 | `Sources/ADPMaster/PopoverView.swift` | Popover UI: fixed dark palette (docs/designs/punch-assist-revised-popover.html), 112 pt signed ring + worked hero, day timeline, punch list, punch button + inline time editor, inline settings. |
 | `Sources/ADPMaster/SettingsView.swift` | Settings form (validated lunch window, live updates, launch at login via `SMAppService`). |
 | `Sources/ADPMaster/AppSettings.swift` | Codable settings (legacy-compatible decode) + `SettingsStore` (UserDefaults). |
-| `Sources/ADPMaster/Strings.swift` | All FR/EN user-facing text (FR default). No strings in views. |
 | `Sources/ADPMaster/Logging.swift` | Single stdout diagnostic sink (never receives cookie values). |
-| `Sources/ADPMaster/WidgetSnapshot.swift` | Snapshot schema + `WidgetSnapshotStore` (atomic JSON written into the widget extension's sandbox container) and `AppState.publishWidgetSnapshot()` (write + `reloadAllTimelines`). |
-| `Sources/ADPMasterWidget/ADPMasterWidget.swift` | WidgetKit extension (`@main` `WidgetBundle`): small/medium views, 15 min timeline, FR/EN strings, `PunchIntent` / `OpenAppIntent` (deep links only, no ADP access). |
+| `Sources/ADPMaster/WidgetSnapshot.swift` | `WidgetSnapshotStore` (atomic JSON written into the widget extension's sandbox container) and `AppState.publishWidgetSnapshot()` (write + `reloadAllTimelines`). |
+| `Sources/ADPMasterWidget/ADPMasterWidget.swift` | WidgetKit extension (`@main` `WidgetBundle`): small/medium views, 15 min timeline, display-only (tap → `adpmaster://open`, no ADP access). |
 | `artwork/` | `clock-fill.svg` (Phosphor source) + committed `AppIcon.icns`. See **Artwork**. |
 | `scripts/make-icon.swift` | Offline icon generator (`swift scripts/make-icon.swift`): SwiftUI render → `.iconset` → `iconutil`. Not part of the build. |
 | `make-app.sh` | Wraps the binaries into `build/ADP Master.app`: Info.plist (`LSUIElement`, `adpmaster://` URL scheme, `CFBundleIconFile`), `Contents/Resources/AppIcon.icns`, embedded `ADPMasterWidgetExtension.appex` (+ its sandbox entitlements), signed with the local `Apple Development` identity (ad-hoc fallback). |

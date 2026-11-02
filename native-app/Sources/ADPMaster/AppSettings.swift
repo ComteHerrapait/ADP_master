@@ -11,8 +11,8 @@ import ADPCore
 import Foundation
 
 struct AppSettings: Codable, Equatable {
-    /// Target is stored the way the extension stores it (hours + minutes), so
-    /// `DaySettings.targetMinutes(hours:minutes:)` can be reused verbatim.
+    /// Target is stored the way the extension stores it (hours + minutes);
+    /// total = `targetHours * 60 + targetMinutes` (background.js buildStatus).
     var targetHours: Int
     var targetMinutes: Int
     var lunchMinutes: Int
@@ -24,9 +24,6 @@ struct AppSettings: Codable, Equatable {
     var lang: String
     var notifyEnabled: Bool
     var lunchReminderEnabled: Bool
-    /// Mirrors `SMAppService.mainApp` (M4). Only meaningful when the executable
-    /// runs from a `.app` bundle; see the popover's inline settings section.
-    var launchAtLogin: Bool
 
     static let `default` = AppSettings(
         targetHours: 7,
@@ -36,63 +33,13 @@ struct AppSettings: Codable, Equatable {
         lunchWindowEnd: "14:15",
         lang: "fr",
         notifyEnabled: true,
-        lunchReminderEnabled: true,
-        launchAtLogin: false
+        lunchReminderEnabled: true
     )
-
-    /// Explicit memberwise initializer: declaring `init(from:)` below suppresses
-    /// the synthesized one.
-    init(
-        targetHours: Int,
-        targetMinutes: Int,
-        lunchMinutes: Int,
-        lunchWindowStart: String,
-        lunchWindowEnd: String,
-        lang: String,
-        notifyEnabled: Bool,
-        lunchReminderEnabled: Bool,
-        launchAtLogin: Bool = false
-    ) {
-        self.targetHours = targetHours
-        self.targetMinutes = targetMinutes
-        self.lunchMinutes = lunchMinutes
-        self.lunchWindowStart = lunchWindowStart
-        self.lunchWindowEnd = lunchWindowEnd
-        self.lang = lang
-        self.notifyEnabled = notifyEnabled
-        self.lunchReminderEnabled = lunchReminderEnabled
-        self.launchAtLogin = launchAtLogin
-    }
-
-    // MARK: - Codable (backward compatible)
-
-    private enum CodingKeys: String, CodingKey {
-        case targetHours, targetMinutes, lunchMinutes
-        case lunchWindowStart, lunchWindowEnd
-        case lang, notifyEnabled, lunchReminderEnabled
-        case launchAtLogin
-    }
-
-    /// Hand-written decoder: `launchAtLogin` arrived in M4, so blobs written by
-    /// M3 (no such key) must still load instead of falling back to defaults.
-    /// Older keys stay required — the `SettingsStore` fallback covers corruption.
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        targetHours = try container.decode(Int.self, forKey: .targetHours)
-        targetMinutes = try container.decode(Int.self, forKey: .targetMinutes)
-        lunchMinutes = try container.decode(Int.self, forKey: .lunchMinutes)
-        lunchWindowStart = try container.decode(String.self, forKey: .lunchWindowStart)
-        lunchWindowEnd = try container.decode(String.self, forKey: .lunchWindowEnd)
-        lang = try container.decode(String.self, forKey: .lang)
-        notifyEnabled = try container.decode(Bool.self, forKey: .notifyEnabled)
-        lunchReminderEnabled = try container.decode(Bool.self, forKey: .lunchReminderEnabled)
-        launchAtLogin = try container.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? false
-    }
 
     /// Conversion to the ADPCore value type consumed by `DayCore.computeDay`.
     var daySettings: DaySettings {
         DaySettings(
-            targetMinutes: DaySettings.targetMinutes(hours: targetHours, minutes: targetMinutes),
+            targetMinutes: targetHours * 60 + targetMinutes,
             lunchMinutes: lunchMinutes,
             lunchWindowStart: lunchWindowStart,
             lunchWindowEnd: lunchWindowEnd
@@ -100,7 +47,7 @@ struct AppSettings: Codable, Equatable {
     }
 
     var targetDisplay: String {
-        DayCore.formatDuration(DaySettings.targetMinutes(hours: targetHours, minutes: targetMinutes))
+        DayCore.formatDuration(targetHours * 60 + targetMinutes)
     }
 
     /// Values coming from disk (or a future schema) are clamped instead of
@@ -115,8 +62,8 @@ struct AppSettings: Codable, Equatable {
         if let start = AppSettings.parseHHMM(lunchWindowStart),
            let end = AppSettings.parseHHMM(lunchWindowEnd),
            end > start {
-            copy.lunchWindowStart = AppSettings.formatHHMM(start)
-            copy.lunchWindowEnd = AppSettings.formatHHMM(end)
+            copy.lunchWindowStart = DayCore.formatTime(start)
+            copy.lunchWindowEnd = DayCore.formatTime(end)
         } else {
             copy.lunchWindowStart = AppSettings.default.lunchWindowStart
             copy.lunchWindowEnd = AppSettings.default.lunchWindowEnd
@@ -142,22 +89,6 @@ struct AppSettings: Codable, Equatable {
         else { return nil }
         return hours * 60 + minutes
     }
-
-    /// Minutes since midnight → "HH:MM".
-    static func formatHHMM(_ minutes: Int) -> String {
-        let clamped = min(max(minutes, 0), 1439)
-        return "\(twoDigits(clamped / 60)):\(twoDigits(clamped % 60))"
-    }
-
-    private static func twoDigits(_ value: Int) -> String {
-        value < 10 ? "0\(value)" : "\(value)"
-    }
-
-    /// True when both window bounds parse and the end is strictly after the start.
-    static func isValidWindow(start: String, end: String) -> Bool {
-        guard let startMinutes = parseHHMM(start), let endMinutes = parseHHMM(end) else { return false }
-        return endMinutes > startMinutes
-    }
 }
 
 // MARK: - Persistence
@@ -177,9 +108,5 @@ enum SettingsStore {
     static func save(_ settings: AppSettings, defaults: UserDefaults = .standard) {
         guard let data = try? JSONEncoder().encode(settings) else { return }
         defaults.set(data, forKey: key)
-    }
-
-    static func reset(defaults: UserDefaults = .standard) {
-        defaults.removeObject(forKey: key)
     }
 }

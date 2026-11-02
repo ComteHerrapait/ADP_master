@@ -2,8 +2,8 @@
 //
 // Visual language comes from docs/designs/punch-assist-revised-popover.html
 // ("Punch Assist – revised popover"): an always-dark card on the fixed palette
-// below, a 112 pt ring hero, a thin day timeline, the day's punches (open by
-// default), a full-width primary punch button with the next direction under it,
+// `Palette` (ADPCore/Theme.swift), a 112 pt ring hero, a thin day timeline, the
+// day's punches (open by default), a full-width primary punch button with the next direction under it,
 // the lunch/balance lines, and an inline settings section (there is no separate
 // Settings window any more).
 //
@@ -17,9 +17,9 @@
 // section).
 //
 // The visualizations are pure derived views of the same `DayResult`: no rule is
-// recomputed here beyond the lunch-gap identification and the per-row durations
-// the timeline needs (those helpers mirror `DayCore.computeDay` arithmetic, they
-// do not replace it).
+// recomputed here beyond the per-row durations the timeline needs (those helpers
+// mirror `DayCore.computeDay` arithmetic, they do not replace it). The lunch gap
+// comes straight from `DayResult.lunchGapIndex`.
 
 import ADPCore
 import AppKit
@@ -30,9 +30,8 @@ struct PopoverView: View {
 
     @EnvironmentObject private var state: AppState
 
-    /// Inline punch-time editor, shown in place of the Pointer button. The
-    /// separate confirmation window is still used by the widget's deep link;
-    /// this popover keeps everything in place.
+    /// Inline punch-time editor, shown in place of the Pointer button — the
+    /// app's only manual punch path (the widget is display-only).
     @State private var isEditingPunchTime = false
     @State private var punchTimeText = "HH:MM"
     @FocusState private var timeFieldFocused: Bool
@@ -45,6 +44,9 @@ struct PopoverView: View {
     @State private var windowEnd = ""
     @State private var showsWindowError = false
 
+    /// Mirror of `SMAppService.mainApp.status` (the system is the source of
+    /// truth; nothing is persisted). Refreshed by `syncLaunchAtLogin()`.
+    @State private var launchAtLogin = false
     /// Set when `SMAppService.mainApp.register()` throws or needs approval.
     @State private var launchAtLoginError: String?
 
@@ -70,7 +72,7 @@ struct PopoverView: View {
         }
         .padding(16)
         .frame(width: 340, alignment: .leading)
-        .background(PopoverPalette.background)
+        .background(Palette.background)
         .preferredColorScheme(.dark)
         .onAppear {
             // Bootstraps the app if the launch notification was missed, and
@@ -83,7 +85,7 @@ struct PopoverView: View {
     /// The design's single separator color, used for every rule in the card.
     private var divider: some View {
         Rectangle()
-            .fill(PopoverPalette.border)
+            .fill(Palette.border)
             .frame(height: 1)
     }
 
@@ -92,12 +94,12 @@ struct PopoverView: View {
     private var header: some View {
         HStack(spacing: 6) {
             Circle()
-                .fill(state.isSessionValid ? PopoverPalette.green : PopoverPalette.danger)
+                .fill(state.isSessionValid ? Palette.green : Palette.danger)
                 .frame(width: 8, height: 8)
 
             Text(state.isSessionValid ? state.strings.ready : state.strings.sessionExpired)
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(PopoverPalette.textPrimary)
+                .foregroundStyle(Palette.textPrimary)
                 .lineLimit(1)
 
             Spacer(minLength: 4)
@@ -111,7 +113,7 @@ struct PopoverView: View {
                     ))
                 ))
                 .font(.system(size: 12))
-                .foregroundStyle(PopoverPalette.textSecondary)
+                .foregroundStyle(Palette.textSecondary)
                 .monospacedDigit()
                 .lineLimit(1)
                 .help(state.strings.lastSyncHelp)
@@ -124,7 +126,7 @@ struct PopoverView: View {
                     .font(.system(size: 13, weight: .medium))
             }
             .buttonStyle(.plain)
-            .foregroundStyle(PopoverPalette.textSecondary)
+            .foregroundStyle(Palette.textSecondary)
             .help(state.strings.refresh)
             .disabled(state.isRefreshing || state.isPunching)
         }
@@ -150,7 +152,7 @@ struct PopoverView: View {
                     Text(feedback)
                         .font(.system(size: 12))
                         .foregroundStyle(
-                            state.punchFeedbackIsError ? PopoverPalette.danger : PopoverPalette.green
+                            state.punchFeedbackIsError ? Palette.danger : Palette.green
                         )
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
@@ -175,20 +177,20 @@ struct PopoverView: View {
                 Text(DayCore.formatDuration(day.worked))
                     .font(.system(size: 22, weight: .bold))
                     .monospacedDigit()
-                    .foregroundStyle(PopoverPalette.textPrimary)
+                    .foregroundStyle(Palette.textPrimary)
                     .lineLimit(1)
 
                 Text(state.strings.workedOverTarget(DayCore.formatDuration(day.target)))
                     .font(.system(size: 13))
                     .monospacedDigit()
-                    .foregroundStyle(PopoverPalette.textSecondary)
+                    .foregroundStyle(Palette.textSecondary)
                     .lineLimit(1)
 
                 if let minutes = endOfDayMinutes(day) {
                     Text(state.strings.endOfDay(DayCore.formatTime(minutes)))
                         .font(.system(size: 13))
                         .monospacedDigit()
-                        .foregroundStyle(PopoverPalette.textSecondary)
+                        .foregroundStyle(Palette.textSecondary)
                         .lineLimit(1)
                 }
             }
@@ -221,7 +223,7 @@ struct PopoverView: View {
     /// "+0h 10m" (over-time, green). No "restant"/"d'avance" label.
     private func ringGauge(_ day: DayResult) -> some View {
         let raw = Double(day.worked) / Double(max(day.target, 1))
-        let fraction = CGFloat(day.target == 0 ? 1 : min(max(raw, 0), 1))
+        let fraction = day.target == 0 ? 1 : min(max(raw, 0), 1)
         let done = day.remaining <= 0
         let figure = done
             ? "+" + DayCore.formatDuration(day.worked - day.target)
@@ -229,27 +231,15 @@ struct PopoverView: View {
         let detail = "\(state.strings.worked) \(DayCore.formatDuration(day.worked)) / "
             + "\(state.strings.target) \(DayCore.formatDuration(day.target))"
 
-        return ZStack {
-            Circle()
-                .stroke(PopoverPalette.border, lineWidth: Self.ringStroke)
-
-            Circle()
-                .trim(from: 0, to: fraction)
-                .stroke(
-                    done ? PopoverPalette.green : PopoverPalette.blue,
-                    style: StrokeStyle(lineWidth: Self.ringStroke, lineCap: .round)
-                )
-                .rotationEffect(.degrees(-90))
-
-            Text(figure)
-                .font(.system(size: 18, weight: .bold))
-                .monospacedDigit()
-                .foregroundStyle(done ? PopoverPalette.green : PopoverPalette.textPrimary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-                .padding(.horizontal, 8)
-        }
-        .frame(width: Self.ringDiameter, height: Self.ringDiameter)
+        return Ring(
+            fraction: fraction,
+            done: done,
+            diameter: Self.ringDiameter,
+            lineWidth: Self.ringStroke,
+            label: figure,
+            font: .system(size: 18, weight: .bold),
+            labelPadding: 8
+        )
         // Recomputed `fraction` on each refresh drives the animation.
         .animation(.easeInOut(duration: 0.4), value: fraction)
         .help(detail)
@@ -288,7 +278,7 @@ struct PopoverView: View {
         now: Int
     ) -> some View {
         let segments = timelineSegments(day, times: times, start: start, end: end, now: now)
-        let lunchGap = lunchGapIndex(times: times, detected: day.lunchDetected)
+        let lunchGap = day.lunchGapIndex
         let virtualBreak = virtualBreakRange(day, start: start, end: end)
         let span = Double(max(end - start, 1))
 
@@ -304,7 +294,7 @@ struct PopoverView: View {
                     Color.clear
 
                     RoundedRectangle(cornerRadius: 4)
-                        .fill(PopoverPalette.border)
+                        .fill(Palette.border)
                         .frame(width: width, height: Self.timelineTrackHeight)
 
                     ForEach(segments) { segment in
@@ -347,7 +337,7 @@ struct PopoverView: View {
                             DayCore.formatDuration(
                                 DayCore.wrapMinutes(times[lunchGap + 1] - times[lunchGap])
                             ),
-                            color: PopoverPalette.orange
+                            color: Palette.orange
                         )
                         .offset(x: clampedLabelX(width * CGFloat(fraction(times[lunchGap])), width: width))
                     }
@@ -368,7 +358,7 @@ struct PopoverView: View {
                 }
                 .font(.system(size: 11))
                 .monospacedDigit()
-                .foregroundStyle(PopoverPalette.textSecondary)
+                .foregroundStyle(Palette.textSecondary)
                 .frame(width: width, height: Self.timelineLabelHeight, alignment: .topLeading)
             }
             .frame(height: Self.timelineLabelHeight)
@@ -403,7 +393,7 @@ struct PopoverView: View {
         end: Int,
         now: Int
     ) -> [TimelineSegment] {
-        let lunchGap = lunchGapIndex(times: times, detected: day.lunchDetected)
+        let lunchGap = day.lunchGapIndex
         let span = Double(max(end - start, 1))
         func fraction(_ t: Int) -> Double {
             min(max(Double(t - start) / span, 0), 1)
@@ -417,7 +407,7 @@ struct PopoverView: View {
                 id: segments.count,
                 from: fraction(times[i]),
                 to: fraction(times[i + 1]),
-                color: PopoverPalette.blue
+                color: Palette.blue
             ))
         }
 
@@ -428,7 +418,7 @@ struct PopoverView: View {
                 id: segments.count,
                 from: fraction(times[g]),
                 to: fraction(times[g + 1]),
-                color: g == lunchGap ? PopoverPalette.orange : PopoverPalette.breakGrey
+                color: g == lunchGap ? Palette.orange : Palette.breakGrey
             ))
         }
 
@@ -438,39 +428,11 @@ struct PopoverView: View {
                 id: segments.count,
                 from: fraction(last),
                 to: fraction(now),
-                color: PopoverPalette.blue
+                color: Palette.blue
             ))
         }
 
         return segments
-    }
-
-    /// Index (in `times`) of the out→in gap DayCore kept as lunch: the longest
-    /// gap whose start **or** end falls inside the lunch window. Same arithmetic
-    /// as `computeDay`; the result is only cross-checked against
-    /// `day.lunchDetected` so the UI can never invent a lunch.
-    private func lunchGapIndex(times: [Int], detected: Int?) -> Int? {
-        guard let detected, times.count >= 3 else { return nil }
-        let windowStart = DayCore.parseHHMM(state.settings.lunchWindowStart)
-        let windowEnd = DayCore.parseHHMM(state.settings.lunchWindowEnd)
-
-        var best: (index: Int, duration: Int)?
-        for g in stride(from: 1, to: times.count - 1, by: 2) {
-            let gapStart = times[g]
-            let gapEnd = times[g + 1]
-            let duration = DayCore.wrapMinutes(gapEnd - gapStart)
-            let touches = (gapStart >= windowStart && gapStart <= windowEnd)
-                || (gapEnd >= windowStart && gapEnd <= windowEnd)
-            guard touches else { continue }
-            if let current = best {
-                if duration > current.duration { best = (g, duration) }
-            } else {
-                best = (g, duration)
-            }
-        }
-
-        guard let best, best.duration == detected else { return nil }
-        return best.index
     }
 
     /// The automatic (never punched) lunch break, anchored at 12:00 and clamped
@@ -513,11 +475,11 @@ struct PopoverView: View {
             HStack {
                 Text(title)
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(PopoverPalette.textSecondary)
+                    .foregroundStyle(Palette.textSecondary)
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.down")
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(PopoverPalette.textSecondary)
+                    .foregroundStyle(Palette.textSecondary)
                     .rotationEffect(.degrees(isExpanded.wrappedValue ? 0 : -90))
             }
             .contentShape(Rectangle())
@@ -530,7 +492,7 @@ struct PopoverView: View {
     /// Today's punches, expanded by default (the design shows them). Durations
     /// on the trailing edge are display-only: pair duration after a clock-out,
     /// break duration before a clock-in, both rebuilt with the same wrap
-    /// arithmetic as `computeDay` (see `lunchGapIndex`).
+    /// arithmetic as `computeDay`.
     private func punchesSection(_ day: DayResult) -> some View {
         let times = day.entries.map { DayCore.toMinutes(iso: $0.iso) }
 
@@ -542,7 +504,7 @@ struct PopoverView: View {
                     if day.entries.isEmpty {
                         Text(state.strings.noPunches)
                             .font(.system(size: 12))
-                            .foregroundStyle(PopoverPalette.textSecondary)
+                            .foregroundStyle(Palette.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.top, 6)
@@ -563,17 +525,17 @@ struct PopoverView: View {
         return HStack(spacing: 10) {
             Image(systemName: isClockIn ? "arrow.right" : "arrow.left")
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(isClockIn ? PopoverPalette.green : PopoverPalette.danger)
+                .foregroundStyle(isClockIn ? Palette.green : Palette.danger)
 
             Text(entry.time)
                 .font(.system(size: 14, weight: .semibold))
                 .monospacedDigit()
-                .foregroundStyle(PopoverPalette.textPrimary)
+                .foregroundStyle(Palette.textPrimary)
                 .frame(width: 46, alignment: .leading)
 
             Text(isClockIn ? state.strings.subIn : state.strings.subOut)
                 .font(.system(size: 14))
-                .foregroundStyle(PopoverPalette.textPrimary)
+                .foregroundStyle(Palette.textPrimary)
                 .lineLimit(1)
 
             Spacer(minLength: 0)
@@ -584,7 +546,7 @@ struct PopoverView: View {
         // The design separates every row, the first one included.
         .overlay(alignment: .top) {
             Rectangle()
-                .fill(PopoverPalette.border)
+                .fill(Palette.border)
                 .frame(height: 1)
         }
     }
@@ -595,19 +557,11 @@ struct PopoverView: View {
     private func punchTrailing(index: Int, times: [Int]) -> some View {
         if index > 0, index < times.count {
             let delta = DayCore.wrapMinutes(times[index] - times[index - 1])
-            if index % 2 == 1 {
-                Text(DayCore.formatDuration(delta))
-                    .font(.system(size: 12))
-                    .monospacedDigit()
-                    .foregroundStyle(PopoverPalette.textSecondary)
-                    .lineLimit(1)
-            } else {
-                Text(DayCore.formatDuration(delta))
-                    .font(.system(size: 12))
-                    .monospacedDigit()
-                    .foregroundStyle(PopoverPalette.orange)
-                    .lineLimit(1)
-            }
+            Text(DayCore.formatDuration(delta))
+                .font(.system(size: 12))
+                .monospacedDigit()
+                .foregroundStyle(index % 2 == 1 ? Palette.textSecondary : Palette.orange)
+                .lineLimit(1)
         }
     }
 
@@ -646,7 +600,7 @@ struct PopoverView: View {
             .frame(height: 44)
             .background(
                 RoundedRectangle(cornerRadius: 10)
-                    .fill(PopoverPalette.buttonBlue)
+                    .fill(Palette.buttonBlue)
             )
             .contentShape(RoundedRectangle(cornerRadius: 10))
         }
@@ -667,7 +621,7 @@ struct PopoverView: View {
                 .textFieldStyle(.roundedBorder)
                 .font(.system(.body, design: .monospaced))
                 .multilineTextAlignment(.center)
-                .foregroundStyle(PopoverPalette.textPrimary)
+                .foregroundStyle(Palette.textPrimary)
                 .frame(width: 80)
                 .focused($timeFieldFocused)
 
@@ -677,7 +631,7 @@ struct PopoverView: View {
                 if isBeforeLastPunch {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.system(size: 10))
-                        .foregroundStyle(PopoverPalette.orange)
+                        .foregroundStyle(Palette.orange)
                         .help(state.strings.timeBeforeLastWarning)
                 }
             }
@@ -692,7 +646,7 @@ struct PopoverView: View {
                       systemImage: "clock")
             }
             .buttonStyle(.borderedProminent)
-            .tint(PopoverPalette.buttonBlue)
+            .tint(Palette.buttonBlue)
             .controlSize(.large)
             .keyboardShortcut(.defaultAction)
             .disabled(chosenPunchDate == nil || state.isPunching)
@@ -704,16 +658,40 @@ struct PopoverView: View {
                 Image(systemName: "xmark.circle.fill")
             }
             .buttonStyle(.plain)
-            .foregroundStyle(PopoverPalette.textSecondary)
+            .foregroundStyle(Palette.textSecondary)
             .keyboardShortcut(.cancelAction)
             .help(state.strings.cancel)
         }
     }
 
-    /// Strict "HH:MM" → today's local instant (same composition as the window).
+    /// Strict "HH:MM" → today's local instant.
     private var chosenPunchDate: Date? {
         guard let minutes = AppSettings.parseHHMM(punchTimeText) else { return nil }
-        return PunchConfirmController.composeDate(minutes: minutes, now: state.currentDate())
+        return Self.composeDate(minutes: minutes, now: state.currentDate())
+    }
+
+    /// Today's local date + `minutes` since midnight, seconds zeroed.
+    ///
+    /// The date is always *today*: an HH:MM later than the current time is still
+    /// applied to today (no "yesterday" guessing) — deliberately simple, and
+    /// consistent with what the server stores (`entryDateTime` verbatim,
+    /// truncated to the minute). DST gaps can make a wall-clock time
+    /// non-existent; `Calendar` then yields nil and the editor keeps rejecting it.
+    private static func composeDate(
+        minutes: Int,
+        now: Date = Date(),
+        calendar: Calendar = .current,
+        timeZone: TimeZone = .current
+    ) -> Date? {
+        guard (0...1439).contains(minutes) else { return nil }
+        var cal = calendar
+        cal.timeZone = timeZone
+        var parts = cal.dateComponents([.year, .month, .day], from: now)
+        parts.hour = minutes / 60
+        parts.minute = minutes % 60
+        parts.second = 0
+        parts.nanosecond = 0
+        return cal.date(from: parts)
     }
 
     /// True when the chosen instant precedes the day's last punch.
@@ -742,7 +720,7 @@ struct PopoverView: View {
         HStack(spacing: 4) {
             Text(day.open ? state.strings.clockedIn : state.strings.clockedOut)
                 .fontWeight(.semibold)
-                .foregroundStyle(PopoverPalette.green)
+                .foregroundStyle(Palette.green)
         }
         .font(.system(size: 12))
         .lineLimit(1)
@@ -756,7 +734,7 @@ struct PopoverView: View {
             Text(state.strings.debitCreditLabel + ": " + balance)
                 .font(.caption2)
                 .monospacedDigit()
-                .foregroundStyle(PopoverPalette.textSecondary)
+                .foregroundStyle(Palette.textSecondary)
                 .lineLimit(1)
         }
     }
@@ -767,7 +745,7 @@ struct PopoverView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(state.lastError ?? state.strings.noSession)
                 .font(.system(size: 13))
-                .foregroundStyle(PopoverPalette.textPrimary)
+                .foregroundStyle(Palette.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
 
             Button {
@@ -777,7 +755,7 @@ struct PopoverView: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
-            .tint(PopoverPalette.buttonBlue)
+            .tint(Palette.buttonBlue)
             .controlSize(.large)
             .disabled(state.isLoggingIn)
         }
@@ -801,7 +779,7 @@ struct PopoverView: View {
                     if showsWindowError {
                         Text(state.strings.invalidWindow)
                             .font(.caption)
-                            .foregroundStyle(PopoverPalette.danger)
+                            .foregroundStyle(Palette.danger)
                     }
 
                     langRow
@@ -819,7 +797,7 @@ struct PopoverView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 6)
-                .tint(PopoverPalette.buttonBlue)
+                .tint(Palette.buttonBlue)
             }
         }
         .onAppear {
@@ -837,12 +815,12 @@ struct PopoverView: View {
             HStack(spacing: 6) {
                 Text(state.strings.targetLabel)
                     .font(.caption)
-                    .foregroundStyle(PopoverPalette.textSecondary)
+                    .foregroundStyle(Palette.textSecondary)
                 Spacer(minLength: 4)
                 Text(state.settings.targetDisplay)
                     .font(.caption)
                     .monospacedDigit()
-                    .foregroundStyle(PopoverPalette.textSecondary)
+                    .foregroundStyle(Palette.textSecondary)
             }
 
             HStack(spacing: 10) {
@@ -850,13 +828,13 @@ struct PopoverView: View {
                     Text("\(state.settings.targetHours) h")
                         .font(.caption)
                         .monospacedDigit()
-                        .foregroundStyle(PopoverPalette.textPrimary)
+                        .foregroundStyle(Palette.textPrimary)
                 }
                 Stepper(value: $state.settings.targetMinutes, in: 0...59) {
                     Text("\(state.settings.targetMinutes) \(state.strings.minutesShort)")
                         .font(.caption)
                         .monospacedDigit()
-                        .foregroundStyle(PopoverPalette.textPrimary)
+                        .foregroundStyle(Palette.textPrimary)
                 }
             }
             .controlSize(.small)
@@ -868,19 +846,19 @@ struct PopoverView: View {
             HStack(spacing: 6) {
                 Text(state.strings.lunchLabel)
                     .font(.caption)
-                    .foregroundStyle(PopoverPalette.textSecondary)
+                    .foregroundStyle(Palette.textSecondary)
                 Spacer(minLength: 4)
                 Text(DayCore.formatDuration(state.settings.lunchMinutes))
                     .font(.caption)
                     .monospacedDigit()
-                    .foregroundStyle(PopoverPalette.textSecondary)
+                    .foregroundStyle(Palette.textSecondary)
             }
 
             Stepper(value: $state.settings.lunchMinutes, in: 0...180, step: 5) {
                 Text("\(state.settings.lunchMinutes) \(state.strings.minutesShort)")
                     .font(.caption)
                     .monospacedDigit()
-                    .foregroundStyle(PopoverPalette.textPrimary)
+                    .foregroundStyle(Palette.textPrimary)
             }
             .controlSize(.small)
         }
@@ -890,7 +868,7 @@ struct PopoverView: View {
         HStack(spacing: 6) {
             Text(state.strings.windowLabel)
                 .font(.caption)
-                .foregroundStyle(PopoverPalette.textSecondary)
+                .foregroundStyle(Palette.textSecondary)
 
             Spacer(minLength: 4)
 
@@ -898,19 +876,19 @@ struct PopoverView: View {
                 .textFieldStyle(.roundedBorder)
                 .font(.system(.caption, design: .monospaced))
                 .multilineTextAlignment(.center)
-                .foregroundStyle(PopoverPalette.textPrimary)
+                .foregroundStyle(Palette.textPrimary)
                 .frame(width: 52)
                 .onSubmit { validateWindow(showError: true) }
 
             Text("–")
                 .font(.caption)
-                .foregroundStyle(PopoverPalette.textSecondary)
+                .foregroundStyle(Palette.textSecondary)
 
             TextField("", text: $windowEnd)
                 .textFieldStyle(.roundedBorder)
                 .font(.system(.caption, design: .monospaced))
                 .multilineTextAlignment(.center)
-                .foregroundStyle(PopoverPalette.textPrimary)
+                .foregroundStyle(Palette.textPrimary)
                 .frame(width: 52)
                 .onSubmit { validateWindow(showError: true) }
         }
@@ -920,7 +898,7 @@ struct PopoverView: View {
         HStack(spacing: 6) {
             Text(state.strings.langLabel)
                 .font(.caption)
-                .foregroundStyle(PopoverPalette.textSecondary)
+                .foregroundStyle(Palette.textSecondary)
 
             Spacer(minLength: 4)
 
@@ -940,7 +918,7 @@ struct PopoverView: View {
         VStack(alignment: .leading, spacing: 3) {
             Toggle(state.strings.launchAtLoginLabel, isOn: launchAtLoginBinding)
                 .font(.caption)
-                .foregroundStyle(PopoverPalette.textSecondary)
+                .foregroundStyle(Palette.textSecondary)
                 .toggleStyle(.switch)
                 .controlSize(.mini)
                 .disabled(!isBundledApp)
@@ -948,14 +926,14 @@ struct PopoverView: View {
             if !isBundledApp {
                 Text(state.strings.launchAtLoginNote)
                     .font(.caption2)
-                    .foregroundStyle(PopoverPalette.textSecondary)
+                    .foregroundStyle(Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
             if let launchAtLoginError {
                 Text(launchAtLoginError)
                     .font(.caption2)
-                    .foregroundStyle(PopoverPalette.danger)
+                    .foregroundStyle(Palette.danger)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -971,7 +949,7 @@ struct PopoverView: View {
 
     private var launchAtLoginBinding: Binding<Bool> {
         Binding(
-            get: { state.settings.launchAtLogin },
+            get: { launchAtLogin },
             set: { setLaunchAtLogin($0) }
         )
     }
@@ -991,7 +969,6 @@ struct PopoverView: View {
             } else {
                 try SMAppService.mainApp.unregister()
             }
-            state.settings.launchAtLogin = enabled
             launchAtLoginError = nil
         } catch {
             logLine("[login-item] \(enabled ? "register" : "unregister") failed: \(error.localizedDescription)")
@@ -1004,15 +981,11 @@ struct PopoverView: View {
         syncLaunchAtLogin()
     }
 
-    /// The system is the source of truth; the persisted flag only seeds the UI
-    /// before the first check.
+    /// Reads the toggle state back from the system, the only source of truth.
     private func syncLaunchAtLogin() {
         guard isBundledApp else { return }
         let status = SMAppService.mainApp.status
-        let registered = status == .enabled || status == .requiresApproval
-        if state.settings.launchAtLogin != registered {
-            state.settings.launchAtLogin = registered
-        }
+        launchAtLogin = status == .enabled || status == .requiresApproval
         if status == .requiresApproval {
             launchAtLoginError = state.strings.launchAtLoginError
         }
@@ -1037,14 +1010,9 @@ struct PopoverView: View {
         }
 
         showsWindowError = false
-        let normalizedStart = AppSettings.formatHHMM(start)
-        let normalizedEnd = AppSettings.formatHHMM(end)
-        if state.settings.lunchWindowStart != normalizedStart {
-            state.settings.lunchWindowStart = normalizedStart
-        }
-        if state.settings.lunchWindowEnd != normalizedEnd {
-            state.settings.lunchWindowEnd = normalizedEnd
-        }
+        // `AppState.settings.didSet` already skips unchanged values.
+        state.settings.lunchWindowStart = DayCore.formatTime(start)
+        state.settings.lunchWindowEnd = DayCore.formatTime(end)
     }
 
     // MARK: - Footer
@@ -1058,7 +1026,7 @@ struct PopoverView: View {
             } label: {
                 Text(state.strings.openAdp)
                     .font(.system(size: 13))
-                    .foregroundStyle(PopoverPalette.link)
+                    .foregroundStyle(Palette.link)
             }
             .buttonStyle(.plain)
             .help(state.strings.openAdp)
@@ -1068,7 +1036,7 @@ struct PopoverView: View {
             } label: {
                 Image(systemName: "power")
                     .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(PopoverPalette.textSecondary)
+                    .foregroundStyle(Palette.textSecondary)
             }
             .buttonStyle(.plain)
             .help(state.strings.quit)
@@ -1079,44 +1047,6 @@ struct PopoverView: View {
     private func openADP() {
         guard let url = URL(string: AdpClient.referer) else { return }
         NSWorkspace.shared.open(url)
-    }
-}
-
-// MARK: - Fixed palette (docs/designs/punch-assist-revised-popover.html)
-
-/// The mockup's colors, independent of the system appearance: the popover is
-/// always dark, so nothing here reads a semantic system color.
-private enum PopoverPalette {
-    /// The popover card itself (the mockup's #0d0d0f is only the canvas).
-    static let background = Color(hex: 0x1D1D20)
-    /// Dividers, row separators, timeline track.
-    static let border = Color(hex: 0x2C2C30)
-    static let textPrimary = Color(hex: 0xF2F2F4)
-    static let textSecondary = Color(hex: 0xA9A9B2)
-    /// Ring arc and worked segments.
-    static let blue = Color(hex: 0x4F9BFF)
-    /// Primary button fill.
-    static let buttonBlue = Color(hex: 0x2F6FED)
-    /// Footer link.
-    static let link = Color(hex: 0x6EA8FF)
-    static let green = Color(hex: 0x34C759)
-    static let orange = Color(hex: 0xF5A524)
-    /// Clock-out arrow, error text, expired dot.
-    static let danger = Color(hex: 0xFF8A7A)
-    /// Non-lunch break segment in the timeline.
-    static let breakGrey = Color(hex: 0x35353A)
-}
-
-private extension Color {
-    /// 0xRRGGBB → sRGB color.
-    init(hex: UInt32) {
-        self.init(
-            .sRGB,
-            red: Double((hex >> 16) & 0xFF) / 255,
-            green: Double((hex >> 8) & 0xFF) / 255,
-            blue: Double(hex & 0xFF) / 255,
-            opacity: 1
-        )
     }
 }
 

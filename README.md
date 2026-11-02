@@ -28,7 +28,7 @@ A menu-bar app for **mon.adp.com** that makes punching the clock fast and keeps 
 
 ### Desktop widget
 - Small and medium WidgetKit widgets: a dark progress ring with the signed remaining/over-time figure, worked/target summary, last punch.
-- Its **Pointer** button opens the app's confirmation window — the widget itself never talks to ADP.
+- Display-only: no punch button; a tap opens the app. The widget never talks to ADP.
 
 ### Settings
 - Live in the popover (Réglages section): daily target (default **7h24**), minimum lunch (**45 min**), lunch window (**11:30–14:15**), language (**FR/EN**, FR default), notifications, and launch at login.
@@ -102,7 +102,7 @@ Quit the app from the popover footer (⏻).
 ### Widget plumbing (the hard-won parts)
 - SwiftPM doesn't link extensions the way Xcode does: the widget target passes `-e _NSExtensionMain` so the ExtensionKit XPC listener starts (without it the extension exits silently and never shows in the gallery).
 - The extension is **sandboxed** and shares data with the app through a **team-prefixed App Group container** (a plain JSON snapshot — times and integers only, no secrets). The widget never calls ADP.
-- Its Pointer button is a **deep link** (`adpmaster://punch`) that opens the app's confirmation window — the punch still requires your click in the app.
+- It is display-only: its only link is `adpmaster://open` (tap anywhere raises the app). Punching happens only from the popover.
 - Full details and gotchas: [docs/WIDGET-TROUBLESHOOTING.md](docs/WIDGET-TROUBLESHOOTING.md).
 
 ### Documentation
@@ -116,4 +116,4 @@ Quit the app from the popover footer (⏻).
 ### Security rules
 - The ADP password is never stored, logged, or handled — login happens on ADP's own page.
 - Cookie **values** are never logged or persisted by this app; only names/presence.
-- Nothing is ever written to ADP without an explicit click (button, inline confirm, or notification action).
+- Nothing is ever written to ADP without an explicit click (popover inline editor only).

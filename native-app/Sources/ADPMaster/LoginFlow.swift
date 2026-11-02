@@ -28,7 +28,6 @@ final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegat
     /// Cookie checks after landing (the store can still be committing).
     private static let sessionCheckAttempts = 3
     private static let sessionRetryDelay: TimeInterval = 1.2
-    private static let sessionRetryDelayNanoseconds: UInt64 = 1_200_000_000
 
     private let strings: Strings
     private let completion: (Bool) -> Void
@@ -143,7 +142,7 @@ final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegat
 
     private func loadSignInPage() {
         guard let url = URL(string: Self.signInURLString), let webView else { return }
-        log("opening ADP sign-in page in a transient webview")
+        logLine("[login] opening ADP sign-in page in a transient webview")
         webView.load(URLRequest(url: url))
     }
 
@@ -154,7 +153,7 @@ final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegat
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? true
         if isMainFrame, let url = navigationAction.request.url {
-            log("nav → \(shorten(url))")
+            logLine("[login] nav → \(shorten(url))")
             if isRedboxLanding(url) {
                 scheduleSettleCheck(stage: "decidePolicyFor")
             }
@@ -164,7 +163,7 @@ final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegat
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard let url = webView.url else { return }
-        log("finished ← \(shorten(url))")
+        logLine("[login] finished ← \(shorten(url))")
         if isRedboxLanding(url) {
             scheduleSettleCheck(stage: "didFinish")
         }
@@ -197,7 +196,7 @@ final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegat
     private func scheduleSettleCheck(stage: String) {
         guard !didComplete, !didScheduleSettle else { return }
         didScheduleSettle = true
-        log("redbox landing detected (\(stage)) — letting cookies settle")
+        logLine("[login] redbox landing detected (\(stage)) — letting cookies settle")
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.settleDelay) { [weak self] in
             guard let self else { return }
             Task { @MainActor in
@@ -218,11 +217,11 @@ final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegat
         let webViewNames = Self.adpNames(from: webViewCookies)
         let sharedNames = Self.sharedStorageCookieNames()
 
-        log("cookie names (WKWebView store, .adp.com): \(namesList(webViewNames))")
-        log("cookie names (NSHTTPCookieStorage, .adp.com): \(namesList(sharedNames))")
+        logLine("[login] cookie names (WKWebView store, .adp.com): \(namesList(webViewNames))")
+        logLine("[login] cookie names (NSHTTPCookieStorage, .adp.com): \(namesList(sharedNames))")
         let hasSession = webViewNames.contains(AdpClient.sessionCookieName)
             || sharedNames.contains(AdpClient.sessionCookieName)
-        log("\(AdpClient.sessionCookieName) present — WKWebView: \(yesNo(webViewNames.contains(AdpClient.sessionCookieName))), shared: \(yesNo(sharedNames.contains(AdpClient.sessionCookieName)))")
+        logLine("[login] \(AdpClient.sessionCookieName) present — WKWebView: \(yesNo(webViewNames.contains(AdpClient.sessionCookieName))), shared: \(yesNo(sharedNames.contains(AdpClient.sessionCookieName)))")
 
         if hasSession {
             // WKWebView's cookie mirroring into NSHTTPCookieStorage is not
@@ -235,8 +234,8 @@ final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegat
         }
 
         if attempt < Self.sessionCheckAttempts {
-            log("no session cookie yet (attempt \(attempt)/\(Self.sessionCheckAttempts)) — checking again in \(Self.sessionRetryDelay)s")
-            try? await Task.sleep(nanoseconds: Self.sessionRetryDelayNanoseconds)
+            logLine("[login] no session cookie yet (attempt \(attempt)/\(Self.sessionCheckAttempts)) — checking again in \(Self.sessionRetryDelay)s")
+            try? await Task.sleep(nanoseconds: UInt64(Self.sessionRetryDelay * 1_000_000_000))
             guard !didComplete else { return }
             await afterLanding(attempt: attempt + 1)
             return
@@ -262,7 +261,7 @@ final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegat
         guard !didComplete else { return }
         didComplete = true
         teardown()
-        log(success ? "login success — webview destroyed" : "login cancelled — webview destroyed")
+        logLine("[login] " + (success ? "login success — webview destroyed" : "login cancelled — webview destroyed"))
 
         let completion = self.completion
         // Async: let this controller unwind (and be released) before the owner reacts.
@@ -319,14 +318,10 @@ final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegat
     /// `HTTPCookieStorage` so `URLSession` sees the same session. Values move
     /// only between OS cookie stores — never logged, never written to disk by us.
     /// Cookie NAMES only in the log lines below.
-    ///
-    /// - Returns: whether `EMEASMSESSION` / `XSRF-TOKEN` are present in the shared
-    ///   store after the hand-off (presence only, no values).
-    @discardableResult
-    private func handOffCookiesToSharedStore(_ cookies: [HTTPCookie]) -> (session: Bool, xsrf: Bool) {
+    private func handOffCookiesToSharedStore(_ cookies: [HTTPCookie]) {
         let adpCookies = cookies.filter { $0.domain.lowercased().hasSuffix("adp.com") }
         let names = Set(adpCookies.map(\.name)).sorted()
-        log("handing off \(adpCookies.count) .adp.com cookie(s) to the shared store: \(namesList(names))")
+        logLine("[login] handing off \(adpCookies.count) .adp.com cookie(s) to the shared store: \(namesList(names))")
 
         let storage = HTTPCookieStorage.shared
         for cookie in adpCookies {
@@ -351,12 +346,11 @@ final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegat
         let sharedNames = Self.sharedStorageCookieNames()
         let hasSession = sharedNames.contains(AdpClient.sessionCookieName)
         let hasXsrf = sharedNames.contains(AdpClient.xsrfCookieName)
-        log("shared store after hand-off — \(AdpClient.sessionCookieName): \(yesNo(hasSession)), \(AdpClient.xsrfCookieName): \(yesNo(hasXsrf))")
+        logLine("[login] shared store after hand-off — \(AdpClient.sessionCookieName): \(yesNo(hasSession)), \(AdpClient.xsrfCookieName): \(yesNo(hasXsrf))")
 
         if !hasSession {
             logError("hand-off left \(AdpClient.sessionCookieName) ABSENT from the shared cookie store — URLSession will look unauthenticated (the refresh will surface the error)")
         }
-        return (session: hasSession, xsrf: hasXsrf)
     }
 
     // MARK: - Logging
@@ -372,11 +366,6 @@ final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegat
     private func shorten(_ url: URL) -> String {
         let absolute = url.absoluteString
         return absolute.count > 120 ? String(absolute.prefix(120)) + "…" : absolute
-    }
-
-    private func log(_ message: String) {
-        print("[login] \(message)")
-        fflush(stdout)
     }
 
     private func logError(_ message: String) {

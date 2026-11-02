@@ -16,40 +16,19 @@ public enum DayCore {
 
     /// `pad(n)` in core.js — two digits, no truncation.
     @inline(__always)
-    static func pad(_ n: Int) -> String {
+    public static func pad(_ n: Int) -> String {
         n < 10 ? "0\(n)" : "\(n)"
     }
 
-    /// Four-digit year (calendar years are always 4 digits in practice).
-    @inline(__always)
-    static func padYear(_ n: Int) -> String {
-        var s = "\(n)"
-        while s.count < 4 { s = "0" + s }
-        return s
-    }
-
-    /// ISO-8601 parsing that honours the embedded offset (JS `new Date(iso)`),
-    /// then reads the hour/minute in the *passed* time zone (JS `getHours`, which
-    /// uses the machine-local zone and therefore converts the instant).
-    ///
-    /// Also accepts a naive "yyyy-MM-dd'T'HH:mm:ss" string, interpreted in the
-    /// passed time zone (ADP timestamps always carry an offset today, this is a
-    /// defensive fallback only).
-    public static func parseISO(_ string: String, timeZone: TimeZone = .current) -> Date? {
+    /// ISO-8601 parsing that honours the embedded offset (JS `new Date(iso)`).
+    /// Callers read the hour/minute in their own time zone (JS `getHours`).
+    public static func parseISO(_ string: String) -> Date? {
         let iso = ISO8601DateFormatter()
         iso.timeZone = TimeZone(secondsFromGMT: 0)
         iso.formatOptions = [.withInternetDateTime]
         if let date = iso.date(from: string) { return date }
         iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = iso.date(from: string) { return date }
-
-        let fallback = DateFormatter()
-        fallback.locale = Locale(identifier: "en_US_POSIX")
-        fallback.timeZone = timeZone
-        fallback.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
-        if let date = fallback.date(from: string) { return date }
-        fallback.dateFormat = "yyyy-MM-dd'T'HH:mm:ss.SSS"
-        return fallback.date(from: string)
+        return iso.date(from: string)
     }
 
     /// `toMinutes` — "2026-11-02T09:01:00+01:00" → 541 (local hour * 60 + minute).
@@ -62,7 +41,7 @@ public enum DayCore {
         calendar: Calendar = .current,
         timeZone: TimeZone = .current
     ) -> Int {
-        guard let date = parseISO(iso, timeZone: timeZone) else { return 0 }
+        guard let date = parseISO(iso) else { return 0 }
         return minutesSinceMidnight(date, calendar: calendar, timeZone: timeZone)
     }
 
@@ -88,7 +67,7 @@ public enum DayCore {
         cal.timeZone = timeZone
         let parts = cal.dateComponents([.year, .month, .day], from: date)
         let year = parts.year ?? 1970
-        return "\(padYear(year))-\(pad(parts.month ?? 1))-\(pad(parts.day ?? 1))"
+        return "\(String(format: "%04d", year))-\(pad(parts.month ?? 1))-\(pad(parts.day ?? 1))"
     }
 
     /// `localDateKey` on an ISO string. Unparseable input yields "" so it never
@@ -98,7 +77,7 @@ public enum DayCore {
         calendar: Calendar = .current,
         timeZone: TimeZone = .current
     ) -> String {
-        guard let date = parseISO(iso, timeZone: timeZone) else { return "" }
+        guard let date = parseISO(iso) else { return "" }
         return localDateKey(date, calendar: calendar, timeZone: timeZone)
     }
 
@@ -115,7 +94,7 @@ public enum DayCore {
         let offsetSeconds = timeZone.secondsFromGMT(for: date)
         let sign = offsetSeconds >= 0 ? "+" : "-"
         let absSeconds = abs(offsetSeconds)
-        return "\(padYear(parts.year ?? 1970))-\(pad(parts.month ?? 1))-\(pad(parts.day ?? 1))"
+        return "\(String(format: "%04d", parts.year ?? 1970))-\(pad(parts.month ?? 1))-\(pad(parts.day ?? 1))"
             + "T\(pad(parts.hour ?? 0)):\(pad(parts.minute ?? 0)):00"
             + "\(sign)\(pad(absSeconds / 3600)):\(pad((absSeconds % 3600) / 60))"
     }
@@ -129,15 +108,10 @@ public enum DayCore {
         return hours * 60 + minutes
     }
 
-    /// `formatDuration` — 444 → "7h 24m" (`max(0, round(minutes))`).
+    /// `formatDuration` — 444 → "7h 24m" (`max(0, minutes)`; inputs are whole
+    /// minutes, so core.js's `Math.round` is a no-op here).
     public static func formatDuration(_ minutes: Int) -> String {
-        formatDuration(Double(minutes))
-    }
-
-    /// `formatDuration` for fractional minutes (JS `Math.round`, half away from
-    /// zero — negative values are clamped to 0 first, so both agree).
-    public static func formatDuration(_ minutes: Double) -> String {
-        let m = max(0, Int(minutes.rounded()))
+        let m = max(0, minutes)
         return "\(m / 60)h \(pad(m % 60))m"
     }
 
@@ -199,21 +173,24 @@ public enum DayCore {
         // Lunch = longest out→in gap touching the window. Scans out indices
         // 1, 3, 5, … which also covers the open-afternoon shape [in, out, in].
         var lunchDetected: Int?
+        var lunchGapIndex: Int?
         var lunchAdjust = 0
         if times.count >= 3 {
-            var gaps: [Int] = []
+            // (index in `times`, duration); strict `>` keeps the first of equal gaps.
+            var longestGap: (index: Int, dur: Int)?
             var g = 1
             while g < times.count - 1 {
                 let gapStart = times[g]
                 let gapEnd = times[g + 1]
                 let dur = wrapMinutes(gapEnd - gapStart)
-                if inWindow(gapStart) || inWindow(gapEnd) {
-                    gaps.append(dur)
+                if inWindow(gapStart) || inWindow(gapEnd), dur > (longestGap?.dur ?? -1) {
+                    longestGap = (g, dur)
                 }
                 g += 2
             }
-            if let longest = gaps.max() {
+            if let (index, longest) = longestGap {
                 lunchDetected = longest
+                lunchGapIndex = index
                 if longest < settings.lunchMinutes {
                     lunchAdjust = settings.lunchMinutes - longest
                 }
@@ -262,6 +239,7 @@ public enum DayCore {
             remaining: remaining,
             target: settings.targetMinutes,
             lunchDetected: lunchDetected,
+            lunchGapIndex: lunchGapIndex,
             lunchAdjust: lunchAdjust,
             open: open,
             openStart: openStart,
