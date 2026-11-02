@@ -144,7 +144,7 @@ struct PopoverView: View {
 
             VStack(spacing: 6) {
                 punchSection(day)
-                nextPunchLine(day)
+                punchStateLine(day)
 
                 if let feedback = state.punchFeedback {
                     Text(feedback)
@@ -735,14 +735,12 @@ struct PopoverView: View {
         Task { await state.punch(at: date, nextAction: nextAction) }
     }
 
-    /// "Prochain pointage : Entrée" under the button — the direction chip that
-    /// used to sit in the header, now centered and colored.
-    private func nextPunchLine(_ day: DayResult) -> some View {
+    /// Current punch state under the button: "Travail"/"Clocked in" while a
+    /// period is open, "Pause"/"Clocked out" otherwise — state, not the
+    /// next punch direction.
+    private func punchStateLine(_ day: DayResult) -> some View {
         HStack(spacing: 4) {
-            Text(state.strings.nextPunchLabel)
-                .foregroundStyle(PopoverPalette.textSecondary)
-
-            Text(day.nextAction == "out" ? state.strings.subOut : state.strings.subIn)
+            Text(day.open ? state.strings.clockedIn : state.strings.clockedOut)
                 .fontWeight(.semibold)
                 .foregroundStyle(PopoverPalette.green)
         }

@@ -100,8 +100,10 @@ struct Strings: Equatable {
     /// Right end of the timeline: "18:59 · maintenant".
     var nowMarker: String { pick("maintenant", "now") }
 
-    /// "Prochain pointage :" — followed by the direction word.
-    var nextPunchLabel: String { pick("Prochain pointage :", "Next punch:") }
+    /// Current punch state under the punch button: "Travail" while a period is
+    /// open (clocked in), "Pause" otherwise — the state, not the next action.
+    var clockedIn: String { pick("Travail", "Clocked in") }
+    var clockedOut: String { pick("Pause", "Clocked out") }
 
     // MARK: - Punch
 
