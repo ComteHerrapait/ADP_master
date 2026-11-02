@@ -17,6 +17,15 @@ struct ADPMasterApp: App {
     @StateObject private var state = AppState()
 
     var body: some Scene {
+        #if DEBUG_MODE
+        // Debug mode: a regular window so the UI can be driven offline next to
+        // the debug sidebar. Release keeps the menu-bar-only scene below.
+        WindowGroup("ADP Master") {
+            DebugRootView()
+                .environmentObject(state)
+        }
+        .defaultSize(width: 720, height: 640)
+        #else
         MenuBarExtra {
             PopoverView()
                 .environmentObject(state)
@@ -24,6 +33,7 @@ struct ADPMasterApp: App {
             MenuBarLabelView(state: state)
         }
         .menuBarExtraStyle(.window)
+        #endif
     }
 }
 
@@ -70,7 +80,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private var pendingPunchRequest = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        #if DEBUG_MODE
+        // Debug mode is a normal app window: it needs a Dock icon and focus.
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+        #else
         NSApp.setActivationPolicy(.accessory)
+        #endif
         configureNotifications()
     }
 
@@ -116,9 +132,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
     }
 
-    /// The login window closing must never quit the app.
+    /// Release: the login window closing must never quit the app.
+    /// Debug: the debug window is a real window, so closing it quits.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        false
+        #if DEBUG_MODE
+        // Debug mode has a real window: closing it quits, like a normal app.
+        return true
+        #else
+        return false
+        #endif
     }
 
     // MARK: - Notifications

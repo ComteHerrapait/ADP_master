@@ -154,6 +154,11 @@ extension AppState {
     ///
     /// Nothing here reads the client, cookies or credentials.
     func publishWidgetSnapshot() {
+        #if DEBUG_MODE
+        // Debug mode never publishes: the installed widget must not display
+        // fake punches or a fake valid session.
+        return
+        #else
         let day = self.day
         let snapshot = WidgetSnapshot(
             updatedAt: DayCore.localISO(),
@@ -175,5 +180,6 @@ extension AppState {
         guard WidgetSnapshotStore.write(snapshot) else { return }
         WidgetCenter.shared.reloadAllTimelines()
         logLine("[widget] snapshot published (valid: \(snapshot.valid) · entries: \(snapshot.entriesCount))")
+        #endif
     }
 }

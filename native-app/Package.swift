@@ -24,7 +24,13 @@ let package = Package(
         .executableTarget(
             name: "ADPMaster",
             dependencies: ["ADPCore"],
-            path: "Sources/ADPMaster"
+            path: "Sources/ADPMaster",
+            swiftSettings: [
+                // Debug-only "debug mode": fake session, fake punches and a
+                // frozen clock, so the UI can be exercised offline. Release
+                // builds never see any of it (`#if DEBUG_MODE` everywhere).
+                .define("DEBUG_MODE", .when(configuration: .debug))
+            ]
         ),
         .executableTarget(
             name: "ADPMasterWidget",

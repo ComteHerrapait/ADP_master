@@ -271,7 +271,7 @@ struct PopoverView: View {
     private func dayTimeline(_ day: DayResult) -> some View {
         let times = day.entries.map { DayCore.toMinutes(iso: $0.iso) }
         if let start = times.first {
-            let now = DayCore.minutesSinceMidnight(Date())
+            let now = DayCore.minutesSinceMidnight(state.currentDate())
             let last = times.last ?? start
             let end = max(last, now)
             if end > start {
@@ -482,7 +482,7 @@ struct PopoverView: View {
     private func virtualBreakRange(_ day: DayResult, start: Int, end: Int) -> VirtualBreak? {
         guard day.lunchDetected == nil, state.settings.lunchMinutes > 0 else { return nil }
 
-        let now = DayCore.minutesSinceMidnight(Date())
+        let now = DayCore.minutesSinceMidnight(state.currentDate())
         let windowEnd = DayCore.parseHHMM(state.settings.lunchWindowEnd)
         let anticipation = day.open && day.startedBeforeLunch && now < windowEnd
         guard day.lunchAdjust > 0 || anticipation else { return nil }
@@ -630,7 +630,7 @@ struct PopoverView: View {
     /// current local time.
     private func punchButton() -> some View {
         Button {
-            punchTimeText = DayCore.formatTime(DayCore.minutesSinceMidnight(Date()))
+            punchTimeText = DayCore.formatTime(DayCore.minutesSinceMidnight(state.currentDate()))
             isEditingPunchTime = true
             // Next run-loop turn: the field only exists once the section swapped.
             DispatchQueue.main.async { timeFieldFocused = true }
@@ -713,7 +713,7 @@ struct PopoverView: View {
     /// Strict "HH:MM" → today's local instant (same composition as the window).
     private var chosenPunchDate: Date? {
         guard let minutes = AppSettings.parseHHMM(punchTimeText) else { return nil }
-        return PunchConfirmController.composeDate(minutes: minutes)
+        return PunchConfirmController.composeDate(minutes: minutes, now: state.currentDate())
     }
 
     /// True when the chosen instant precedes the day's last punch.

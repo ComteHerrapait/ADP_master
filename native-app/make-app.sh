@@ -7,6 +7,8 @@
 #
 # ADP Master is a menu-bar app (LSUIElement): it has no Dock icon and no main
 # window. The login window only appears while a session is needed.
+# A debug build (`./make-app.sh debug`) is the exception: LSUIElement is false and
+# the app opens a normal window with the DEBUG_MODE sidebar (see README).
 #
 # P2 adds a WidgetKit extension, embedded the way Xcode would do it:
 #   ADP Master.app/Contents/PlugIns/ADPMasterWidgetExtension.appex
@@ -46,6 +48,15 @@ CONFIG="${1:-release}"
 
 VERSION="0.3.0"
 BUILD="1"
+
+# Debug builds compile the DEBUG_MODE code path: the app runs in a normal window
+# (Dock icon included) instead of being a menu-bar-only agent, so the debug
+# window can actually be focused and resized. Release is unchanged.
+if [ "$CONFIG" = "debug" ]; then
+    LSUI_ELEMENT="<false/>"
+else
+    LSUI_ELEMENT="<true/>"
+fi
 
 swift build -c "$CONFIG"
 BIN_DIR="$(swift build -c "$CONFIG" --show-bin-path)"
@@ -116,7 +127,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>
-    <true/>
+    $LSUI_ELEMENT
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSPrincipalClass</key>

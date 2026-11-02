@@ -45,6 +45,39 @@ in Console, not on the terminal).
 > `[notif] skipped: no bundle identifier`) and the launch-at-login toggle is
 > disabled. Punch/status/login work the same either way.
 
+## Debug mode (debug builds only)
+
+`DEBUG_MODE` is a compilation flag defined by `Package.swift` for the `ADPMaster`
+target in the **debug** configuration only (`swiftSettings: [.define("DEBUG_MODE",
+.when(configuration: .debug))]`). Every debug file and seam is wrapped in
+`#if DEBUG_MODE`, so **release builds contain none of it**.
+
+```bash
+cd native-app
+./make-app.sh debug        # debug bundle: LSUIElement = false (normal window)
+swift run adp-master       # or straight from SwiftPM (debug configuration)
+```
+
+What it enables, fully offline (no ADP network, no login window, fake valid
+session):
+
+- The app opens a **normal window** (Dock icon, closable) instead of the
+  menu-bar popover: the real `PopoverView` on the right, a debug sidebar on the
+  left.
+- **Simulated clock**: pick a date + time, step it (−30 / −1 / +1 / +30 min) or
+  reset to real time. The clock is *frozen* while a simulated time is active, so
+  any state of the day can be inspected without waiting.
+- **Simulated punches**: list (HH:MM + the in/out parity that results from the
+  sorted position), add, edit the time of, delete, clear, or load a realistic
+  sample day (09:02 / 12:31 / 13:28 / 18:07). Editing or adding re-sorts, so the
+  in/out labels always show what `DayCore.computeDay` will pair.
+- The popover's own punch button still works: it records the punch locally
+  instead of POSTing to ADP. Notifications, refresh ticks and the widget
+  snapshot are disabled in debug mode.
+
+`./make-app.sh` (release) is unchanged: menu-bar-only app, `LSUIElement` = true,
+no debug code.
+
 ## Testing M4
 
 ```bash
