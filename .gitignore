@@ -1,0 +1,11 @@
+# macOS / SwiftPM build artifacts
+native-app/.build/
+native-app/build/
+
+# Code-signing material (never commit)
+*.p12
+*.pem
+*.cer
+
+# macOS
+.DS_Store

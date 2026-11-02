@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <title>ADP Master</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header>
+    <div class="title-row">
+      <h1>ADP Master</h1>
+      <span id="sessionDot" class="dot gray" title="Session"></span>
+    </div>
+    <div id="subtitle" class="subtitle">—</div>
+  </header>
+
+  <button id="punchBtn" class="punch" disabled>
+    <span id="punchLabel">Pointer</span>
+    <span id="punchSub" class="punch-sub">…</span>
+  </button>
+
+  <div id="msg" class="msg hidden"></div>
+  <div id="debugInfo" class="debug hidden"></div>
+
+  <section class="grid">
+    <div class="cell">
+      <div class="label" data-i18n="worked">Travaillé</div>
+      <div class="value" id="worked">—</div>
+    </div>
+    <div class="cell">
+      <div class="label" data-i18n="remaining">Restant</div>
+      <div class="value" id="remaining">—</div>
+    </div>
+    <div class="cell">
+      <div class="label" data-i18n="target">Cible</div>
+      <div class="value" id="target">—</div>
+    </div>
+    <div class="cell">
+      <div class="label" data-i18n="suggest">Sortie conseillée</div>
+      <div class="value" id="suggest">—</div>
+    </div>
+  </section>
+
+  <section>
+    <div class="section-title" data-i18n="punches">Pointages du jour</div>
+    <div id="punches" class="punches">—</div>
+    <div id="lunchInfo" class="lunch-info"></div>
+  </section>
+
+  <details class="settings">
+    <summary data-i18n="settings">Réglages</summary>
+    <label>
+      <span data-i18n="targetLabel">Cible quotidienne</span>
+      <span class="row">
+        <input type="number" id="cfgHours" min="0" max="23" /> h
+        <input type="number" id="cfgMinutes" min="0" max="59" /> m
+      </span>
+    </label>
+    <label>
+      <span data-i18n="lunchLabel">Pause déjeuner min.</span>
+      <span class="row"><input type="number" id="cfgLunch" min="0" max="180" /> m</span>
+    </label>
+    <label>
+      <span data-i18n="windowLabel">Fenêtre déjeuner</span>
+      <span class="row">
+        <input type="time" id="cfgWinStart" /> –
+        <input type="time" id="cfgWinEnd" />
+      </span>
+    </label>
+    <label>
+      <span data-i18n="langLabel">Langue</span>
+      <span class="row">
+        <select id="cfgLang">
+          <option value="fr">Français</option>
+          <option value="en">English</option>
+        </select>
+      </span>
+    </label>
+    <label class="check">
+      <input type="checkbox" id="cfgNotify" />
+      <span data-i18n="notifyLabel">Notifications</span>
+    </label>
+    <label class="check">
+      <input type="checkbox" id="cfgLunchReminder" />
+      <span data-i18n="lunchReminderLabel">Rappel pause déjeuner</span>
+    </label>
+    <button id="saveBtn" class="secondary" data-i18n="save">Enregistrer</button>
+  </details>
+
+  <footer>
+    <button id="diagBtn" class="secondary" data-i18n="diag">Diagnostic</button>
+    <a id="openAdp" href="https://mon.adp.com/static/redbox/" target="_blank" rel="noreferrer" data-i18n="openAdp">Ouvrir mon.adp.com</a>
+    <span class="route" id="routeInfo"></span>
+  </footer>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,561 @@
+// AppState.swift — single source of truth for the menu-bar app.
+//
+// Owns the API client, the last known status, the computed day and the user
+// settings. Everything is main-actor isolated: views observe `@Published`
+// properties, and all network work is awaited from main (URLSession does the
+// work off-main).
+//
+// Refresh policy (HANDOFF.md §4 + M3 spec, tuned in P1):
+//   • every 30 s while the last known day is open (session valid), 60 s otherwise
+//     — the loop re-reads that state after each cycle,
+//   • when the popover opens, after a login, after a successful punch,
+//   • after a wake from sleep,
+//   • never automatically on a failed tick: a login window is only presented at
+//     launch (once), or after an explicit user action (Punch / Refresh / Log in).
+
+import ADPCore
+import AppKit
+import Combine
+import Foundation
+import UserNotifications
+
+@MainActor
+final class AppState: ObservableObject {
+
+    // MARK: - Tuning
+
+    /// Menu-bar label and remaining-time refresh cadence. The loop re-reads the
+    /// day after every cycle, so a clocked-in day ticks twice as fast:
+    /// 30 s while clocked in, 60 s otherwise (see `startRefreshLoop`).
+    private static let openRefreshInterval: UInt64 = 30 * 1_000_000_000
+    private static let idleRefreshInterval: UInt64 = 60 * 1_000_000_000
+    /// How long a punch feedback line stays visible.
+    private static let feedbackLifetime: UInt64 = 8 * 1_000_000_000
+
+    // MARK: - Dependencies
+
+    let client: AdpClient
+
+    // MARK: - Published state
+
+    @Published var status: StatusResult?
+    @Published var day: DayResult?
+    @Published var settings: AppSettings {
+        didSet {
+            guard settings != oldValue else { return }
+            SettingsStore.save(settings)
+            // Notification action titles must follow a language switch too.
+            if settings.lang != oldValue.lang {
+                AppDelegate.registerCategories(strings: Strings(lang: settings.lang))
+            }
+            // Settings take effect immediately in the popover.
+            recomputeDay()
+            // The widget mirrors `day`, so a target/lunch change must reach it
+            // without waiting for the next refresh tick.
+            publishWidgetSnapshot()
+        }
+    }
+    @Published var isLoggingIn = false
+    @Published var isPunching = false
+    @Published var isRefreshing = false
+    @Published var punchFeedback: String?
+    @Published var punchFeedbackIsError = false
+    @Published var lastError: String?
+
+    // MARK: - Private state
+
+    private var loginFlow: LoginFlowController?
+    private var punchConfirm: PunchConfirmController?
+    private var refreshLoop: Task<Void, Never>?
+    private var feedbackClear: Task<Void, Never>?
+    private var launchObserver: AnyCancellable?
+    private var wakeObserver: AnyCancellable?
+    private var didStart = false
+
+    // MARK: - Init
+
+    init(client: AdpClient = AdpClient(), settings: AppSettings? = nil) {
+        self.client = client
+        self.settings = (settings ?? SettingsStore.load()).normalized
+
+        // Bootstrap once the app has finished launching (the menu bar item and
+        // the delegate are in place by then). `start()` is idempotent, so the
+        // view-level fallback below is harmless.
+        launchObserver = NotificationCenter.default
+            .publisher(for: NSApplication.didFinishLaunchingNotification)
+            .sink { [weak self] _ in
+                Task { @MainActor in
+                    self?.start()
+                }
+            }
+
+        // The 60 s tick is suspended while the Mac sleeps, so a wake can leave
+        // the popover/menu bar minutes stale. Refresh as soon as the system is
+        // back (the loop itself keeps running and re-arms on its own).
+        wakeObserver = NSWorkspace.shared.notificationCenter
+            .publisher(for: NSWorkspace.didWakeNotification)
+            .sink { [weak self] _ in
+                Task { @MainActor in
+                    await self?.refreshStatus()
+                }
+            }
+    }
+
+    // MARK: - Derived values
+
+    var strings: Strings {
+        Strings(lang: settings.lang)
+    }
+
+    var isSessionValid: Bool {
+        status?.valid == true
+    }
+
+    /// Mirrors the extension badge: "!" invalid, "3h12"/"45m" remaining, "OK" done.
+    /// "…" until the very first probe answers (unknown is not "invalid").
+    var menuBarLabel: String {
+        guard let status else { return "…" }
+        guard status.valid, let day else { return "!" }
+        guard day.remaining > 0 else { return "OK" }
+        let hours = day.remaining / 60
+        let minutes = day.remaining % 60
+        return hours > 0 ? "\(hours)h\(Self.twoDigits(minutes))" : "\(minutes)m"
+    }
+
+    var menuBarTooltip: String {
+        let strings = self.strings
+        guard isSessionValid, let day else {
+            return "\(strings.appName) — \(strings.sessionExpired)"
+        }
+        return "\(strings.appName) — \(strings.remaining) : \(DayCore.formatDuration(day.remaining))"
+    }
+
+    private static func twoDigits(_ value: Int) -> String {
+        value < 10 ? "0\(value)" : "\(value)"
+    }
+
+    // MARK: - Lifecycle
+
+    /// Probe the session, present the login window if needed, then start ticking.
+    func start() {
+        guard !didStart else { return }
+        didStart = true
+        // The AppDelegate dispatches notification actions (Punch / Open) and
+        // needs a way back to the state.
+        (NSApp.delegate as? AppDelegate)?.appState = self
+        // A widget deep link that launched the app arrived before this state
+        // existed; deliver it now that the punching path is wired.
+        (NSApp.delegate as? AppDelegate)?.flushPendingURLs()
+        Task { @MainActor in
+            await refreshStatus()
+            if !isSessionValid {
+                presentLogin()
+            }
+            startRefreshLoop()
+        }
+    }
+
+    /// Ticks forever, re-reading the cadence every cycle: a clocked-in day needs
+    /// fresh remaining/suggestion values twice as often as an idle one.
+    private func startRefreshLoop() {
+        refreshLoop?.cancel()
+        refreshLoop = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                let interval = (self.isSessionValid && self.day?.open == true)
+                    ? AppState.openRefreshInterval
+                    : AppState.idleRefreshInterval
+                try? await Task.sleep(nanoseconds: interval)
+                guard !Task.isCancelled else { return }
+                await self.refreshStatus()
+            }
+        }
+    }
+
+    // MARK: - Status
+
+    /// Silent refresh: updates state, never opens a window.
+    func refreshStatus() async {
+        guard !isRefreshing else { return }
+        isRefreshing = true
+        defer { isRefreshing = false }
+
+        let result = await client.status()
+        apply(result)
+        log("[app] refresh → valid: \(result.valid) · HTTP \(result.httpStatus) · entries: \(result.entries.count)")
+    }
+
+    /// User-initiated refresh: if the session turns out to be dead, offer login.
+    func refreshNow() async {
+        await refreshStatus()
+        if !isSessionValid {
+            lastError = strings.sessionExpired
+            presentLogin()
+        }
+    }
+
+    private func apply(_ result: StatusResult) {
+        status = result
+        if result.valid {
+            lastError = nil
+            recomputeDay(entries: result.entries)
+            if let day {
+                evaluateNotifications(day: day)
+            }
+        } else {
+            day = nil
+        }
+        // Single publication point: `apply` is where status/day are set, so the
+        // widget is refreshed exactly when the displayed numbers change.
+        publishWidgetSnapshot()
+    }
+
+    private func recomputeDay(entries: [ClockEntry]? = nil) {
+        guard let entries = entries ?? status?.entries, isSessionValid else {
+            day = nil
+            return
+        }
+        day = DayCore.computeDay(entries: entries, now: Date(), settings: settings.daySettings)
+    }
+
+    // MARK: - Punch
+
+    /// Entry point for the widget's **Pointer** button (`adpmaster://punch`).
+    ///
+    /// The widget never punches: this is a deep link, and it opens the exact same
+    /// confirmation window as the popover button, so the rule "never write to ADP
+    /// without an explicit click in the app" still holds.
+    ///
+    /// A cold-start URL event can arrive before the very first probe, where
+    /// `status == nil` means "not yet known" rather than "session expired": probe
+    /// (or wait for the launch probe) first, then decide, so the user is not sent
+    /// to the login window by mistake.
+    func handleExternalPunchRequest() async {
+        await awaitFirstStatus()
+        if status == nil {
+            await refreshStatus()
+        }
+        if isSessionValid {
+            startPunchFlow()
+        } else {
+            presentLogin()
+        }
+    }
+
+    /// Waits for an in-flight launch probe instead of treating `status == nil`
+    /// as invalid. Bounded (~6 s) so a hung refresh still falls through to
+    /// `refreshStatus()`, which is a no-op while one is running.
+    private func awaitFirstStatus() async {
+        for _ in 0..<20 {
+            guard status == nil, isRefreshing else { return }
+            try? await Task.sleep(nanoseconds: 300_000_000)
+        }
+    }
+
+    /// Popover **Pointer** button: capture the predicted direction and open the
+    /// confirmation window instead of punching straight away. The punch itself
+    /// runs from `punch(at:)` once the user confirms.
+    func startPunchFlow() {
+        guard !isPunching else { return }
+
+        guard isSessionValid else {
+            lastError = strings.sessionExpired
+            presentLogin()
+            return
+        }
+
+        // A window is already up (double click) — just raise it, no second punch.
+        if let punchConfirm {
+            punchConfirm.bringToFront()
+            return
+        }
+
+        // The day is normally already computed; if a tick is between two states,
+        // recompute so the Entrée/Sortie label matches parity.
+        if day == nil {
+            recomputeDay()
+        }
+        guard let day else { return }
+
+        let nextAction = day.nextAction
+        let now = Date()
+        let initialTime = DayCore.formatTime(
+            DayCore.minutesSinceMidnight(now, calendar: .current, timeZone: .current)
+        )
+
+        let controller = PunchConfirmController(
+            direction: nextAction,
+            initialTime: initialTime,
+            lastPunchISO: day.entries.last?.iso,
+            strings: strings
+        ) { [weak self] decision in
+            Task { @MainActor in
+                self?.handlePunchDecision(decision, nextAction: nextAction)
+            }
+        }
+        punchConfirm = controller
+        controller.show()
+    }
+
+    private func handlePunchDecision(_ decision: PunchDecision?, nextAction: String) {
+        punchConfirm = nil
+        // nil = manual window close → same as cancel, nothing is punched.
+        guard case .confirm(let date) = decision else { return }
+        Task { @MainActor in
+            await punch(at: date, nextAction: nextAction)
+        }
+    }
+
+    /// Notification **Pointer** action: punch now, no confirmation window — the
+    /// notification click is already an explicit user action.
+    func punch() async {
+        await punch(at: Date())
+    }
+
+    /// One punch at `date`, never automatic.
+    ///
+    /// `nextAction` is the direction the confirmation window showed the user;
+    /// nil → predicted from the current day (notification path).
+    func punch(at date: Date, nextAction captured: String? = nil) async {
+        guard !isPunching else { return }
+
+        guard isSessionValid else {
+            lastError = strings.sessionExpired
+            presentLogin()
+            return
+        }
+
+        if day == nil {
+            recomputeDay()
+        }
+        guard let nextAction = captured ?? day?.nextAction else { return }
+
+        isPunching = true
+        clearFeedback()
+        let result = await client.punch(now: date)
+        isPunching = false
+        log("[app] punch → ok: \(result.ok) · HTTP \(result.status.map(String.init) ?? "-") · error: \(result.error ?? "none")")
+
+        if result.ok {
+            await reportSuccess(result, nextAction: nextAction)
+            return
+        }
+
+        switch result.error {
+        case "session_expired":
+            if result.status == 401 || result.status == 302 {
+                await handleExpiredSession()
+            } else {
+                // status 0 = the request never got an answer (network error or
+                // timeout). The punch may have landed anyway → reconcile first.
+                await reconcileUncertainPunch(result, nextAction: nextAction)
+            }
+        case "no_xsrf":
+            lastError = strings.noXsrf
+            setFeedback(strings.noXsrf, isError: true)
+            presentLogin()
+        default:
+            setFeedback(strings.notComplete, isError: true)
+        }
+    }
+
+    private func reportSuccess(_ result: PunchResult, nextAction: String) async {
+        let time = DayCore.formatTime(DayCore.toMinutes(iso: result.entryDateTime))
+        let message = nextAction == "in"
+            ? strings.punchOkIn(time)
+            : strings.punchOkOut(time)
+        setFeedback(message, isError: false)
+        // The 60 s tick may be in flight; its result predates the punch, so wait
+        // for it to land and fetch once more instead of showing stale times.
+        await refreshStatusEventually()
+    }
+
+    /// Refresh, waiting out a concurrent refresh (which `refreshStatus` drops).
+    private func refreshStatusEventually(attempts: Int = 10) async {
+        for _ in 0..<attempts {
+            if isRefreshing {
+                try? await Task.sleep(nanoseconds: 300_000_000)
+                continue
+            }
+            await refreshStatus()
+            return
+        }
+    }
+
+    private func handleExpiredSession() async {
+        setFeedback(strings.sessionExpired, isError: true)
+        lastError = strings.sessionExpired
+        await refreshStatus()
+        presentLogin()
+    }
+
+    /// Double-punch-safe timeout recovery (background.js `doPunch`): if the sent
+    /// timestamp shows up in clock-entries, the punch landed despite the timeout.
+    private func reconcileUncertainPunch(_ result: PunchResult, nextAction: String) async {
+        let check = await client.status()
+        apply(check)
+
+        guard check.valid else {
+            // Can't reconcile without a session → treat as expired, ask to log in.
+            setFeedback(strings.sessionExpired, isError: true)
+            lastError = strings.sessionExpired
+            presentLogin()
+            return
+        }
+
+        if check.entries.contains(where: { $0.entryDateTime == result.entryDateTime }) {
+            let time = DayCore.formatTime(DayCore.toMinutes(iso: result.entryDateTime))
+            let confirmed = nextAction == "in"
+                ? strings.punchOkIn(time)
+                : strings.punchOkOut(time)
+            setFeedback("\(strings.punchConfirmedTimeout) \(confirmed)", isError: false)
+        } else {
+            setFeedback(strings.punchFailedTimeout, isError: true)
+        }
+    }
+
+    // MARK: - Notifications
+
+    /// Once-per-day UserDefaults keys (existence is all that is checked, like
+    /// the extension's `chrome.storage.local` flags).
+    private static let targetNotifyPrefix = "notify.target."
+    private static let lunchNotifyPrefix = "notify.lunch."
+
+    /// Verbatim port of `evaluateNotifications` (poc-extension/background.js
+    /// ~427-468), called after every successful refresh.
+    ///
+    /// Two independent notifications, each gated to once per local day:
+    ///   • target reached (`day.open && remaining <= 0`) → 🎯 + Pointer/Ouvrir;
+    ///   • lunch reminder (no break detected, clocked in since before the
+    ///     window, now ≥ window end + 30 min) → 🍽️.
+    /// Delivery failures are silent: a denied permission simply no-ops.
+    func evaluateNotifications(day: DayResult, now: Date = Date()) {
+        guard PunchNotification.isAvailable else { return }
+        guard status?.valid == true, !day.today.isEmpty else { return }
+
+        let strings = self.strings
+        let defaults = UserDefaults.standard
+
+        // Target reached: offer to punch out (background.js "Objectif atteint").
+        if settings.notifyEnabled, day.open, day.remaining <= 0 {
+            let key = Self.targetNotifyPrefix + day.today
+            if defaults.object(forKey: key) == nil {
+                let content = UNMutableNotificationContent()
+                content.title = strings.notifTargetTitle
+                content.body = strings.notifTargetBody(DayCore.formatDuration(day.target))
+                content.sound = .default
+                content.categoryIdentifier = PunchNotification.categoryID
+                post(
+                    identifier: "punchOut." + day.today,
+                    content: content,
+                    gateKey: key,
+                    defaults: defaults
+                )
+            }
+        }
+
+        // Lunch reminder: 30 min after the lunch window end, still clocked in.
+        // `day.open` required: the extension's outer guard skips everything when
+        // the worker is not clocked in (a clocked-out worker is at lunch already).
+        if settings.lunchReminderEnabled, day.open, day.lunchDetected == nil, day.startedBeforeLunch {
+            let threshold = DayCore.parseHHMM(settings.lunchWindowEnd) + 30
+            if DayCore.minutesSinceMidnight(now) >= threshold {
+                let key = Self.lunchNotifyPrefix + day.today
+                if defaults.object(forKey: key) == nil {
+                    let content = UNMutableNotificationContent()
+                    content.title = strings.notifLunchTitle
+                    content.body = strings.notifLunchBody
+                    content.sound = .default
+                    post(
+                        identifier: "lunchReminder." + day.today,
+                        content: content,
+                        gateKey: key,
+                        defaults: defaults
+                    )
+                }
+            }
+        }
+    }
+
+    /// Delivers immediately (1 s trigger is the reliable "now" form) and records
+    /// the day gate. The gate is written even if delivery fails, exactly like
+    /// the extension records its flag after `chrome.notifications.create`.
+    private func post(
+        identifier: String,
+        content: UNMutableNotificationContent,
+        gateKey: String,
+        defaults: UserDefaults
+    ) {
+        let request = UNNotificationRequest(
+            identifier: identifier,
+            content: content,
+            trigger: UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
+        )
+        UNUserNotificationCenter.current().add(request) { error in
+            if let error {
+                logLine("[notif] delivery failed (\(identifier)): \(error.localizedDescription)")
+            }
+        }
+        defaults.set(Date(), forKey: gateKey)
+        log("[notif] posted \(identifier)")
+    }
+
+    // MARK: - Feedback
+
+    private func setFeedback(_ message: String, isError: Bool) {
+        punchFeedback = message
+        punchFeedbackIsError = isError
+        feedbackClear?.cancel()
+        feedbackClear = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: AppState.feedbackLifetime)
+            guard !Task.isCancelled else { return }
+            self?.punchFeedback = nil
+        }
+    }
+
+    private func clearFeedback() {
+        feedbackClear?.cancel()
+        punchFeedback = nil
+    }
+
+    // MARK: - Logging
+
+    /// Diagnostics only — never contains cookie values, tokens or passwords.
+    private func log(_ message: String) {
+        logLine(message)
+    }
+
+    // MARK: - Login
+
+    /// Presents the transient login window (or brings it back to front).
+    func presentLogin() {
+        if let loginFlow {
+            loginFlow.bringToFront()
+            return
+        }
+        guard !isLoggingIn else { return }
+
+        isLoggingIn = true
+        let flow = LoginFlowController(strings: strings) { [weak self] success in
+            Task { @MainActor in
+                self?.loginDidFinish(success: success)
+            }
+        }
+        loginFlow = flow
+        flow.show()
+    }
+
+    private func loginDidFinish(success: Bool) {
+        loginFlow = nil
+        isLoggingIn = false
+        log("[app] login finished success=\(success)")
+        guard success else { return }
+
+        Task { @MainActor in
+            await refreshStatus()
+            if !isSessionValid {
+                lastError = strings.noSession
+            }
+        }
+    }
+}

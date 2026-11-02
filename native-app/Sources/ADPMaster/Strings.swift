@@ -1,0 +1,193 @@
+// Strings.swift — the app's only source of user-facing text (FR default, EN secondary).
+//
+// Wording is reused from poc-extension/core.js `STR` wherever the key exists, so
+// the extension and the native app speak the same language. Views must never
+// contain a literal user-facing string: they read `state.strings.<key>`.
+
+import Foundation
+
+struct Strings: Equatable {
+
+    enum Lang: String, CaseIterable {
+        case fr
+        case en
+
+        /// Endonym: language names are never translated.
+        var label: String {
+            switch self {
+            case .fr: return "Français"
+            case .en: return "English"
+            }
+        }
+    }
+
+    let lang: Lang
+
+    init(lang: String) {
+        self.lang = Lang(rawValue: lang) ?? .fr
+    }
+
+    init(lang: Lang) {
+        self.lang = lang
+    }
+
+    private func pick(_ fr: String, _ en: String) -> String {
+        lang == .fr ? fr : en
+    }
+
+    // MARK: - General
+
+    var appName: String { "ADP Master" }
+
+    // MARK: - Status
+
+    var ready: String { pick("Prêt", "Ready") }
+    var sessionExpired: String { pick("Session expirée", "Session expired") }
+    var noSession: String { pick("Session ADP absente. Connectez-vous pour commencer.",
+                                "No ADP session. Log in to get started.") }
+    var noXsrf: String { pick("Jeton XSRF introuvable. Reconnectez-vous.",
+                              "XSRF token missing. Log in again.") }
+    var connect: String { pick("Se connecter", "Log in") }
+    var refresh: String { pick("Actualiser", "Refresh") }
+    var cancel: String { pick("Annuler", "Cancel") }
+
+    // MARK: - Day summary
+
+    var worked: String { pick("Travaillé", "Worked") }
+    var remaining: String { pick("Restant", "Remaining") }
+    var target: String { pick("Cible", "Target") }
+    var suggest: String { pick("Sortie conseillée", "Suggested punch-out") }
+    var workedOut: String { pick("travail terminé", "work done") }
+    var punches: String { pick("Pointages du jour", "Today's punches") }
+    var noPunches: String { pick("Aucun pointage aujourd'hui.", "No punches today.") }
+
+    /// "Travaillé 4h 12m / cible 7h 24m"
+    func workedTarget(worked: String, target: String) -> String {
+        pick("Travaillé \(worked) / cible \(target)", "Worked \(worked) / target \(target)")
+    }
+
+    /// "Sortie conseillée 17:09"
+    func suggestLine(_ time: String) -> String {
+        pick("Sortie conseillée \(time)", "Suggested punch-out \(time)")
+    }
+
+    // MARK: - Punch
+
+    var punchIn: String { pick("Pointer", "Punch") }
+    var punchOut: String { pick("Pointer", "Punch") }
+    var subIn: String { pick("Entrée", "Clock-in") }
+    var subOut: String { pick("Sortie", "Clock-out") }
+    var punching: String { pick("Pointage en cours…", "Punching…") }
+
+    func punchOkIn(_ time: String) -> String {
+        pick("Pointage OK — Entrée à \(time).", "Punch OK — Clock-in at \(time).")
+    }
+
+    func punchOkOut(_ time: String) -> String {
+        pick("Pointage OK — Sortie à \(time).", "Punch OK — Clock-out at \(time).")
+    }
+
+    var notComplete: String { pick("Le pointage n'a pas abouti.", "The punch did not complete.") }
+    var punchFailed: String { pick("Pointage impossible (réseau / API).",
+                                   "Punch failed (network / API).") }
+    var punchConfirmedTimeout: String {
+        pick("Pointage confirmé côté serveur malgré le timeout.",
+             "Punch confirmed server-side despite the timeout.")
+    }
+    var punchFailedTimeout: String {
+        pick("Pointage impossible : réponse perdue et aucun pointage enregistré.",
+             "Punch failed: response lost and no punch recorded.")
+    }
+
+    /// "09:01 — Entrée" / "12:00 — Sortie" (position-based, like core.js).
+    func punchRow(time: String, isClockIn: Bool) -> String {
+        "\(time) — \(isClockIn ? subIn : subOut)"
+    }
+
+    // MARK: - Punch confirmation window
+
+    var confirmPunchTitle: String { pick("Confirmer le pointage", "Confirm punch") }
+
+    /// "Pointage : Entrée" / "Punch: Clock-in" — `direction` is "in" or "out".
+    func confirmPunchDirection(_ direction: String) -> String {
+        let label = direction == "in" ? subIn : subOut
+        return pick("Pointage : \(label)", "Punch: \(label)")
+    }
+
+    var punchTimeLabel: String { pick("Heure du pointage", "Punch time") }
+    var invalidTime: String { pick("Heure invalide (HH:MM)", "Invalid time (HH:MM)") }
+    var timeBeforeLastWarning: String {
+        pick("Horaire antérieur au dernier pointage.",
+             "Time is earlier than the last punch.")
+    }
+
+    // MARK: - Lunch
+
+    func lunchDetected(_ duration: String) -> String {
+        pick("Pause déjeuner détectée : \(duration)", "Lunch break detected: \(duration)")
+    }
+
+    func lunchAdjusted(_ duration: String) -> String {
+        pick(" (+\(duration) ajusté)", " (+\(duration) adjusted)")
+    }
+
+    var lunchNotDetected: String { pick("Pause déjeuner non détectée",
+                                        "No lunch break detected") }
+
+    // MARK: - Footer / settings
+
+    var settings: String { pick("Réglages", "Settings") }
+    var settingsEllipsis: String { pick("Réglages…", "Settings…") }
+    var openAdp: String { pick("Ouvrir mon.adp.com", "Open mon.adp.com") }
+    var quit: String { pick("Quitter", "Quit") }
+    var targetLabel: String { pick("Cible quotidienne", "Daily target") }
+    var lunchLabel: String { pick("Pause déjeuner min.", "Min. lunch break") }
+    var windowLabel: String { pick("Fenêtre déjeuner", "Lunch window") }
+    var langLabel: String { pick("Langue", "Language") }
+    var notifyLabel: String { pick("Notifications", "Notifications") }
+    var lunchReminderLabel: String { pick("Rappel pause déjeuner", "Lunch reminder") }
+    var invalidWindow: String { pick("Fenêtre déjeuner invalide", "Invalid lunch window") }
+    var minutesShort: String { pick("min", "min") }
+    var launchAtLoginLabel: String { pick("Lancer au démarrage", "Launch at login") }
+    /// Shown instead of the toggle's help when the executable is not bundled:
+    /// `SMAppService.mainApp` only works from a `.app`.
+    var launchAtLoginNote: String {
+        pick("Disponible seulement dans l'application .app (./make-app.sh).",
+             "Only available in the .app bundle (./make-app.sh).")
+    }
+    /// Registration failed, or macOS wants the user to approve the login item.
+    var launchAtLoginError: String {
+        pick("Activation impossible. Autorisez ADP Master dans Réglages Système → Général → Ouverture à la connexion.",
+             "Could not enable. Allow ADP Master in System Settings → General → Login Items.")
+    }
+
+    // MARK: - Notifications (wording reused from core.js STR)
+
+    var notifTargetTitle: String { pick("🎯 Objectif atteint", "🎯 Target reached") }
+
+    /// "{t} travaillées — pointez pour sortir."
+    func notifTargetBody(_ target: String) -> String {
+        pick("\(target) travaillées — pointez pour sortir.",
+             "\(target) worked — punch out now.")
+    }
+
+    var notifTargetPunch: String { pick("Pointer", "Punch") }
+    var notifTargetOpen: String { pick("Ouvrir ADP", "Open ADP") }
+    var notifLunchTitle: String { pick("🍽️ Pause déjeuner", "🍽️ Lunch break") }
+    var notifLunchBody: String {
+        pick("Toujours pointé(e) en entrée — pensez à pointer la pause.",
+             "Still clocked in — don't forget to punch your lunch break.")
+    }
+
+    // MARK: - Login window
+
+    var loginWindowTitle: String { pick("ADP Master — Connexion", "ADP Master — Sign in") }
+    var loginPrompt: String {
+        pick("Connectez-vous à ADP ci-dessous. La fenêtre se fermera d'elle-même une fois la session ouverte.",
+             "Sign in to ADP below. This window closes by itself once the session is established.")
+    }
+    var loginNoSession: String {
+        pick("Connexion détectée, mais aucune session ADP n'a été trouvée. Réessayez.",
+             "Sign-in detected, but no ADP session was found. Please try again.")
+    }
+}
