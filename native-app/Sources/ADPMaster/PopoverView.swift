@@ -582,9 +582,9 @@ struct PopoverView: View {
         }
     }
 
-    /// Full-width primary action, drawn by hand so it matches the design (44 pt,
-    /// 10 pt radius, #2f6fed). Clicking it opens the inline editor with the
-    /// current local time.
+    /// Full-width primary action. 32 pt is the standard macOS control height;
+    /// the gradient + inner highlight + soft shadow keep it from reading as a
+    /// flat rectangle on the dark card.
     private func punchButton() -> some View {
         Button {
             punchTimeText = DayCore.formatTime(DayCore.minutesSinceMidnight(state.currentDate()))
@@ -592,22 +592,10 @@ struct PopoverView: View {
             // Next run-loop turn: the field only exists once the section swapped.
             DispatchQueue.main.async { timeFieldFocused = true }
         } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "clock")
-                    .font(.system(size: 16, weight: .semibold))
-                Text(state.isPunching ? state.strings.punching : state.strings.punchIn)
-                    .font(.system(size: 15, weight: .semibold))
-            }
-            .foregroundStyle(.white)
-            .frame(maxWidth: .infinity)
-            .frame(height: 44)
-            .background(
-                RoundedRectangle(cornerRadius: 10)
-                    .fill(Palette.buttonBlue)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 10))
+            Label(state.isPunching ? state.strings.punching : state.strings.punchIn,
+                  systemImage: "clock")
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PunchButtonStyle())
         .disabled(state.isPunching)
         .opacity(state.isPunching ? 0.6 : 1)
     }
@@ -815,8 +803,8 @@ struct PopoverView: View {
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: 10)
-                    .fill(Palette.border)
+                RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+                    .fill(Palette.surfaceRaised)
             )
         }
     }
@@ -855,7 +843,6 @@ struct PopoverView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 6)
-                .tint(Palette.buttonBlue)
             }
         }
         .onAppear {
@@ -886,6 +873,7 @@ struct PopoverView: View {
                 .labelsHidden()
                 .toggleStyle(.switch)
                 .controlSize(.mini)
+                .tint(Palette.buttonBlue)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .disabled(disabled)
@@ -1058,10 +1046,7 @@ struct PopoverView: View {
                     Button {
                         state.forgetCredentials()
                     } label: {
-                        HStack(spacing: 5) {
-                            PhosphorIcon(image: PhosphorGlyph.trashSimple, fallback: "trash")
-                            Text(state.strings.forgetCredentials)
-                        }
+                        Label(state.strings.forgetCredentials, systemImage: "trash")
                     }
                     .buttonStyle(SettingsActionButtonStyle(tint: Palette.danger))
                 }
@@ -1082,11 +1067,8 @@ struct PopoverView: View {
                 Button {
                     state.logout()
                 } label: {
-                    HStack(spacing: 5) {
-                        PhosphorIcon(image: PhosphorGlyph.signOut,
-                                     fallback: "rectangle.portrait.and.arrow.right")
-                        Text(state.strings.logout)
-                    }
+                    Label(state.strings.logout,
+                          systemImage: "rectangle.portrait.and.arrow.right")
                 }
                 .buttonStyle(SettingsActionButtonStyle(tint: Palette.textSecondary))
             }
@@ -1204,55 +1186,39 @@ struct PopoverView: View {
     }
 }
 
-// MARK: - Settings button visuals
+// MARK: - Button visuals
 
-/// Inline Phosphor glyphs (regular weight, 256×256) used by the settings
-/// actions. Rendered at runtime through CoreSVG and used as template images,
-/// so each glyph inherits the button's tint. Kept inline because these are the
-/// only Phosphor glyphs drawn at runtime (the app icon is generated offline).
-///
-/// Phosphor Icons, MIT License — https://phosphoricons.com. Path data copied
-/// verbatim from `assets/regular/sign-out.svg` and `trash-simple.svg`;
-/// `currentColor` is replaced with black, since template rendering only reads
-/// the alpha channel.
-private enum PhosphorGlyph {
-    static let signOut = render("""
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="#000"><path d="M120,216a8,8,0,0,1-8,8H48a8,8,0,0,1-8-8V40a8,8,0,0,1,8-8h64a8,8,0,0,1,0,16H56V208h56A8,8,0,0,1,120,216Zm109.66-93.66-40-40a8,8,0,0,0-11.32,11.32L204.69,120H112a8,8,0,0,0,0,16h92.69l-26.35,26.34a8,8,0,0,0,11.32,11.32l40-40A8,8,0,0,0,229.66,122.34Z"/></svg>
-    """)
-
-    static let trashSimple = render("""
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="#000"><path d="M216,48H40a8,8,0,0,0,0,16h8V208a16,16,0,0,0,16,16H192a16,16,0,0,0,16-16V64h8a8,8,0,0,0,0-16ZM192,208H64V64H192ZM80,24a8,8,0,0,1,8-8h80a8,8,0,0,1,0,16H88A8,8,0,0,1,80,24Z"/></svg>
-    """)
-
-    private static func render(_ svg: String) -> NSImage? {
-        guard let data = svg.data(using: .utf8),
-              let image = NSImage(data: data),
-              image.size.width > 0
-        else { return nil }
-        image.isTemplate = true
-        return image
-    }
-}
-
-/// Template-rendered Phosphor glyph at caption size; falls back to an SF Symbol
-/// if CoreSVG ever fails to parse the inline SVG, so a button never loses its
-/// icon silently.
-private struct PhosphorIcon: View {
-    let image: NSImage?
-    let fallback: String
-    var size: CGFloat = 11
-
-    var body: some View {
-        if let image {
-            Image(nsImage: image)
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-                .frame(width: size, height: size)
-        } else {
-            Image(systemName: fallback)
-                .font(.system(size: size, weight: .semibold))
-        }
+/// Primary punch action: standard macOS control height, continuous corners, a
+/// subtle top highlight and a soft shadow so it reads as a real push button on
+/// the always-dark card.
+private struct PunchButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity)
+            .frame(height: 32)
+            .background(
+                ZStack {
+                    RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+                        .fill(Palette.buttonBlue)
+                    RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [Color.white.opacity(0.18), .clear],
+                                startPoint: .top,
+                                endPoint: .center
+                            )
+                        )
+                    RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+                }
+                .compositingGroup()
+                .shadow(color: .black.opacity(0.35), radius: 4, x: 0, y: 2)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+            .opacity(configuration.isPressed ? 0.88 : 1)
+            .brightness(configuration.isPressed ? -0.05 : 0)
     }
 }
 
@@ -1269,17 +1235,17 @@ private struct SettingsActionButtonStyle: ButtonStyle {
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
                     .fill(tint.opacity(configuration.isPressed ? 0.24 : 0.12))
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
                     .strokeBorder(
                         tint.opacity(configuration.isPressed ? 0.55 : 0.28),
                         lineWidth: 1
                     )
             )
-            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
     }
 }
 

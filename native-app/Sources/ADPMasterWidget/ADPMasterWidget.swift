@@ -1,4 +1,4 @@
-// ADPMasterWidget.swift — WidgetKit extension (small + medium).
+// ADPMasterWidget.swift — WidgetKit extension (large only).
 //
 // Hard constraints, by design:
 //   • The widget NEVER talks to ADP: no URLSession, no cookie store, no auth.
@@ -7,14 +7,12 @@
 //   • The only input is the snapshot JSON the app writes (schema and path in
 //     Sources/ADPCore/WidgetSnapshot.swift). Missing/undecodable → "not signed in".
 //
-// Visual design: the always-dark card of the popover mockup
-// (docs/designs/punch-assist-revised-popover.html), palette in ADPCore
-// `Palette`. Solid `#1d1d20` container background (no system material), a
-// `#f2f2f4` / `#a9a9b2` text hierarchy, one information column per family, SF
-// Symbols, a `#2c2c30` capsule direction chip, a compact progress ring
-// (worked/target — `#4f9bff` while time remains, `#34c759` once the target is
-// reached) whose centre carries the signed figure ("-3h 12m" / "+0h 10m").
-// Every figure is `.monospacedDigit()`.
+// Visual design: the popover's always-dark card, ring-dominant. Large family
+// only: header (label + next-punch chip), a big progress ring whose centre
+// carries the signed figure ("-3h 12m" / "+0h 10m"), then the worked/target and
+// last-punch details. Solid `#1d1d20` container background (no system material:
+// widgets cannot render live blur), 16 pt content margins, SF Pro with tabular
+// digits on every figure.
 
 import ADPCore
 import SwiftUI
@@ -40,7 +38,10 @@ struct ADPMasterWidget: Widget {
         }
         .configurationDisplayName("ADP Master")
         .description("Restant aujourd'hui · prochain pointage / Remaining today · next punch")
-        .supportedFamilies([.systemSmall, .systemMedium])
+        .supportedFamilies([.systemLarge])
+        // Strict, uniform grid: drop the system widget margins; the view draws
+        // its own 16 pt inset.
+        .contentMarginsDisabled()
     }
 }
 
@@ -113,7 +114,6 @@ private enum WidgetLink {
 // MARK: - Views
 
 struct ADPMasterWidgetView: View {
-    @Environment(\.widgetFamily) private var family
 
     let entry: SnapshotEntry
 
@@ -122,169 +122,49 @@ struct ADPMasterWidgetView: View {
 
     var body: some View {
         Group {
-            switch family {
-            case .systemMedium: medium
-            default: small
+            if snapshot.valid {
+                large
+            } else {
+                loggedOutLarge
             }
         }
+        // Strict, uniform grid: the system margins are disabled on the
+        // configuration, so this 16 pt inset is the only one.
+        .padding(16)
         // Whole-widget link: "open the app".
         .widgetURL(WidgetLink.open)
-        // Always-dark card: the mockup's solid surface, not the system widget
-        // material — the palette is tuned for `#1d1d20` and only reads correctly
-        // on it.
+        // Always-dark card: the palette is tuned for `#1d1d20`.
         .containerBackground(for: .widget) {
             Palette.background
         }
     }
 
-    // MARK: Small (single column: label · ring · footer row)
+    // MARK: Large (ring-dominant)
 
-    private var small: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if snapshot.valid {
-                Text(isDone ? strings.overtimeLabel : strings.remaining)
-                    .font(.caption2)
-                    .foregroundStyle(Palette.textSecondary)
-                    .lineLimit(1)
-
-                // The ring carries both the figure (signed centre text) and the
-                // worked/target progress (arc), so it replaces the old hero
-                // number + linear bar pair. 34 pt (not 30): the signed label is
-                // one glyph wider, so the extra room keeps it legible.
-                ring(diameter: 34, lineWidth: 4)
-                    .frame(maxWidth: .infinity, alignment: .center)
-
-                Spacer(minLength: 0)
-
-                compactPunchTime
-            } else {
-                loggedOutSmall
-            }
-        }
-        .padding(.horizontal, 2)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-    }
-
-    private var loggedOutSmall: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 4) {
-                Image(systemName: "person.crop.circle.badge.exclamationmark")
-                    .font(.caption)
-                    .foregroundStyle(Palette.textSecondary)
-                Text(strings.loggedOut)
-                    .font(.caption2)
-                    .foregroundStyle(Palette.textPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-
-            Text("–")
-                .font(.system(size: 24, weight: .semibold, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(Palette.textSecondary)
+    private var large: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            header
 
             Spacer(minLength: 0)
 
-            logInButton(compact: true)
-        }
-    }
+            ring(diameter: 180, lineWidth: 13)
+                .frame(maxWidth: .infinity, alignment: .center)
 
-    // MARK: Medium (header · ring column + details column)
+            Spacer(minLength: 0)
 
-    private var medium: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if snapshot.valid {
-                header
-
-                HStack(spacing: 12) {
-                    // Left column: the ring with its remaining/overtime figure
-                    // centred inside, target caption directly underneath.
-                    VStack(alignment: .leading, spacing: 3) {
-                        ring(diameter: 44, lineWidth: 5)
-
-                        Text(strings.targetLegend(DayCore.formatDuration(snapshot.target)))
-                            .font(.caption2)
-                            .foregroundStyle(Palette.textSecondary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                    }
-
-                    // Right column: worked/target, last punch.
-                    VStack(alignment: .leading, spacing: 3) {
-                        workedTargetRow
-
-                        mediumLastPunch
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            } else {
-                loggedOutMedium
+            VStack(alignment: .leading, spacing: 6) {
+                workedTargetRow
+                lastPunchRow
             }
         }
-        .padding(.horizontal, 2)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 
-    /// "Restant" label on the left (over-time once the target is reached), next-
-    /// punch direction chip on the right (this merges what used to be a
-    /// duplicated separate direction line).
-    private var header: some View {
-        HStack(spacing: 6) {
-            Label(
-                isDone ? strings.overtimeLabel : strings.remaining,
-                systemImage: isDone ? "clock.badge.checkmark" : "hourglass"
-            )
-            .font(.caption)
-            .foregroundStyle(Palette.textSecondary)
-            .lineLimit(1)
-
-            Spacer(minLength: 4)
-
-            HStack(spacing: 3) {
-                Image(systemName: directionSymbol)
-                    .font(.system(size: 10, weight: .semibold))
-                Text(directionLabel)
-                    .font(.caption2)
-                    .lineLimit(1)
-            }
-            .foregroundStyle(Palette.textSecondary)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(Capsule().fill(Palette.border))
-            .accessibilityElement(children: .combine)
-        }
-    }
-
-    /// "Travaillé 4h 12m / cible 7h 24m" — the medium details column.
-    private var workedTargetRow: some View {
-        Text(strings.workedTarget(
-            worked: DayCore.formatDuration(snapshot.worked),
-            target: DayCore.formatDuration(snapshot.target)
-        ))
-        .font(.caption)
-        .foregroundStyle(Palette.textSecondary)
-        .lineLimit(1)
-        .minimumScaleFactor(0.75)
-    }
-
-    /// "→ 12:45", or nothing when the day has no punch yet.
-    @ViewBuilder
-    private var mediumLastPunch: some View {
-        if let last = snapshot.lastPunchTime {
-            Text("→ \(last)")
-                .font(.caption)
-                .monospacedDigit()
-                .foregroundStyle(Palette.textSecondary)
-                .lineLimit(1)
-                .accessibilityLabel("\(strings.lastPunch) \(last)")
-        }
-    }
-
-    private var loggedOutMedium: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
+    private var loggedOutLarge: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
                 Image(systemName: "person.crop.circle.badge.exclamationmark")
-                    .font(.title3)
+                    .font(.title2)
                     .foregroundStyle(Palette.textSecondary)
                 Text(strings.loggedOut)
                     .font(.headline)
@@ -293,50 +173,86 @@ struct ADPMasterWidgetView: View {
             }
 
             Text(strings.loggedOutPrompt)
-                .font(.caption)
+                .font(.callout)
                 .foregroundStyle(Palette.textSecondary)
-                .lineLimit(2)
-                .minimumScaleFactor(0.85)
+                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Spacer(minLength: 8)
+
+            logInButton()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    }
+
+    /// "Restant" label on the left (over-time once the target is reached), next-
+    /// punch direction chip on the right.
+    private var header: some View {
+        HStack(spacing: 6) {
+            Label(
+                isDone ? strings.overtimeLabel : strings.remaining,
+                systemImage: isDone ? "clock.badge.checkmark" : "hourglass"
+            )
+            .font(.subheadline)
+            .foregroundStyle(Palette.textSecondary)
+            .lineLimit(1)
 
             Spacer(minLength: 4)
 
-            logInButton(compact: false)
+            HStack(spacing: 3) {
+                Image(systemName: directionSymbol)
+                    .font(.system(size: 11, weight: .semibold))
+                Text(directionLabel)
+                    .font(.caption)
+                    .lineLimit(1)
+            }
+            .foregroundStyle(Palette.textSecondary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Capsule().fill(Palette.border))
+            .accessibilityElement(children: .combine)
         }
     }
 
-    // MARK: Shared pieces
+    /// "Travaillé 4h 12m / cible 7h 24m".
+    private var workedTargetRow: some View {
+        Text(strings.workedTarget(
+            worked: DayCore.formatDuration(snapshot.worked),
+            target: DayCore.formatDuration(snapshot.target)
+        ))
+        .font(.callout)
+        .monospacedDigit()
+        .foregroundStyle(Palette.textSecondary)
+        .lineLimit(1)
+        .minimumScaleFactor(0.75)
+    }
 
-    /// "Log in" call-to-action when the session is not valid: a link that
-    /// raises the app, which presents its login window.
-    private func logInButton(compact: Bool) -> some View {
+    /// "→ 12:45", or nothing when the day has no punch yet.
+    @ViewBuilder
+    private var lastPunchRow: some View {
+        if let last = snapshot.lastPunchTime {
+            Text("→ \(last)")
+                .font(.callout)
+                .monospacedDigit()
+                .foregroundStyle(Palette.textSecondary)
+                .lineLimit(1)
+                .accessibilityLabel("\(strings.lastPunch) \(last)")
+        }
+    }
+
+    /// "Log in" call-to-action when the session is not valid: opens the app,
+    /// which presents its login window.
+    private func logInButton() -> some View {
         Link(destination: WidgetLink.open) {
             Label(strings.connect, systemImage: "person.crop.circle")
                 .font(.callout.weight(.semibold))
                 .foregroundStyle(.white)
                 .lineLimit(1)
-                .frame(maxWidth: compact ? nil : .infinity)
+                .frame(maxWidth: .infinity)
         }
         .buttonStyle(.borderedProminent)
         .tint(Palette.buttonBlue)
-    }
-
-    /// "→ 12:45" when a punch exists, "Aucun pointage" on a fresh day.
-    @ViewBuilder
-    private var compactPunchTime: some View {
-        if let last = snapshot.lastPunchTime {
-            Text("→ \(last)")
-                .font(.caption2)
-                .monospacedDigit()
-                .foregroundStyle(Palette.textSecondary)
-                .lineLimit(1)
-                .accessibilityLabel("\(strings.lastPunch) \(last)")
-        } else {
-            Text(strings.noPunchYet)
-                .font(.caption2)
-                .foregroundStyle(Palette.textSecondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-        }
+        .controlSize(.large)
     }
 
     /// Shared ring: track/arc/label sizes scale with the diameter (the label is
@@ -348,8 +264,8 @@ struct ADPMasterWidgetView: View {
             diameter: diameter,
             lineWidth: lineWidth,
             label: ringLabel,
-            font: .system(size: diameter * 0.26, weight: .semibold, design: .rounded),
-            labelPadding: lineWidth + 1
+            font: .system(size: diameter * 0.17, weight: .semibold),
+            labelPadding: lineWidth + 4
         )
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(ringLabel)

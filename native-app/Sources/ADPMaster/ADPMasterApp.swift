@@ -173,6 +173,7 @@ struct MenuBarLabelView: View {
             Image(systemName: glyphName)
                 .font(.system(size: 12))
             Text(state.menuBarLabel)
+                .monospacedDigit()
         }
         .help(state.menuBarTooltip)
         .onAppear {

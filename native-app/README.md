@@ -14,7 +14,7 @@ opens ADP) and launch at login. Punching goes through the popover's inline edito
 an editable HH:MM, so a forgotten/early/late punch can be corrected. P1 adds the
 popover visualizations (progress bar + day timeline) and refresh tuning (30 s
 while clocked in, refresh on wake from sleep). P2 adds the macOS **widget**
-(small + medium): a display-only **derived view** of the app's snapshot — a tap
+(large only): a display-only **derived view** of the app's snapshot — a tap
 opens the app; the widget never punches and never talks to ADP.
 
 **Roadmap:** milestones M1–M4, P1 and P2 are done. Open ideas (not committed):
@@ -153,7 +153,7 @@ App Group entitlements). One-time setup: **Xcode → Settings → Accounts → +
 ID)** — a Personal Team is enough.
 
 **Add it:** right-click the Desktop → **Modifier les widgets / Edit Widgets** →
-search **ADP Master** → drag the small or medium size. macOS only lists widgets
+search **ADP Master** → drag the large size. macOS only lists widgets
 from an app it has seen: launch `/Applications/ADP Master.app` once
 (`./deploy.sh` does, and keeps that one path across rebuilds). After a
 rebuild with a *different* identity, run `pluginkit -m -i com.legallais.adpmaster.widget`
@@ -369,7 +369,7 @@ a fixed white-on-blue raster cannot do.
 | `Sources/ADPMaster/AppSettings.swift` | Codable settings (legacy-compatible decode) + `SettingsStore` (UserDefaults). |
 | `Sources/ADPMaster/Logging.swift` | Single stdout diagnostic sink (never receives cookie values). |
 | `Sources/ADPMaster/WidgetSnapshot.swift` | `WidgetSnapshotStore` (atomic JSON written into the widget extension's sandbox container) and `AppState.publishWidgetSnapshot()` (write + `reloadAllTimelines`). |
-| `Sources/ADPMasterWidget/ADPMasterWidget.swift` | WidgetKit extension (`@main` `WidgetBundle`): small/medium views, 15 min timeline, display-only (tap → `adpmaster://open`, no ADP access). |
+| `Sources/ADPMasterWidget/ADPMasterWidget.swift` | WidgetKit extension (`@main` `WidgetBundle`): large ring-dominant view, 15 min timeline, display-only (tap → `adpmaster://open`, no ADP access). |
 | `artwork/` | `clock-fill.svg` (Phosphor source) + committed `AppIcon.icns`. See **Artwork**. |
 | `scripts/make-icon.swift` | Offline icon generator (`swift scripts/make-icon.swift`): SwiftUI render → `.iconset` → `iconutil`. Not part of the build. |
 | `deploy.sh` | `xcodebuild` wrapper: builds Release, quits the running app, replaces `/Applications/ADP Master.app` with the product and relaunches it. Signing is Xcode's, not the script's (manual check: `codesign -d --entitlements - "/Applications/ADP Master.app"`). |

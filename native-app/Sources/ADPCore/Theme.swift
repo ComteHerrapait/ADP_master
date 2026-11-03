@@ -9,10 +9,15 @@ import SwiftUI
 public enum Palette {
     /// Card surface: popover background, widget container background.
     public static let background = Color(hex: 0x1D1D20)
+    /// Raised inner surface: banners and cards that sit on the background.
+    public static let surfaceRaised = Color(hex: 0x252528)
     /// Dividers, row separators, timeline track, ring track, chip fill.
     public static let border = Color(hex: 0x2C2C30)
-    public static let textPrimary = Color(hex: 0xF2F2F4)
-    public static let textSecondary = Color(hex: 0xA9A9B2)
+    /// Hairline edge on raised surfaces, tuned to read on the dark card.
+    public static let hairline = Color.white.opacity(0.08)
+    public static let textPrimary = Color.white
+    /// Secondary text: white at reduced alpha (never a hardcoded grey).
+    public static let textSecondary = Color.white.opacity(0.56)
     /// Ring arc and worked segments.
     public static let blue = Color(hex: 0x4F9BFF)
     /// Primary button fill.
@@ -26,6 +31,16 @@ public enum Palette {
     public static let danger = Color(hex: 0xFF8A7A)
     /// Non-lunch break segment in the timeline.
     public static let breakGrey = Color(hex: 0x35353A)
+}
+
+/// Continuous-curve radii ("squarcles") for the surfaces the app draws itself.
+/// The popover panel and the widget container are system-drawn: only cards,
+/// controls and chips use these values.
+public enum Radius {
+    /// Banners and raised cards.
+    public static let card: CGFloat = 12
+    /// Buttons and compact controls.
+    public static let control: CGFloat = 8
 }
 
 private extension Color {
