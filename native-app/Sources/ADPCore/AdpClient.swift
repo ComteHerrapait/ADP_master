@@ -33,6 +33,14 @@ public struct StatusResult {
     /// A 2xx JSON body containing a `clockEntries` array = session is valid.
     public let valid: Bool
     public let httpStatus: Int
+
+    /// Public so the app can publish the very same "no session" shape as a
+    /// failed probe (explicit sign-out) without running a network round-trip.
+    public init(entries: [ClockEntry], valid: Bool, httpStatus: Int) {
+        self.entries = entries
+        self.valid = valid
+        self.httpStatus = httpStatus
+    }
 }
 
 /// Full outcome of `punch()`, including the timestamp that was sent so a caller

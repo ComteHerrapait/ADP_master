@@ -136,13 +136,32 @@ public struct Strings: Equatable {
     /// Shown instead of the toggle's help when the executable is not bundled:
     /// `SMAppService.mainApp` only works from a `.app`.
     public var launchAtLoginNote: String {
-        pick("Disponible seulement dans l'application .app (./make-app.sh).",
-             "Only available in the .app bundle (./make-app.sh).")
+        pick("Disponible seulement dans l'application .app (./deploy.sh).",
+             "Only available in the .app bundle (./deploy.sh).")
     }
     /// Registration failed, or macOS wants the user to approve the login item.
     public var launchAtLoginError: String {
         pick("Activation impossible. Autorisez ADP Master dans Réglages Système → Général → Ouverture à la connexion.",
              "Could not enable. Allow ADP Master in System Settings → General → Login Items.")
+    }
+
+    // MARK: - Settings: saved credentials (zero-input auto sign-in)
+
+    public var autoLogin: String { pick("Connexion automatique", "Auto sign-in") }
+    /// Shown under the auto sign-in toggle while no Keychain item exists.
+    public var autoLoginNeedsCredential: String {
+        pick("Enregistrez un mot de passe pour activer", "Save a password to enable")
+    }
+    /// Help text for the "headless" mode of the auto sign-in toggle.
+    public var autoLoginHeadless: String { pick("Sans fenêtre (headless)", "Headless (no window)") }
+    public var forgetCredentials: String {
+        pick("Oublier les identifiants", "Forget saved credentials")
+    }
+    /// Ends the current ADP session; the stored credential is kept.
+    public var logout: String { pick("Se déconnecter", "Log out") }
+    /// Opens the login window so a manual sign-in can offer to save the password.
+    public var saveCredentialsNow: String {
+        pick("Enregistrer le mot de passe maintenant", "Save password now")
     }
 
     // MARK: - Notifications (wording reused from core.js STR)
@@ -172,6 +191,23 @@ public struct Strings: Equatable {
         pick("Connexion détectée, mais aucune session ADP n'a été trouvée. Réessayez.",
              "Sign-in detected, but no ADP session was found. Please try again.")
     }
+
+    // MARK: - Login: saved credentials (zero-input)
+
+    /// Status line while the stored credentials are being injected.
+    public var autoAttempt: String { pick("Connexion automatique…", "Signing in automatically…") }
+    /// The injection did not land: the form is cleared and left to the user.
+    public var autoFailed: String {
+        pick("Connexion automatique impossible — saisie manuelle",
+             "Auto sign-in failed — sign in manually")
+    }
+    /// Offer shown after a MANUAL login succeeded, when nothing is stored yet.
+    public var saveOfferTitle: String { pick("Enregistrer le mot de passe ?", "Save this password?") }
+    public var saveOfferBody: String {
+        pick("Connexion en un clic, sans mot de passe.", "One-click sign-in, no password.")
+    }
+    public var saveYes: String { pick("Enregistrer", "Save") }
+    public var saveNo: String { pick("Non merci", "No thanks") }
 
     // MARK: - Widget
 

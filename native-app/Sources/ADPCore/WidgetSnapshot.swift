@@ -47,7 +47,7 @@ public struct WidgetSnapshot: Codable, Equatable {
     /// Team-prefixed App Group shared by the app and the widget. Required on
     /// modern macOS: chronod kills widget extensions whose group containers are
     /// rejected, and macOS 26 rejects groups not prefixed by the signing team ID
-    /// (see CodexBar issue #533). Both are signed with it by make-app.sh.
+    /// (see CodexBar issue #533). Both are signed with it by Xcode automatic signing.
     public static let appGroupID = "Y5M72SD82P.com.legallais.adpmaster"
 
     /// `<base>/Library/Application Support/ADPMaster/snapshot.json`, where base is

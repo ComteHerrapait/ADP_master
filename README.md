@@ -35,7 +35,10 @@ A menu-bar app for **mon.adp.com** that makes punching the clock fast and keeps 
 - Changes apply live.
 
 ### Login
-- When the ADP session is expired, a window opens on the **real ADP sign-in page**. You type your credentials there — the app never sees or stores your password. The window closes itself once you're in, and the session lives in the macOS cookie store.
+- When the ADP session is expired, a window opens on the **real ADP sign-in page**. You type your credentials there — or, if you saved them once, the app fills the form and clicks sign-in by itself (**zero input, no Touch ID prompt**): the window closes itself once you're in, and the session lives in the macOS cookie store.
+- If auto-login fails (wrong password, bot challenge…), the window falls back to a clean manual login page — nothing is auto-submitted again.
+- The password is stored **only** in the app's own data-protection Keychain item, bound to the app's signed access group (`Y5M72SD82P.com.legallais.adpmaster`, device-only, not synced), never logged, and read only at the moment it is filled into ADP's page. Saving is optional: without a saved credential the flow is exactly the manual one.
+- **One-time setup:** signing is Xcode automatic signing — the Mac Team Provisioning Profile is created and renewed automatically (`-allowProvisioningUpdates`) and Xcode embeds it, so the access-group entitlement needs nothing manual. Passwords.app offers no read API to third-party apps, which is why the app keeps its own vault.
 
 ---
 
@@ -45,22 +48,23 @@ A menu-bar app for **mon.adp.com** that makes punching the clock fast and keeps 
 
 ```bash
 cd native-app
-swift build            # build
-swift test             # 48 unit tests
+swift build            # ADPCore (local package)
+swift test             # 100 unit tests
+xcodebuild -project ADPMaster.xcodeproj -scheme ADPMaster -configuration Release -allowProvisioningUpdates build
+# or: ./deploy.sh   (same Release build, then installs to /Applications and relaunches)
 ```
 
 ### Install (first time)
 
 ```bash
 cd native-app
-./make-app.sh                                # builds and signs the .app
-cp -R "build/ADP Master.app" /Applications/
-open "/Applications/ADP Master.app"
+./deploy.sh                                  # builds, signs, installs to /Applications, launches
 ```
 
-- **Signing**: the widget needs an Apple-anchored code-signing identity, created once:
-  Xcode → Settings (⌘,) → Accounts → add your Apple ID → Manage Certificates → **Apple Development**.
-  (`make-app.sh` detects and uses it automatically; see [docs/WIDGET-TROUBLESHOOTING.md](docs/WIDGET-TROUBLESHOOTING.md) if the widget does not appear in the gallery.)
+- **Signing**: Xcode **automatic signing** (team `Y5M72SD82P`, set in the project). Add your Apple ID once in
+  Xcode → Settings (⌘,) → Accounts; `deploy.sh` passes `-allowProvisioningUpdates`, so Xcode creates and renews the
+  Mac Team Provisioning Profile on every build. (See [docs/WIDGET-TROUBLESHOOTING.md](docs/WIDGET-TROUBLESHOOTING.md) if the widget does not appear in the gallery.)
+- **Keychain vault**: the `keychain-access-groups` entitlement comes from that same automatically managed profile — there is no manual profile file to create or refresh. If signing breaks (no account, team mismatch) the build fails; a bundle without the entitlement can still save no password (`-34018`), everything else works.
 - **Widget**: right-click the Desktop → *Modifier les widgets* → search **"ADP Master"**.
 - **Launch at login**: popover → Réglages → *Lancer au démarrage* (only available when running the installed `.app`; macOS may ask you to approve it in System Settings → General → Login Items).
 - **Notifications**: only work when running the `.app` bundle (`swift run` skips them).
@@ -69,21 +73,18 @@ open "/Applications/ADP Master.app"
 
 ```bash
 cd native-app
-./make-app.sh                                # rebuild
-# quit the running app first, then:
-cp -R "build/ADP Master.app" /Applications/
-open "/Applications/ADP Master.app"
+./deploy.sh                                  # rebuild, quit the running app, replace and relaunch
 ```
 
-Quit the app from the popover footer (⏻).
+Quit the app from the popover footer (⏻). Debug (windowed debug app): Xcode → `ADPMaster.xcodeproj`, scheme **ADPMaster**, Debug configuration, ⌘R.
 
 ---
 
 ## 3. Technical
 
 ### Stack
-- **Swift + SwiftUI + AppKit**, built as a **SwiftPM package** (no Xcode project): executable `adp-master` + library `ADPCore` + widget extension `ADPMasterWidgetExtension`.
-- `make-app.sh` hand-rolls the `.app` bundle (Info.plist, icon, widget `.appex`, ad-hoc/Apple-Development signing).
+- **Swift + SwiftUI + AppKit**, built as an **Xcode project** (`native-app/ADPMaster.xcodeproj`): app target `ADPMaster` + widget extension target `ADPMasterWidgetExtension`, with `ADPCore` as a **local Swift package** (so `swift build` / `swift test` still target the core alone).
+- **Xcode automatic signing** (team `Y5M72SD82P`): identity, provisioning profile and entitlements come from Xcode. `./deploy.sh` is a thin `xcodebuild` wrapper that builds Release and installs it to `/Applications/ADP Master.app`.
 - Targets **macOS 14+**, menu-bar-only (`LSUIElement`, no Dock icon).
 
 ### Auth — why a webview, and the cookie trick
@@ -97,10 +98,10 @@ Quit the app from the popover footer (⏻).
 - `appOid` and `associateOID` are discovered at runtime (cached), with safe fallbacks.
 
 ### Day computation
-- `DayCore` is a faithful Swift port of the validated day logic (worked = in/out pairs + open period − lunch adjustments, longest-gap lunch detection in the 11:30–14:15 window, morning anticipation of lunch in the punch-out suggestion). **48 unit tests** pin the semantics.
+- `DayCore` is a faithful Swift port of the validated day logic (worked = in/out pairs + open period − lunch adjustments, longest-gap lunch detection in the 11:30–14:15 window, morning anticipation of lunch in the punch-out suggestion). **100 unit tests** pin the semantics.
 
 ### Widget plumbing (the hard-won parts)
-- SwiftPM doesn't link extensions the way Xcode does: the widget target passes `-e _NSExtensionMain` so the ExtensionKit XPC listener starts (without it the extension exits silently and never shows in the gallery).
+- The widget extension is linked with `-e _NSExtensionMain` (set in the project's `OTHER_LDFLAGS`) so the ExtensionKit XPC listener starts — without it the extension exits silently and never shows in the gallery.
 - The extension is **sandboxed** and shares data with the app through a **team-prefixed App Group container** (a plain JSON snapshot — times and integers only, no secrets). The widget never calls ADP.
 - It is display-only: its only link is `adpmaster://open` (tap anywhere raises the app). Punching happens only from the popover.
 - Full details and gotchas: [docs/WIDGET-TROUBLESHOOTING.md](docs/WIDGET-TROUBLESHOOTING.md).
@@ -114,6 +115,7 @@ Quit the app from the popover footer (⏻).
 | [native-app/README.md](native-app/README.md) | Deep-dive into the app's architecture, files and testing |
 
 ### Security rules
-- The ADP password is never stored, logged, or handled — login happens on ADP's own page.
+- The ADP password is stored **only** in the app's own data-protection Keychain item (service `ADPMaster.ADP`, access group `Y5M72SD82P.com.legallais.adpmaster`, device-only, not iCloud-synced), read only at injection time — or not at all if you never save it. Zero-input design: **no biometric prompt**; the signed access group is the access control (macOS denies every binary that does not carry that group, which requires the embedded provisioning profile). It is never logged or written anywhere else. Note: the item is not in the Passwords app — Passwords.app exposes **no read API to third-party apps** (that is Safari's vault), which is exactly why the app keeps its own vault; find it in **Keychain Access** under `ADPMaster.ADP`.
+- Auto-login is a real-browser form fill (real WKWebView navigation, realistic input events, pre-submit delay) and falls back to a manual page on any failure — Akamai Bot Manager risk is treated as a warning, not a hard rule.
 - Cookie **values** are never logged or persisted by this app; only names/presence.
 - Nothing is ever written to ADP without an explicit click (popover inline editor only).

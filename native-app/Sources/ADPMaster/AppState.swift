@@ -18,6 +18,7 @@ import AppKit
 import Combine
 import Foundation
 import UserNotifications
+import WebKit
 
 @MainActor
 final class AppState: ObservableObject {
@@ -35,6 +36,9 @@ final class AppState: ObservableObject {
     // MARK: - Dependencies
 
     let client: AdpClient
+    /// The ONE Keychain item both the login flow and the settings UI use.
+    /// `hasStoredCredential` is a metadata-only query (no item data requested).
+    private let keychain = KeychainStore()
 
     // MARK: - Published state
 
@@ -65,6 +69,16 @@ final class AppState: ObservableObject {
     /// until the first successful load. Kept stale on a transient failure.
     @Published var debitCreditText: String?
 
+    // MARK: - Saved credentials (zero-input auto sign-in)
+
+    /// Credential observed on a successful MANUAL login, waiting for the user's
+    /// answer to the save banner. Transient: never persisted, never logged.
+    @Published private(set) var saveCredentialOffer: StoredCredential?
+    /// Mirrors `KeychainStore.hasStoredCredential()` so the popover can bind to
+    /// it (a Keychain query is not observable on its own). Refreshed by
+    /// `refreshCredentialPresence()` and after every save/forget.
+    @Published private(set) var hasStoredCredential = false
+
     // MARK: - Debug mode state (compiled out of release builds)
 
     #if DEBUG_MODE
@@ -80,6 +94,9 @@ final class AppState: ObservableObject {
     // MARK: - Private state
 
     private var loginFlow: LoginFlowController?
+    /// Set by "Save credentials now": the click is the consent, so the captured
+    /// pair is stored directly instead of going through the banner.
+    private var saveCredentialOnSuccess = false
     private var refreshLoop: Task<Void, Never>?
     private var feedbackClear: Task<Void, Never>?
     private var launchObserver: AnyCancellable?
@@ -99,6 +116,9 @@ final class AppState: ObservableObject {
         // before the first `timeOffBalances` answer).
         let storedBalance = UserDefaults.standard.string(forKey: AppState.debitCreditKey)
         self.debitCreditText = (storedBalance?.isEmpty == false) ? storedBalance : nil
+
+        // Metadata-only (no item data requested) so it is safe at launch.
+        self.hasStoredCredential = self.keychain.hasStoredCredential()
 
         // Bootstrap once the app has finished launching (the menu bar item and
         // the delegate are in place by then). `start()` is idempotent, so the
@@ -553,10 +573,58 @@ final class AppState: ObservableObject {
         punchFeedback = nil
     }
 
+    // MARK: - Logout
+
+    /// Ends the ADP session on demand: drops every `.adp.com` cookie from the
+    /// shared `HTTPCookieStorage` and from WebKit's default data store, then
+    /// resets the published state to the exact shape a failed probe leaves, so
+    /// the popover falls back to its "Se connecter" state.
+    ///
+    /// Deliberately non-destructive: the Keychain item and the settings are
+    /// untouched (auto sign-in keeps working) and no login window is opened —
+    /// the popover's own "Se connecter" button handles that.
+    func logout() {
+        let storage = HTTPCookieStorage.shared
+        // Same domain filter as the login flow's cookie hand-off.
+        let adpCookies = (storage.cookies ?? [])
+            .filter { $0.domain.lowercased().hasSuffix("adp.com") }
+        for cookie in adpCookies {
+            storage.deleteCookie(cookie)
+        }
+
+        // The next login window reuses WebKit's default store, which mirrors the
+        // cookies independently: purge it too, otherwise it could resurrect the
+        // session we just ended. The completion handler runs on main; the state
+        // reset happens there so the UI only flips once the session is gone.
+        WKWebsiteDataStore.default().removeData(
+            ofTypes: [WKWebsiteDataTypeCookies],
+            modifiedSince: .distantPast
+        ) { [weak self] in
+            Task { @MainActor in
+                self?.resetSessionAfterLogout(sharedCookiesDeleted: adpCookies.count)
+            }
+        }
+    }
+
+    /// Mirrors the invalid branch of `apply(_:)`: same fields, same widget
+    /// publication, so a sign-out is indistinguishable from an expired session.
+    private func resetSessionAfterLogout(sharedCookiesDeleted: Int) {
+        status = StatusResult(entries: [], valid: false, httpStatus: 0)
+        lastSyncAt = Date()
+        day = nil
+        publishWidgetSnapshot()
+        logLine("[app] logged out — \(sharedCookiesDeleted) .adp.com cookie(s) deleted, session reset")
+    }
+
     // MARK: - Login
 
     /// Presents the transient login window (or brings it back to front).
-    func presentLogin() {
+    ///
+    /// The flow starts hidden when the user chose headless auto sign-in; it is
+    /// then only revealed (by `bringToFront`, or by a fallback inside the flow)
+    /// when the user asks for it or the automatic attempt needs help.
+    func presentLogin(saveCredential: Bool = false) {
+        if saveCredential { saveCredentialOnSuccess = true }
         if let loginFlow {
             loginFlow.bringToFront()
             return
@@ -564,20 +632,44 @@ final class AppState: ObservableObject {
         guard !isLoggingIn else { return }
 
         isLoggingIn = true
-        let flow = LoginFlowController(strings: strings) { [weak self] success in
+        // The known login (cached associateOID) seeds the manual capture script:
+        // ADP's "remember user ID" cookie can land the user on a password-only
+        // screen where no username field exists to read. Never logged.
+        let cachedLogin = UserDefaults.standard.string(forKey: AdpClient.associateOIDDefaultsKey) ?? ""
+        let knownLogin = cachedLogin.isEmpty ? AdpClient.fallbackAssociateOID : cachedLogin
+        let flow = LoginFlowController(
+            strings: strings,
+            keychain: keychain,
+            autoLoginEnabled: settings.autoLoginEnabled,
+            headlessLogin: settings.headlessLogin,
+            knownLogin: knownLogin
+        ) { [weak self] success, credential in
             Task { @MainActor in
-                self?.loginDidFinish(success: success)
+                self?.loginDidFinish(success: success, capturedCredential: credential)
             }
         }
         loginFlow = flow
         flow.show()
     }
 
-    private func loginDidFinish(success: Bool) {
+    private func loginDidFinish(success: Bool, capturedCredential: StoredCredential?) {
         loginFlow = nil
         isLoggingIn = false
+        let autoSave = saveCredentialOnSuccess
+        saveCredentialOnSuccess = false
         logLine("[app] login finished success=\(success)")
         guard success else { return }
+
+        // Offer to store a manually typed pair. Nothing is saved until the user
+        // confirms. No `hasStoredCredential` gate: a stale saved password that
+        // failed the automatic attempt is exactly what a manual login replaces.
+        if let capturedCredential,
+           !capturedCredential.login.isEmpty, !capturedCredential.password.isEmpty {
+            saveCredentialOffer = capturedCredential
+            if autoSave { saveOfferedCredential() }
+        } else if autoSave {
+            logLine("[app] save requested but no credential was captured")
+        }
 
         Task { @MainActor in
             await refreshStatus()
@@ -585,6 +677,45 @@ final class AppState: ObservableObject {
                 lastError = strings.noSession
             }
         }
+    }
+
+    // MARK: - Saved credentials (zero-input auto sign-in)
+
+    /// Re-reads the item's existence (metadata only). Call it when the popover
+    /// appears: the Keychain can change outside the app (Keychain Access).
+    func refreshCredentialPresence() {
+        hasStoredCredential = keychain.hasStoredCredential()
+    }
+
+    /// Stores the offered pair, dismisses the banner, and turns auto sign-in on:
+    /// saving a password is what makes the feature usable, so the first save
+    /// enables it. Only the outcome is logged, never the values.
+    func saveOfferedCredential() {
+        guard let credential = saveCredentialOffer else { return }
+        saveCredentialOffer = nil
+        do {
+            try keychain.save(login: credential.login, password: credential.password)
+            hasStoredCredential = true
+            settings.autoLoginEnabled = true
+            logLine("[app] credential saved — auto sign-in on")
+        } catch {
+            logLine("[app] credential save failed: \(error)")
+        }
+    }
+
+    /// Drops the offer without storing anything.
+    func dismissCredentialOffer() {
+        saveCredentialOffer = nil
+    }
+
+    /// Removes the Keychain item and turns the dependent settings off, so the
+    /// UI never claims an auto sign-in it cannot perform.
+    func forgetCredentials() {
+        keychain.delete()
+        hasStoredCredential = false
+        settings.autoLoginEnabled = false
+        settings.headlessLogin = false
+        logLine("[app] stored credential deleted")
     }
 }
 

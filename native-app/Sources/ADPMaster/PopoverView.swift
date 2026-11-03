@@ -60,6 +60,8 @@ struct PopoverView: View {
         VStack(alignment: .leading, spacing: 16) {
             header
 
+            saveCredentialBanner
+
             if state.isSessionValid, let day = state.day {
                 dayContent(day)
             } else {
@@ -78,6 +80,7 @@ struct PopoverView: View {
             // Bootstraps the app if the launch notification was missed, and
             // refreshes whenever the popover is opened.
             state.start()
+            state.refreshCredentialPresence()
             Task { await state.refreshStatus() }
         }
     }
@@ -751,13 +754,70 @@ struct PopoverView: View {
             Button {
                 state.presentLogin()
             } label: {
-                Label(state.strings.connect, systemImage: "person.crop.circle.badge.exclamationmark")
-                    .frame(maxWidth: .infinity)
+                HStack(spacing: 6) {
+                    if state.isLoggingIn {
+                        ProgressView()
+                            .controlSize(.small)
+                            .tint(Palette.textPrimary)
+                    }
+                    Label(state.strings.connect, systemImage: "person.crop.circle.badge.exclamationmark")
+                }
+                .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .tint(Palette.buttonBlue)
             .controlSize(.large)
-            .disabled(state.isLoggingIn)
+            // Deliberately NOT disabled: while a (possibly headless) flow runs,
+            // a click must still reveal the in-progress window — a disabled
+            // button would leave the popover looking dead.
+            .opacity(state.isLoggingIn ? 0.7 : 1)
+        }
+    }
+
+    // MARK: - Save-credential offer
+
+    /// Shown once after a successful MANUAL login: the pair was observed on the
+    /// page, nothing is stored until the user answers.
+    @ViewBuilder
+    private var saveCredentialBanner: some View {
+        if state.saveCredentialOffer != nil {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(state.strings.saveOfferTitle)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Palette.textPrimary)
+
+                Text(state.strings.saveOfferBody)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                HStack(spacing: 8) {
+                    Button {
+                        state.saveOfferedCredential()
+                    } label: {
+                        Text(state.strings.saveYes)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Palette.buttonBlue)
+                    .controlSize(.small)
+
+                    Button {
+                        state.dismissCredentialOffer()
+                    } label: {
+                        Text(state.strings.saveNo)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 10)
+                    .fill(Palette.border)
+            )
         }
     }
 
@@ -794,6 +854,8 @@ struct PopoverView: View {
                     .controlSize(.mini)
 
                     launchAtLoginRow
+                    credentialRows
+                    logoutRow
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 6)
@@ -936,6 +998,80 @@ struct PopoverView: View {
                     .foregroundStyle(Palette.danger)
                     .fixedSize(horizontal: false, vertical: true)
             }
+        }
+    }
+
+    // MARK: - Saved credentials (zero-input auto sign-in)
+
+    /// Auto sign-in always needs a stored pair, so the first toggle is disabled
+    /// (with an explanation) until one exists; headless only makes sense once
+    /// auto sign-in is on.
+    private var credentialRows: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Toggle(state.strings.autoLogin, isOn: $state.settings.autoLoginEnabled)
+                .font(.caption)
+                .foregroundStyle(Palette.textSecondary)
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .disabled(!state.hasStoredCredential)
+
+            if !state.hasStoredCredential {
+                Text(state.strings.autoLoginNeedsCredential)
+                    .font(.caption2)
+                    .foregroundStyle(Palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                // Manual sign-in path: the save offer still appears afterwards.
+                Button {
+                    state.presentLogin(saveCredential: true)
+                } label: {
+                    Text(state.strings.saveCredentialsNow)
+                        .font(.caption)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+                .tint(Palette.buttonBlue)
+                .padding(.top, 2)
+            }
+
+            Toggle(state.strings.autoLoginHeadless, isOn: $state.settings.headlessLogin)
+                .font(.caption)
+                .foregroundStyle(Palette.textSecondary)
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .disabled(!state.settings.autoLoginEnabled)
+
+            if state.hasStoredCredential {
+                Button {
+                    state.forgetCredentials()
+                } label: {
+                    Text(state.strings.forgetCredentials)
+                        .font(.caption)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Palette.danger)
+                .padding(.top, 2)
+            }
+        }
+    }
+
+    // MARK: - Session (log out)
+
+    /// Ends the ADP session on demand, without touching the stored credential:
+    /// the popover falls back to its "Se connecter" state. Neutral color on
+    /// purpose — unlike "Forgot saved credentials", this is not destructive.
+    @ViewBuilder
+    private var logoutRow: some View {
+        if state.isSessionValid {
+            Button {
+                state.logout()
+            } label: {
+                Text(state.strings.logout)
+                    .font(.caption)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Palette.textSecondary)
+            .padding(.top, 2)
         }
     }
 

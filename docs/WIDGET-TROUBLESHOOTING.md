@@ -6,7 +6,7 @@ Last updated: 2026-11-02 · Machine: macOS 26, Mac M4 Pro. Symptom chased here: 
 
 | # | Requirement | Fix | Evidence |
 |---|---|---|---|
-| 1 | Bundle structure: appex at `Contents/PlugIns/ADPMasterWidgetExtension.appex`, `CFBundlePackageType = XPC!`, `Contents/PkgInfo` = `XPC!`, `NSExtension → NSExtensionPointIdentifier = com.apple.widgetkit-extension`, `CFBundleSupportedPlatforms = [MacOSX]`, `CFBundleInfoDictionaryVersion = 6.0`, bundle id prefixed by the app's (`com.legallais.adpmaster.widget`) | `make-app.sh` generates all of it | registered only after #2–#4 |
+| 1 | Bundle structure: appex at `Contents/PlugIns/ADPMasterWidgetExtension.appex`, `CFBundlePackageType = XPC!`, `Contents/PkgInfo` = `XPC!`, `NSExtension → NSExtensionPointIdentifier = com.apple.widgetkit-extension`, `CFBundleSupportedPlatforms = [MacOSX]`, `CFBundleInfoDictionaryVersion = 6.0`, bundle id prefixed by the app's (`com.legallais.adpmaster.widget`) | the Xcode project (`ADPMasterWidgetExtension` target, embedded by the app target) generates all of it | registered only after #2–#4 |
 | 2 | **Apple-anchored signing identity** — ad-hoc (`codesign -s -`) AND untrusted self-signed certs are silently rejected by `pkd` (extension never registers) | Xcode → Settings → Accounts → Apple ID → Manage Certificates → **Apple Development** | `security find-identity -v -p codesigning` must list it |
 | 3 | **WWDR intermediate** — a fresh Apple Development cert is "invalid" until its chain can build: import the matching WWDR CER from <https://www.apple.com/certificateauthority/> into the login keychain (this cert needed **G3**: `AppleWWDRCAG3.cer`) | `security import AppleWWDRCAG3.cer -k ~/Library/Keychains/login.keychain-db -A` | identity flips from 0 → 1 *valid* identities |
 | 4 | **Sandbox entitlement** — macOS 26 refuses to register unsandboxed widget extensions | appex signed with `com.apple.security.app-sandbox = true` | registration appears in `pluginkit` only after this |
@@ -32,15 +32,15 @@ In zsh `log` is a shell builtin, so plain `log show` prints nothing — always c
 /usr/bin/log show --last 5m --predicate 'process == "chronod" AND eventMessage CONTAINS "getAllDescriptors"'
 ```
 
-## Signing commands (`make-app.sh` does this automatically)
+## Signing commands (Xcode automatic signing does this; manual equivalent for reference)
 
 ```bash
 ID=$(security find-identity -v -p codesigning | grep -m1 "Apple Development" | awk -F'"' '{print $2}')
-codesign --force --sign "$ID" --entitlements build/ADPMasterWidgetExtension.entitlements  "<APP>/Contents/PlugIns/ADPMasterWidgetExtension.appex"
-codesign --force --sign "$ID" --entitlements build/ADPMasterApp.entitlements          "<APP>"
+codesign --force --sign "$ID" --entitlements "native-app/WidgetExtension/ADP Master Widget.entitlements" "<APP>/Contents/PlugIns/ADPMasterWidgetExtension.appex"
+codesign --force --sign "$ID" --entitlements "native-app/App/ADP Master.entitlements"                 "<APP>"
 ```
 
-Fallback without an identity: ad-hoc + loud warning (widget will not register).
+No ad-hoc fallback: without an identity the Xcode build fails. Check the result with `codesign -d --entitlements - "/Applications/ADP Master.app"`.
 
 ## Snapshot data channel (app → widget)
 
@@ -66,7 +66,7 @@ killall Dock NotificationCenter ControlCenter chronod
 
 ## Gotchas
 
-- Every `./make-app.sh` run wipes `build/` → re-copy to `/Applications` (quit app first) and re-register, or the desktop widget silently breaks (stale path).
+- Run the widget only from `/Applications/ADP Master.app`: `./deploy.sh` quits the app, replaces that bundle and relaunches it (which re-registers the extension). Running a copy from another path (e.g. Xcode's DerivedData) registers a second, stale path that can silently break the desktop widget.
 - Duplicate pluginkit records (old paths) confuse discovery: `pluginkit -r <path-to-appex>` to purge.
 - macOS may need the widget to run once before its container exists — the app creates it on first snapshot write.
 

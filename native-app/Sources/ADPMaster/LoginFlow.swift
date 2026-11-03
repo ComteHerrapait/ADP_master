@@ -5,20 +5,38 @@
 //
 // Flow (M1 semantics preserved):
 //   1. Load the exact ADP sign-in URL (Akamai Bot Manager runs in real WebKit).
-//   2. The user types credentials in the real ADP page — we never see them.
+//   2. Sign-in happens on the real ADP page: two screens in ONE document (no
+//      navigation between steps). Two modes:
+//      • automatic — the stored Keychain pair is typed into screen 1 (username),
+//        then the real Next control is clicked; the flow then waits for the
+//        password screen and types the password before clicking the real
+//        Sign-in control. One attempt per flow. A disabled control is re-tried
+//        briefly (it enables once ADP accepts the input). When ADP skips
+//        screen 1 ("remember user ID"), the same attempt fills the password only.
+//      • manual — the user types; capture-phase listeners only OBSERVE the
+//        Sign-in action (never the page's own default handling) and post the
+//        password, which is paired with `knownLogin` (the cached associateOID)
+//        so the pair can be offered for saving.
 //   3. Success = main-frame navigation to host `mon.adp.com`, path prefix
 //      `/static/redbox`. Detection fires at most once per landing.
 //   4. Wait ~1.8 s for cookies to be committed, then require `EMEASMSESSION`
 //      (WKHTTPCookieStore and/or NSHTTPCookieStorage).
 //   5. On success: close the window, destroy the web view, call back.
 //
+// Auto-attempt fallback: a screen that never rendered (the probe times out after
+// ~15 s), a field that could not be filled, a missing or never-enabled button, or no redbox
+// landing within 20 s all leave the user with a CLEAN manual page — `manualOnly`
+// then forbids any further injection in this window (the form is cleared, never
+// re-submitted).
+//
 // Security: cookie NAMES only in logs, never values, never a password field.
+// The captured manual pair lives in memory only until the popover asks for it.
 
 import ADPCore
 import AppKit
 import WebKit
 
-final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegate {
+final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegate, WKScriptMessageHandler {
 
     /// Exact ADP sign-in URL, copied verbatim from the M1 PoC (validated flow).
     static let signInURLString = "https://online.emea.adp.com/signin/v1?APPID=MonADP&productId=2e5003de-7304-43fa-b452-8bf3b24c8cb0&returnURL=https://mon.adp.com/static/redbox/&callingAppId=MonADP&organizationId=4faa15c7-85d2-4556-9f88-871ef8ef2c1a&TARGET=-SM-https://mon.adp.com/static/redbox/"
@@ -28,9 +46,44 @@ final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegat
     /// Cookie checks after landing (the store can still be committing).
     private static let sessionCheckAttempts = 3
     private static let sessionRetryDelay: TimeInterval = 1.2
+    /// Delay between filling the username and clicking Next, so the page's own
+    /// `input`/`change` handlers settle and the click looks human.
+    private static let nextClickDelay: TimeInterval = 0.5
+    /// Same idea between filling the password and clicking Sign in.
+    private static let signInDelay: TimeInterval = 0.8
+    /// Cadence + deadline of the re-click while a control is still disabled.
+    private static let enableRetryInterval: TimeInterval = 0.25
+    private static let enableTimeout: TimeInterval = 5
+    /// Cadence + deadline of each DOM probe (first screen, then password screen).
+    /// The page re-renders in place after the identify XHR, so the only way to
+    /// know a screen is there is to look at it.
+    private static let screenPollInterval: TimeInterval = 0.5
+    private static let screenPollTimeout: TimeInterval = 15
+    /// Watchdog cadence + deadline of one auto attempt.
+    private static let attemptPollInterval: TimeInterval = 1.0
+    private static let attemptTimeout: TimeInterval = 20
+    /// Message-handler name used by the manual credential capture.
+    private static let credentialHandlerName = "adpCredential"
+
+    /// Which screen the running probe poll is waiting for.
+    private enum ScreenPoll: Equatable {
+        /// The first screen: either step 1 (username field AND a Next control),
+        /// or — "remember user ID" — the password screen.
+        case firstScreen
+        /// Step 2: password field (rendered in place after Next).
+        case passwordScreen
+    }
 
     private let strings: Strings
-    private let completion: (Bool) -> Void
+    /// Shared with `AppState` (one item, one instance): `hasStoredCredential`
+    /// is a metadata-only query, `load()` is the one that reads the item.
+    private let keychain: KeychainStore
+    private let autoLoginEnabled: Bool
+    private let headlessLogin: Bool
+    /// The account's known login (cached associateOID): paired with the password
+    /// posted by the manual capture. Never logged.
+    private let knownLogin: String
+    private let completion: (Bool, StoredCredential?) -> Void
 
     private var window: NSWindow?
     private var webView: WKWebView?
@@ -43,10 +96,41 @@ final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegat
     /// Finish runs at most once (success, cancel, or window close).
     private var didComplete = false
 
+    /// True as soon as this window may no longer inject anything.
+    private var manualOnly = false
+    /// One auto attempt per flow (also true while the keychain read is pending).
+    private var autoAttemptConsumed = false
+    /// Pair observed on a manual submit. In memory only: never logged, and only
+    /// handed to the caller (which asks the user) after a successful login.
+    private var capturedCredential: StoredCredential?
+    /// Watchdog of the running auto attempt.
+    private var attemptTimer: Timer?
+    private var attemptStartedAt: Date?
+    /// Poll waiting for one of the two screens to render (screen 1 then 2).
+    private var screenPollTimer: Timer?
+    private var screenPollStartedAt: Date?
+    private var screenPoll: ScreenPoll = .firstScreen
+    /// One probe evaluation at a time (the poll is async; ticks must not stack).
+    private var probeInFlight = false
+    /// Pair held between step 1 and step 2 of the attempt. In memory only and
+    /// dropped as soon as the attempt ends, whatever the outcome.
+    private var pendingCredential: StoredCredential?
+
     // MARK: - Init
 
-    init(strings: Strings, completion: @escaping (Bool) -> Void) {
+    init(
+        strings: Strings,
+        keychain: KeychainStore = KeychainStore(),
+        autoLoginEnabled: Bool,
+        headlessLogin: Bool,
+        knownLogin: String,
+        completion: @escaping (Bool, StoredCredential?) -> Void
+    ) {
         self.strings = strings
+        self.keychain = keychain
+        self.autoLoginEnabled = autoLoginEnabled
+        self.headlessLogin = headlessLogin
+        self.knownLogin = knownLogin
         self.completion = completion
         super.init()
     }
@@ -57,14 +141,41 @@ final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegat
         guard !didComplete else { return }
         let window = buildWindow()
         self.window = window
-        NSApp.activate(ignoringOtherApps: true)
         window.center()
-        window.makeKeyAndOrderFront(nil)
+        // Headless: the window (and its web view) must exist to navigate, but it
+        // is never ordered front during the attempt — nothing is visible at all
+        // (zero-input vault: no prompt, no panel). Every failure path reveals it
+        // with a clean manual page.
+        if !startsHidden {
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+        }
         loadSignInPage()
     }
 
     func bringToFront() {
-        guard let window else { return }
+        revealWindow()
+    }
+
+    /// The automatic attempt will run without a visible window.
+    private var startsHidden: Bool {
+        autoLoginEnabled && headlessLogin
+    }
+
+    /// The flow may still inject: auto is on, nothing has been attempted and no
+    /// failure has forced manual entry.
+    private var canStartAutoAttempt: Bool {
+        autoLoginEnabled && !autoAttemptConsumed && !manualOnly && !didComplete
+    }
+
+    /// No stored pair, auto disabled, or the attempt already failed: the user is
+    /// (or will be) typing, so the capture listener belongs on the page.
+    private var isManualFlow: Bool {
+        manualOnly || !autoLoginEnabled || !keychain.hasStoredCredential()
+    }
+
+    private func revealWindow() {
+        guard let window, !didComplete else { return }
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
     }
@@ -86,6 +197,10 @@ final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegat
         // after this web view is gone.
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .default()
+
+        // Manual-capture channel. Registered at creation and removed in
+        // `teardown()` (the controller retains its handlers strongly).
+        configuration.userContentController.add(self, name: Self.credentialHandlerName)
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = self
@@ -166,6 +281,12 @@ final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegat
         logLine("[login] finished ← \(shorten(url))")
         if isRedboxLanding(url) {
             scheduleSettleCheck(stage: "didFinish")
+            return
+        }
+        if canStartAutoAttempt {
+            startAutoAttempt()
+        } else if isManualFlow {
+            installCredentialCapture()
         }
     }
 
@@ -183,6 +304,357 @@ final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegat
         guard !didComplete else { return }
         logError("WebContent process terminated — reloading the sign-in page")
         webView.reload()
+    }
+
+    // MARK: - Auto attempt (two screens, one document)
+
+    /// ADP renders username and password as two screens of the SAME document, so
+    /// the attempt is a DOM state machine — `didFinish` only fires once:
+    ///   1. poll for the first screen: step 1 (username + Next) or, when ADP
+    ///      skipped it ("remember user ID"), the password screen on its own;
+    ///   2. read the vault, fill the username, click Next (step-1 route);
+    ///   3. poll for screen 2 (the password field), fill it, click Sign in;
+    ///   4. the existing URL watchdog takes over (redbox landing or timeout).
+    /// A page may be an intermediate redirect with no form at all, which is why
+    /// the first probe is a poll rather than a single check.
+    private func startAutoAttempt() {
+        guard !didComplete, !manualOnly else { return }
+        logLine("[login] auto attempt — polling for the first sign-in screen")
+        startScreenPoll(.firstScreen)
+    }
+
+    /// Reads the stored pair off-main, then fills the username (or, when
+    /// `passwordOnly`, the password straight away). The pair is put in
+    /// `pendingCredential` before any fill so step 2 can reach it.
+    private func loadStoredCredentialThenFill(passwordOnly: Bool) {
+        autoAttemptConsumed = true
+        // Visible mode already shows the window; headless stays hidden and the
+        // attempt is entirely silent for the user.
+        promptLabel.stringValue = strings.autoAttempt
+        if !headlessLogin {
+            revealWindow()
+        }
+        logLine("[login] auto attempt — reading the stored credential")
+
+        // The keychain read touches the file system, so it stays off main: the
+        // popover spinner and the menu bar keep responding meanwhile.
+        let keychain = self.keychain
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let credential = keychain.load()
+            DispatchQueue.main.async {
+                guard let self, !self.didComplete else { return }
+                guard let credential else {
+                    logLine("[login] no credential (missing or unreadable) — manual sign-in")
+                    // Silently: nothing was asked of the user, so the window
+                    // simply goes back to its normal manual prompt.
+                    self.fallbackToManual(showsFailure: false)
+                    return
+                }
+                self.pendingCredential = credential
+                if passwordOnly {
+                    self.fillPasswordThenSignIn()
+                } else {
+                    self.fillUsername(with: credential)
+                }
+            }
+        }
+    }
+
+    // MARK: Step 1 — username
+
+    private func fillUsername(with credential: StoredCredential) {
+        guard let webView, !didComplete, !manualOnly else { return }
+        let script = LoginInjection.usernameFillScript(login: credential.login)
+        webView.evaluateJavaScript(script) { [weak self] result, error in
+            guard let self, !self.didComplete, !self.manualOnly else { return }
+            if let error {
+                self.logError("username fill failed: \(error.localizedDescription)")
+                self.clearFormThenFallBack()
+                return
+            }
+            guard (result as? Bool) == true else {
+                logLine("[login] username fill did not read back — manual sign-in")
+                self.clearFormThenFallBack()
+                return
+            }
+            logLine("[login] username filled — clicking Next in \(Self.nextClickDelay)s")
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.nextClickDelay) { [weak self] in
+                self?.click(LoginInjection.nextClickScript, label: "Next", input: "username") { [weak self] in
+                    // No navigation happens here: wait for the password screen.
+                    logLine("[login] Next clicked — polling for the password screen (step 2/2)")
+                    self?.startScreenPoll(.passwordScreen)
+                }
+            }
+        }
+    }
+
+    // MARK: Step 2 — password
+
+    private func fillPasswordThenSignIn() {
+        guard let credential = pendingCredential, let webView, !didComplete, !manualOnly else {
+            clearFormThenFallBack()
+            return
+        }
+        let script = LoginInjection.passwordFillScript(password: credential.password)
+        webView.evaluateJavaScript(script) { [weak self] result, error in
+            guard let self, !self.didComplete, !self.manualOnly else { return }
+            if let error {
+                self.logError("password fill failed: \(error.localizedDescription)")
+                self.clearFormThenFallBack()
+                return
+            }
+            guard (result as? Bool) == true else {
+                logLine("[login] password fill did not read back — manual sign-in")
+                self.clearFormThenFallBack()
+                return
+            }
+            logLine("[login] password filled — signing in in \(Self.signInDelay)s")
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.signInDelay) { [weak self] in
+                self?.click(LoginInjection.signInClickScript, label: "Sign in", input: "password") { [weak self] in
+                    // `pendingCredential` is dropped on teardown or the manual fallback.
+                    logLine("[login] Sign in clicked — watching for the redbox landing")
+                    self?.startAttemptWatchdog()
+                }
+            }
+        }
+    }
+
+    // MARK: Click (shared by both steps)
+
+    /// Runs one click script. `"disabled"` means ADP has not accepted the input
+    /// yet: re-run every `enableRetryInterval` for up to `enableTimeout`, then
+    /// fall back. Every re-run re-checks the `didComplete`/`manualOnly` guards, so
+    /// teardown and the manual fallback cancel the wait.
+    private func click(_ script: String,
+                       label: String,
+                       input: String,
+                       disabledSince: Date? = nil,
+                       then onClicked: @escaping () -> Void) {
+        guard let webView, !didComplete, !manualOnly else { return }
+        webView.evaluateJavaScript(script) { [weak self] result, error in
+            guard let self, !self.didComplete, !self.manualOnly else { return }
+            if let error {
+                self.logError("\(label) click failed: \(error.localizedDescription)")
+                self.clearFormThenFallBack()
+                return
+            }
+            switch result as? String {
+            case "found":
+                onClicked()
+            case "disabled":
+                let since = disabledSince ?? Date()
+                if disabledSince == nil {
+                    logLine("[login] \(label) still disabled — waiting for the form to accept the \(input)")
+                }
+                guard Date().timeIntervalSince(since) < Self.enableTimeout else {
+                    logLine("[login] \(label) never enabled — manual sign-in")
+                    self.clearFormThenFallBack()
+                    return
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.enableRetryInterval) { [weak self] in
+                    self?.click(script, label: label, input: input, disabledSince: since, then: onClicked)
+                }
+            default:
+                logLine("[login] auto attempt found no \(label) button — manual sign-in")
+                self.clearFormThenFallBack()
+            }
+        }
+    }
+
+    // MARK: - Screen probe poll
+
+    /// Polls the current screen every 0.5 s. One timer for both steps (the kind
+    /// says what it is waiting for); it always ends in `stopScreenPoll()`.
+    private func startScreenPoll(_ kind: ScreenPoll) {
+        stopScreenPoll()
+        screenPoll = kind
+        screenPollStartedAt = Date()
+        let timer = Timer(timeInterval: Self.screenPollInterval, repeats: true) { [weak self] _ in
+            self?.pollScreen()
+        }
+        // `.common` so the probe keeps running while a menu or a drag tracks.
+        RunLoop.main.add(timer, forMode: .common)
+        screenPollTimer = timer
+        // First look right away: the screen may already be rendered.
+        pollScreen()
+    }
+
+    private func stopScreenPoll() {
+        screenPollTimer?.invalidate()
+        screenPollTimer = nil
+        screenPollStartedAt = nil
+        probeInFlight = false
+    }
+
+    private func pollScreen() {
+        guard !didComplete, !manualOnly, let webView, let startedAt = screenPollStartedAt else {
+            stopScreenPoll()
+            return
+        }
+        let kind = screenPoll
+        let elapsed = Date().timeIntervalSince(startedAt)
+        if elapsed >= Self.screenPollTimeout {
+            stopScreenPoll()
+            switch kind {
+            case .firstScreen:
+                logLine("[login] sign-in form never rendered in \(Int(Self.screenPollTimeout))s — manual sign-in")
+                fallbackToManual()
+            case .passwordScreen:
+                logLine("[login] password screen never rendered in \(Int(Self.screenPollTimeout))s — manual sign-in")
+                clearFormThenFallBack()
+            }
+            return
+        }
+        // The evaluation is async: never stack probes on a slow page.
+        guard !probeInFlight else { return }
+        probeInFlight = true
+        webView.evaluateJavaScript(LoginInjection.screenProbeScript) { [weak self] result, error in
+            guard let self else { return }
+            guard !self.didComplete, !self.manualOnly else {
+                self.stopScreenPoll()
+                return
+            }
+            // A probe from a poll that has since stopped or changed kind is stale.
+            guard self.screenPollStartedAt != nil, self.screenPoll == kind else { return }
+            self.probeInFlight = false
+            if let error {
+                // Transient (page still booting): keep polling until the deadline.
+                self.logError("screen probe failed: \(error.localizedDescription)")
+                return
+            }
+            switch (kind, result as? String) {
+            case (.firstScreen, "user"):
+                self.stopScreenPoll()
+                // One attempt per flow, even if a stale document answers.
+                guard self.canStartAutoAttempt else { return }
+                self.loadStoredCredentialThenFill(passwordOnly: false)
+            case (.firstScreen, "password"):
+                self.stopScreenPoll()
+                guard self.canStartAutoAttempt else { return }
+                logLine("[login] remember-me flow — password screen without username")
+                self.loadStoredCredentialThenFill(passwordOnly: true)
+            case (.passwordScreen, "password"):
+                self.stopScreenPoll()
+                self.fillPasswordThenSignIn()
+            default:
+                return
+            }
+        }
+    }
+
+    /// Empties the half-filled form before handing the page to the user: a form
+    /// pre-filled with their saved login would look like a wrong password.
+    private func clearFormThenFallBack() {
+        // No further injection from here, and no watchdog or probe poll can
+        // re-enter while the clear script is in flight.
+        stopAttemptWatchdog()
+        stopScreenPoll()
+        pendingCredential = nil
+        manualOnly = true
+        guard let webView, !didComplete else {
+            fallbackToManual()
+            return
+        }
+        webView.evaluateJavaScript(LoginInjection.clearScript) { [weak self] _, _ in
+            self?.fallbackToManual()
+        }
+    }
+
+    /// Single exit from every failed automatic path: no more injection, clean
+    /// manual page, visible window. `showsFailure` is false when the attempt
+    /// never had a user-visible failure (e.g. no stored credential readable).
+    private func fallbackToManual(showsFailure: Bool = true) {
+        guard !didComplete else { return }
+        stopAttemptWatchdog()
+        stopScreenPoll()
+        pendingCredential = nil
+        manualOnly = true
+        promptLabel.stringValue = showsFailure ? strings.autoFailed : strings.loginPrompt
+        errorLabel.stringValue = ""
+        revealWindow()
+        installCredentialCapture()
+        logLine("[login] manual fallback — no further injection for this window")
+    }
+
+    // MARK: - Attempt watchdog
+
+    private func startAttemptWatchdog() {
+        stopAttemptWatchdog()
+        attemptStartedAt = Date()
+        let timer = Timer(timeInterval: Self.attemptPollInterval, repeats: true) { [weak self] _ in
+            self?.pollAttempt()
+        }
+        // `.common` so the check keeps running while a menu or a drag tracks.
+        RunLoop.main.add(timer, forMode: .common)
+        attemptTimer = timer
+    }
+
+    private func stopAttemptWatchdog() {
+        attemptTimer?.invalidate()
+        attemptTimer = nil
+        attemptStartedAt = nil
+    }
+
+    private func pollAttempt() {
+        guard !didComplete, !manualOnly, let startedAt = attemptStartedAt else {
+            stopAttemptWatchdog()
+            return
+        }
+        let elapsed = Date().timeIntervalSince(startedAt)
+        switch LoginInjection.classifyAttempt(
+            currentURL: webView?.url?.absoluteString,
+            elapsed: elapsed,
+            timeout: Self.attemptTimeout
+        ) {
+        case .inProgress:
+            return
+        case .succeeded:
+            // The redbox landing path is the existing one (cookie settle check);
+            // its `didScheduleSettle` guard makes this call idempotent.
+            stopAttemptWatchdog()
+            logLine("[login] watchdog: redbox landing detected")
+            scheduleSettleCheck(stage: "watchdog")
+        case .failed:
+            logLine("[login] watchdog: still on the sign-in page after \(Int(elapsed))s — manual sign-in")
+            // Clear the filled form first: the user must not be left with their
+            // own saved login pre-filled in a page that refused it.
+            clearFormThenFallBack()
+        }
+    }
+
+    // MARK: - Manual credential capture
+
+    /// Observation only: capture-phase click + Enter listeners post the typed
+    /// password on Sign in; it is paired with `knownLogin` here. They never
+    /// cancel the page's own default action, so its submit path (and the Bot
+    /// Manager sensors) are untouched.
+    private func installCredentialCapture() {
+        guard let webView, !didComplete else { return }
+        webView.evaluateJavaScript(LoginInjection.captureScript) { [weak self] _, error in
+            guard let self, !self.didComplete else { return }
+            if let error {
+                self.logError("credential capture not installed: \(error.localizedDescription)")
+            } else {
+                logLine("[login] manual credential capture installed")
+            }
+        }
+    }
+
+    func userContentController(_ userContentController: WKUserContentController,
+                               didReceive message: WKScriptMessage) {
+        guard !didComplete, message.name == Self.credentialHandlerName else { return }
+        guard message.frameInfo.isMainFrame else { return }
+        guard !knownLogin.isEmpty,
+              let text = message.body as? String,
+              let data = text.data(using: .utf8),
+              let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let password = object["password"] as? String,
+              !password.isEmpty
+        else { return }
+
+        // Kept in memory only; the caller offers to save it after a success.
+        capturedCredential = StoredCredential(login: knownLogin, password: password)
+        logLine("[login] manual credential captured (in memory only)")
     }
 
     // MARK: - Login detection
@@ -243,8 +715,11 @@ final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegat
 
         // Let a later landing (user retries / reloads) schedule a new check.
         didScheduleSettle = false
+        // The user has to finish by hand from here: the automatic attempt is
+        // over (consumed) and no further form is auto-submitted.
+        manualOnly = true
         errorLabel.stringValue = strings.loginNoSession
-        window?.makeKeyAndOrderFront(nil)
+        revealWindow()
         logError("Landed on redbox but no \(AdpClient.sessionCookieName) — BMP may have blocked WKWebView")
     }
 
@@ -260,20 +735,35 @@ final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegat
     private func finish(success: Bool) {
         guard !didComplete else { return }
         didComplete = true
+        // Only a successful sign-in can be worth saving, and only the manual
+        // path captured anything in the first place.
+        let credential = success ? capturedCredential : nil
+        capturedCredential = nil
         teardown()
         logLine("[login] " + (success ? "login success — webview destroyed" : "login cancelled — webview destroyed"))
 
         let completion = self.completion
         // Async: let this controller unwind (and be released) before the owner reacts.
         DispatchQueue.main.async {
-            completion(success)
+            completion(success, credential)
         }
     }
 
+    /// Every teardown path goes through `finish()` first (Esc/cancel, window
+    /// close, success), so both timers are always invalidated and the message
+    /// handler always unregistered here.
     private func teardown() {
+        stopAttemptWatchdog()
+        stopScreenPoll()
+        pendingCredential = nil
+
         if let webView {
             webView.stopLoading()
             webView.navigationDelegate = nil
+            // The user content controller strongly retains its handlers; leaving
+            // it registered would keep this controller alive past the flow.
+            webView.configuration.userContentController
+                .removeScriptMessageHandler(forName: Self.credentialHandlerName)
             webView.removeFromSuperview()
         }
         webView = nil

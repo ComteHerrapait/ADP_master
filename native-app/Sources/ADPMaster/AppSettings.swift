@@ -24,6 +24,13 @@ struct AppSettings: Codable, Equatable {
     var lang: String
     var notifyEnabled: Bool
     var lunchReminderEnabled: Bool
+    /// Auto-fill the real ADP sign-in form with the saved Keychain credential.
+    /// Off until the user stores a password (the save offer turns it on).
+    var autoLoginEnabled: Bool
+    /// Attempt the auto-fill without showing the login window (the attempt is
+    /// then completely invisible). Only meaningful when `autoLoginEnabled` is
+    /// true.
+    var headlessLogin: Bool
 
     static let `default` = AppSettings(
         targetHours: 7,
@@ -33,8 +40,64 @@ struct AppSettings: Codable, Equatable {
         lunchWindowEnd: "14:15",
         lang: "fr",
         notifyEnabled: true,
-        lunchReminderEnabled: true
+        lunchReminderEnabled: true,
+        autoLoginEnabled: false,
+        headlessLogin: false
     )
+
+    // MARK: - Coding (legacy-compatible)
+
+    private enum CodingKeys: String, CodingKey {
+        case targetHours, targetMinutes, lunchMinutes
+        case lunchWindowStart, lunchWindowEnd
+        case lang, notifyEnabled, lunchReminderEnabled
+        case autoLoginEnabled, headlessLogin
+    }
+
+    /// Settings blobs written before the credential fields existed decode with
+    /// the documented defaults instead of failing (a failed decode would fall
+    /// back to `AppSettings.default` and silently reset every other setting).
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let fallback = AppSettings.default
+        targetHours = try container.decode(Int.self, forKey: .targetHours)
+        targetMinutes = try container.decode(Int.self, forKey: .targetMinutes)
+        lunchMinutes = try container.decode(Int.self, forKey: .lunchMinutes)
+        lunchWindowStart = try container.decode(String.self, forKey: .lunchWindowStart)
+        lunchWindowEnd = try container.decode(String.self, forKey: .lunchWindowEnd)
+        lang = try container.decode(String.self, forKey: .lang)
+        notifyEnabled = try container.decode(Bool.self, forKey: .notifyEnabled)
+        lunchReminderEnabled = try container.decode(Bool.self, forKey: .lunchReminderEnabled)
+        autoLoginEnabled = try container.decodeIfPresent(Bool.self, forKey: .autoLoginEnabled)
+            ?? fallback.autoLoginEnabled
+        headlessLogin = try container.decodeIfPresent(Bool.self, forKey: .headlessLogin)
+            ?? fallback.headlessLogin
+    }
+
+    /// Memberwise init (the custom `init(from:)` above removes the synthesized one).
+    init(
+        targetHours: Int,
+        targetMinutes: Int,
+        lunchMinutes: Int,
+        lunchWindowStart: String,
+        lunchWindowEnd: String,
+        lang: String,
+        notifyEnabled: Bool,
+        lunchReminderEnabled: Bool,
+        autoLoginEnabled: Bool = false,
+        headlessLogin: Bool = false
+    ) {
+        self.targetHours = targetHours
+        self.targetMinutes = targetMinutes
+        self.lunchMinutes = lunchMinutes
+        self.lunchWindowStart = lunchWindowStart
+        self.lunchWindowEnd = lunchWindowEnd
+        self.lang = lang
+        self.notifyEnabled = notifyEnabled
+        self.lunchReminderEnabled = lunchReminderEnabled
+        self.autoLoginEnabled = autoLoginEnabled
+        self.headlessLogin = headlessLogin
+    }
 
     /// Conversion to the ADPCore value type consumed by `DayCore.computeDay`.
     var daySettings: DaySettings {

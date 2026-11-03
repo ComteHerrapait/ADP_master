@@ -1,8 +1,10 @@
 # ADP Master — native macOS app (M4 + P1/P2: widget)
 
-SwiftPM package, no Xcode project. macOS 14+. The app is a **menu-bar-only app**
-(`LSUIElement`, no Dock icon): the whole UI is a popover opened from the menu bar
-plus a standard Settings window.
+Xcode project `ADPMaster.xcodeproj` (targets `ADPMaster` + `ADPMasterWidgetExtension`,
+shared scheme `ADPMaster`, automatic signing), with `ADPCore` kept as a **local
+Swift package** so `swift build` / `swift test` still exercise the core alone.
+macOS 14+. The app is a **menu-bar-only app** (`LSUIElement`, no Dock icon): the
+whole UI is a popover opened from the menu bar (settings live inline in it).
 
 M1 (login PoC) and M2 (`ADPCore`: port of the validated day-computation logic — see `docs/BUSINESS-RULES.md` — + API client) are
 done; M3 added the real UX: menu-bar remaining time, one-click punch, today's
@@ -23,39 +25,67 @@ quit (today it relies on the app's refresh ticks).
 
 ```bash
 cd native-app
-
-# 1. straight from SwiftPM — logs on the terminal
-swift run adp-master
-
-# 2. as a real .app bundle (menu-bar behaviour as shipped)
-./make-app.sh            # release build → build/ADP Master.app
-"./build/ADP Master.app/Contents/MacOS/adp-master"
 ```
+
+**Xcode (GUI):** open `ADPMaster.xcodeproj`, scheme **ADPMaster**, destination
+**My Mac**, then ⌘R. The build configuration decides the behaviour: **Debug** is
+the windowed debug app (see **Debug mode**), **Release** is the menu-bar app
+(Edit Scheme → Run → Build Configuration → Release).
+
+**Script (wrapper over `xcodebuild`, Release only):**
+
+```bash
+./deploy.sh              # Release → /Applications/ADP Master.app (menu-bar app)
+```
+
+The script builds through the project (DerivedData in `build/DerivedData`),
+quits the running app, replaces `/Applications/ADP Master.app` with the build
+product and relaunches it. There is no debug argument: the windowed debug app is
+Xcode ⌘R with the **Debug** configuration.
 
 Quit from the popover footer (power button) — closing the login window does not
 quit the app.
 
-To see the app like a normal user, `open "build/ADP Master.app"` (logs are then
-in Console, not on the terminal).
-
-> **Run from the bundle for M4 features.** A bare `swift run` binary has no bundle
-> identifier and no `CFBundleIdentifier`, so macOS refuses both UserNotifications
-> and `SMAppService`: notifications are skipped (logged as
-> `[notif] skipped: no bundle identifier`) and the launch-at-login toggle is
-> disabled. Punch/status/login work the same either way.
-
-## Debug mode (debug builds only)
-
-`DEBUG_MODE` is a compilation flag defined by `Package.swift` for the `ADPMaster`
-target in the **debug** configuration only (`swiftSettings: [.define("DEBUG_MODE",
-.when(configuration: .debug))]`). Every debug file and seam is wrapped in
-`#if DEBUG_MODE`, so **release builds contain none of it**.
+`open` detaches stdout, and the app logs to **stdout**, so the diagnostic logs
+only reach a terminal when you run the binary directly (quit the app first):
 
 ```bash
-cd native-app
-./make-app.sh debug        # debug bundle: LSUIElement = false (normal window)
-swift run adp-master       # or straight from SwiftPM (debug configuration)
+"/Applications/ADP Master.app/Contents/MacOS/adp-master"
 ```
+
+> **Run from the `.app` bundle for M4 features.** With Xcode automatic signing
+> the bundle always has an identifier, so UserNotifications and `SMAppService`
+> (launch at login) work as soon as the app is run from its bundle — including
+> the `Contents/MacOS/adp-master` line above, which is the log-capture path.
+> Running a binary that lives outside any `.app` bundle is what loses both
+> (`[notif] skipped: no bundle identifier`).
+
+### Signing and the keychain vault
+
+Signing is **Xcode automatic signing** (`DEVELOPMENT_TEAM = Y5M72SD82P` in the
+project): Xcode picks the Apple Development identity, creates and renews the Mac
+Team Provisioning Profile, embeds it as `Contents/embedded.provisionprofile` and
+injects `keychain-access-groups` / `application-identifier`. `deploy.sh` passes
+`-allowProvisioningUpdates`, so a fresh checkout builds with no manual profile
+handling. One-time prerequisite: your Apple ID must be added in
+**Xcode → Settings → Accounts** (a Personal Team is enough).
+
+The saved-password vault needs those restricted entitlements: without the
+embedded profile AMFI kills the binary and `SecItemAdd` returns `-34018`
+(`errSecMissingEntitlement`). Since the profile comes from Xcode, that failure
+mode is gone unless signing itself breaks (no account, team mismatch) — in which
+case the build fails loudly instead of producing a bundle without the vault.
+
+## Debug mode (Debug configuration only)
+
+`DEBUG_MODE` is a compilation flag set by the Xcode project for the `ADPMaster`
+target in the **Debug** configuration (`SWIFT_ACTIVE_COMPILATION_CONDITIONS =
+DEBUG_MODE`). Every debug file and seam is wrapped in `#if DEBUG_MODE`, so
+**Release builds contain none of it**.
+
+Run it from Xcode only (`deploy.sh` builds Release): open `ADPMaster.xcodeproj`,
+scheme **ADPMaster** → Edit Scheme → Run → Build Configuration → **Debug**, then
+⌘R (debug bundle: `LSUIElement` = false, normal window).
 
 What it enables, fully offline (no ADP network, no login window, fake valid
 session):
@@ -74,14 +104,14 @@ session):
   instead of POSTing to ADP. Notifications, refresh ticks and the widget
   snapshot are disabled in debug mode.
 
-`./make-app.sh` (release) is unchanged: menu-bar-only app, `LSUIElement` = true,
-no debug code.
+The **Release** configuration is unchanged: menu-bar-only app
+(`App/Info-Release.plist` → `LSUIElement` true), no debug code.
 
 ## Testing M4
 
 ```bash
 cd native-app
-./make-app.sh && "./build/ADP Master.app/Contents/MacOS/adp-master"
+./deploy.sh && osascript -e 'quit app "ADP Master"' && "/Applications/ADP Master.app/Contents/MacOS/adp-master"
 ```
 
 macOS shows the notification permission prompt on first launch (logs:
@@ -108,22 +138,24 @@ macOS shows the notification permission prompt on first launch (logs:
 
 ## Widget (P2)
 
-The widget is bundled inside the app (`make-app.sh` builds
-`Contents/PlugIns/ADPMasterWidgetExtension.appex` and signs both bundles).
+The widget is built and embedded by the Xcode project: the
+`ADPMasterWidgetExtension` target is added to the app (Build Phases → Embed
+ExtensionKit Extensions), so `./deploy.sh` yields
+`Contents/PlugIns/ADPMasterWidgetExtension.appex` inside the bundle.
 
 **Signing (required for the widget to appear).** The `.appex` is a real signed,
 **sandboxed** extension: macOS refuses to register a widget extension that is
-unsigned, ad-hoc signed, or unsandboxed (`pluginkit` silently ignores it). The
-script auto-detects the first `Apple Development` identity in the keychain and
-signs the `.appex` (with the `com.apple.security.app-sandbox` entitlement) then
-the app. One-time setup: **Xcode → Settings → Accounts → + (Apple ID)** — a
-Personal Team is enough. Without such an identity the script falls back to
-ad-hoc signing and prints a warning: the app still runs, the widget does not.
+unsigned, ad-hoc signed, or unsandboxed (`pluginkit` silently ignores it).
+Signing is **Xcode automatic signing** (`DEVELOPMENT_TEAM` in the project), so the
+extension and the app get the same identity and team — no manual identity
+detection, no ad-hoc fallback (an ad-hoc signature cannot carry the sandbox +
+App Group entitlements). One-time setup: **Xcode → Settings → Accounts → + (Apple
+ID)** — a Personal Team is enough.
 
 **Add it:** right-click the Desktop → **Modifier les widgets / Edit Widgets** →
 search **ADP Master** → drag the small or medium size. macOS only lists widgets
-from an app it has seen: launch `build/ADP Master.app` once (and copy it to
-`/Applications` if you want it to stay registered across rebuilds). After a
+from an app it has seen: launch `/Applications/ADP Master.app` once
+(`./deploy.sh` does, and keeps that one path across rebuilds). After a
 rebuild with a *different* identity, run `pluginkit -m -i com.legallais.adpmaster.widget`
 to confirm the extension is still registered.
 
@@ -175,7 +207,7 @@ The app's branding is a single motif, the **clock**: the app icon (Phosphor
 |---|---|
 | `artwork/clock-fill.svg` | Phosphor `clock-fill` source (256×256), from `https://raw.githubusercontent.com/phosphor-icons/core/main/assets/fill/clock-fill.svg`. **Phosphor Icons, MIT License — https://phosphoricons.com**. |
 | `scripts/make-icon.swift` | Regenerates the icon: blue continuous-corner tile (`cornerRadius = size * 0.225`) + white glyph at 62% of the tile, rendered with SwiftUI `ImageRenderer` into an `.iconset`, then `iconutil -c icns`. |
-| `artwork/AppIcon.icns` | Committed output (16 → 1024 px variants). `make-app.sh` copies it to `Contents/Resources/AppIcon.icns` and declares `CFBundleIconFile` — the icon only shows from the `.app` bundle, never under `swift run`. |
+| `artwork/AppIcon.icns` | Committed output (16 → 1024 px variants). The Xcode project copies it into `Contents/Resources/AppIcon.icns` and declares `CFBundleIconFile` — the icon only shows from the `.app` bundle. |
 
 ```bash
 cd native-app
@@ -236,7 +268,14 @@ a fixed white-on-blue raster cannot do.
   (Akamai BMP runs in real WebKit); on landing at `mon.adp.com/static/redbox`
   with `EMEASMSESSION` present, the window closes and the web view is destroyed —
   its WebContent process (the ~1 GB SPA) is gone. `URLSession` then uses the
-  shared cookie store: no browser needed while the app runs.
+  shared cookie store: no browser needed while the app runs. If a credential is
+  saved in the app's Keychain vault, the page is auto-filled **with no user
+  interaction at all** (zero-input: no biometric prompt) across ADP's two sign-in
+  screens — username + Next, then password + Sign in, with a
+  poll between them since the step change is SPA state, not a navigation —
+  visible by default, headless via a settings toggle (the attempt is then
+  completely invisible); any failure clears the
+  fields and falls back to a plain manual login page for that window.
 - **Settings** now live **inline in the popover** (collapsed "Réglages"
   disclosure above the footer — there is no separate Settings window): daily
   target (h + min, shows `7h 24m`), minimum lunch, lunch window (`HH:MM`,
@@ -257,18 +296,40 @@ a fixed white-on-blue raster cannot do.
   Notifications have no action buttons and never punch: clicking the banner
   opens `mon.adp.com` in the default browser.
 - **Launch at login** (`SMAppService.mainApp`, macOS 13+): Settings → "Lancer au
-  démarrage". Only works from the `.app` bundle — run through `swift run` the
-  toggle is disabled with a note, because `SMAppService` needs a bundled app with
+  démarrage". Only works from the `.app` bundle — a binary run outside a bundle
+  shows the toggle disabled with a note, because `SMAppService` needs an app with
   a `CFBundleIdentifier`. If macOS asks for approval, the item is registered but
   must be allowed in **Réglages Système → Général → Ouverture à la connexion**;
   Settings shows a red line in that case (and if registration throws, the toggle
-  reverts). For a login item that survives rebuilds, copy the bundle to
-  `/Applications` (`make-app.sh` writes it to `build/`).
+  reverts). The login item survives rebuilds because `deploy.sh` always installs
+  to the same `/Applications/ADP Master.app` path.
 
 ## Privacy / security
 
-- No password is ever read, stored, or logged. The user types credentials in the
-  real ADP page.
+- The ADP password is stored **only** in the app's own Keychain item
+  (`ADPMaster.ADP`): a **data-protection** item (`kSecUseDataProtectionKeychain`)
+  bound to the app's signed **access group**
+  `Y5M72SD82P.com.legallais.adpmaster` (`kSecAttrAccessGroup`),
+  `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, **not** iCloud-synchronizable,
+  read only at auto-login injection time and held in memory just for that one JS
+  call. **Zero-input design:** there is no biometric prompt and no
+  LocalAuthentication — the access group *is* the access control, and macOS
+  refuses the read to any binary that does not carry that group in its signed
+  entitlements. Signing is **Xcode automatic signing**: the Mac Team Provisioning
+  Profile that authorizes `keychain-access-groups` / `application-identifier` is
+  created and renewed automatically (`-allowProvisioningUpdates`) and embedded in
+  the bundle, so there is no manual profile to manage. Note what this does and
+  does not protect: it stops *other* apps (and unsigned copies) from reading the
+  item, but it cannot protect against malware already running with your approval
+  or a compromise of your login session. Saving is optional (offered
+  after a successful manual login); a "Forget" action deletes it. Never logged.
+  The item is **not** in the Passwords app: Passwords.app exposes no read API to
+  third-party apps (it is Safari's vault), which is exactly why the app keeps its
+  own vault; find it in **Keychain Access** under `ADPMaster.ADP`.
+- Auto-login is JS-injected form filling on the real sign-in page — a bot
+  protection *warning*, not a hard rule: real WKWebView navigation, native
+  value setters + input events, ~800 ms pre-submit delay, no auto-submit
+  retries, and any failure falls back to a clean manual page.
 - Cookie **names** only (never values) are logged once after login, to prove the
   session exists. `XSRF-TOKEN`'s value is used solely to fill the `x-xsrf-token`
   header on POSTs.
@@ -283,25 +344,29 @@ a fixed white-on-blue raster cannot do.
 
 | File | Role |
 |---|---|
-| `Sources/ADPCore/` | M2 library: `DayCore` (port of `core.js`), `AdpClient` (URLSession + cookie store), models; plus what the app and widget share: `Strings` (all FR/EN text), `Theme` (`Palette` + `Ring`), `WidgetSnapshot` (schema + file path). |
+| `ADPMaster.xcodeproj` | Xcode project: `ADPMaster` app target + `ADPMasterWidgetExtension` extension target, shared scheme `ADPMaster`, automatic signing (team `Y5M72SD82P`), Debug/Release build configurations. |
+| `App/` | `Info-Debug.plist` (`LSUIElement` false) / `Info-Release.plist` (`LSUIElement` true) and the app's entitlements (`ADP Master.entitlements`). |
+| `WidgetExtension/` | Extension `Info.plist` (WidgetKit extension point) + sandbox/App Group entitlements (`ADP Master Widget.entitlements`). |
+| `Sources/ADPCore/` | Local Swift package library: `DayCore` (port of `core.js`), `AdpClient` (URLSession + cookie store), models; plus what the app and widget share: `Strings` (all FR/EN text), `Theme` (`Palette` + `Ring`), `WidgetSnapshot` (schema + file path). |
 | `Sources/ADPMaster/ADPMasterApp.swift` | `@main` SwiftUI app: `MenuBarExtra` + `Settings` scenes, accessory activation policy, notification permission and banner-click handling (opens ADP). |
 | `Sources/ADPMaster/AppState.swift` | `@MainActor ObservableObject`: status/day/settings, adaptive tick (30 s clocked in, 60 s idle) + wake-from-sleep refresh, punch + timeout reconciliation, login presentation, `evaluateNotifications` (port of `background.js`). |
 | `Sources/ADPMaster/LoginFlow.swift` | Transient login window (`WKWebView`, 900×680), detection, cookie check, web-view destruction. |
 | `Sources/ADPMaster/PopoverView.swift` | Popover UI: fixed dark palette (docs/designs/punch-assist-revised-popover.html), 112 pt signed ring + worked hero, day timeline, punch list, punch button + inline time editor, inline settings. |
-| `Sources/ADPMaster/SettingsView.swift` | Settings form (validated lunch window, live updates, launch at login via `SMAppService`). |
 | `Sources/ADPMaster/AppSettings.swift` | Codable settings (legacy-compatible decode) + `SettingsStore` (UserDefaults). |
 | `Sources/ADPMaster/Logging.swift` | Single stdout diagnostic sink (never receives cookie values). |
 | `Sources/ADPMaster/WidgetSnapshot.swift` | `WidgetSnapshotStore` (atomic JSON written into the widget extension's sandbox container) and `AppState.publishWidgetSnapshot()` (write + `reloadAllTimelines`). |
 | `Sources/ADPMasterWidget/ADPMasterWidget.swift` | WidgetKit extension (`@main` `WidgetBundle`): small/medium views, 15 min timeline, display-only (tap → `adpmaster://open`, no ADP access). |
 | `artwork/` | `clock-fill.svg` (Phosphor source) + committed `AppIcon.icns`. See **Artwork**. |
 | `scripts/make-icon.swift` | Offline icon generator (`swift scripts/make-icon.swift`): SwiftUI render → `.iconset` → `iconutil`. Not part of the build. |
-| `make-app.sh` | Wraps the binaries into `build/ADP Master.app`: Info.plist (`LSUIElement`, `adpmaster://` URL scheme, `CFBundleIconFile`), `Contents/Resources/AppIcon.icns`, embedded `ADPMasterWidgetExtension.appex` (+ its sandbox entitlements), signed with the local `Apple Development` identity (ad-hoc fallback). |
+| `deploy.sh` | `xcodebuild` wrapper: builds Release, quits the running app, replaces `/Applications/ADP Master.app` with the product and relaunches it. Signing is Xcode's, not the script's (manual check: `codesign -d --entitlements - "/Applications/ADP Master.app"`). |
 
 ## Verify
 
 ```bash
 cd native-app
-swift build            # 0 warnings (builds the widget product too)
-swift test             # 48 / 48 green
-./make-app.sh debug    # bundle + embedded widget .appex, signed + sandboxed
+swift build            # ADPCore only: 0 warnings
+swift test             # 100 / 100 green
+./deploy.sh            # Release bundle (menu-bar app) → /Applications, relaunched
 ```
+
+Debug bundle (windowed debug app): Xcode ⌘R, Debug configuration.
