@@ -15,6 +15,7 @@
 // digits on every figure.
 
 import ADPCore
+import Foundation
 import SwiftUI
 import WidgetKit
 
@@ -74,6 +75,44 @@ extension WidgetSnapshot {
 
 // MARK: - Timeline
 
+/// Diagnostic trail for the widget extension: appends one bounded line to
+/// `Library/Application Support/ADPMaster/widget.log` in the shared App Group
+/// container on every provider call. Widgets have no console, so this file is
+/// the only way to tell "timeline never requested" (stale/orphan instance)
+/// apart from "requested but read failed" (container/permission issue).
+/// Rotation keeps it under 64 KB. The snapshot contains times only — no
+/// secrets — so logging its counters is safe.
+private enum WidgetLog {
+    static func write(_ message: String) {
+        let fileManager = FileManager.default
+        let base = fileManager.containerURL(forSecurityApplicationGroupIdentifier: WidgetSnapshot.appGroupID)
+            ?? fileManager.homeDirectoryForCurrentUser
+        let directory = base
+            .appendingPathComponent("Library", isDirectory: true)
+            .appendingPathComponent("Application Support", isDirectory: true)
+            .appendingPathComponent("ADPMaster", isDirectory: true)
+        let url = directory.appendingPathComponent("widget.log")
+
+        try? fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        if let size = (try? fileManager.attributesOfItem(atPath: url.path))?[.size] as? Int,
+           size > 64_000 {
+            try? fileManager.removeItem(at: url)
+        }
+
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
+        let line = "\(ISO8601DateFormatter().string(from: Date())) [build \(build)] \(message)\n"
+        guard let data = line.data(using: .utf8) else { return }
+
+        if let handle = try? FileHandle(forWritingTo: url) {
+            _ = try? handle.seekToEnd()
+            try? handle.write(contentsOf: data)
+            try? handle.close()
+        } else {
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+}
+
 struct SnapshotEntry: TimelineEntry {
     let date: Date
     let snapshot: WidgetSnapshot
@@ -95,11 +134,23 @@ struct SnapshotProvider: TimelineProvider {
             completion(SnapshotEntry(date: Date(), snapshot: .galleryPreview))
             return
         }
-        completion(SnapshotEntry(date: Date(), snapshot: WidgetSnapshot.read()))
+        let snapshot = WidgetSnapshot.read()
+        WidgetLog.write(
+            "snapshot family=\(String(describing: context.family)) "
+            + "group=\(FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: WidgetSnapshot.appGroupID) != nil) "
+            + "valid=\(snapshot.valid) worked=\(snapshot.worked) remaining=\(snapshot.remaining) target=\(snapshot.target)"
+        )
+        completion(SnapshotEntry(date: Date(), snapshot: snapshot))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<SnapshotEntry>) -> Void) {
-        let entry = SnapshotEntry(date: Date(), snapshot: WidgetSnapshot.read())
+        let snapshot = WidgetSnapshot.read()
+        WidgetLog.write(
+            "timeline family=\(String(describing: context.family)) "
+            + "group=\(FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: WidgetSnapshot.appGroupID) != nil) "
+            + "valid=\(snapshot.valid) worked=\(snapshot.worked) remaining=\(snapshot.remaining) target=\(snapshot.target)"
+        )
+        let entry = SnapshotEntry(date: Date(), snapshot: snapshot)
         let next = Date().addingTimeInterval(Self.refreshInterval)
         completion(Timeline(entries: [entry], policy: .after(next)))
     }

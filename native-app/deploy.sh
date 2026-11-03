@@ -18,7 +18,17 @@ xcodebuild -project ADPMaster.xcodeproj -scheme ADPMaster -configuration Release
     -derivedDataPath build/DerivedData -allowProvisioningUpdates -quiet build
 
 osascript -e 'quit app "ADP Master"' 2>/dev/null || true
+# Give the app a moment to actually exit before replacing its bundle: deleting
+# a running bundle confuses LaunchServices (-600 on the next open).
+for _ in $(seq 1 20); do
+    pgrep -f "/Applications/ADP Master.app/Contents/MacOS/ADP Master" >/dev/null || break
+    sleep 0.2
+done
 rm -rf "/Applications/ADP Master.app"
 cp -R "build/DerivedData/Build/Products/Release/ADP Master.app" /Applications/
+# Replacing the bundle in place leaves a stale LaunchServices record; `open`
+# then fails with -600 (procNotFound). Re-register before launching.
+LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/Support/lsregister
+"$LSREGISTER" -f "/Applications/ADP Master.app"
 open "/Applications/ADP Master.app"
 echo "Deployed: /Applications/ADP Master.app"
