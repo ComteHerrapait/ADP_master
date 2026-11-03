@@ -19,16 +19,6 @@
 		A6000000000000000000000C /* ADPMasterWidgetExtension.appex in Embed ExtensionKit Extensions */ = {isa = PBXBuildFile; fileRef = A40000000000000000000002 /* ADPMasterWidgetExtension.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		A6000000000000000000000D /* ADPCore in Frameworks */ = {isa = PBXBuildFile; productRef = A70000000000000000000002 /* ADPCore */; };
 		A6000000000000000000000E /* ADPCore in Frameworks */ = {isa = PBXBuildFile; productRef = A70000000000000000000003 /* ADPCore */; };
-		A6000000000000000000000F /* ADPCore in Frameworks */ = {isa = PBXBuildFile; productRef = A70000000000000000000004 /* ADPCore */; };
-		A60000000000000000000020 /* AdpClientPureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000020 /* AdpClientPureTests.swift */; };
-		A60000000000000000000021 /* DayCoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000021 /* DayCoreTests.swift */; };
-		A60000000000000000000022 /* DebitCreditTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000022 /* DebitCreditTests.swift */; };
-		A60000000000000000000023 /* EndOfDayTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000023 /* EndOfDayTests.swift */; };
-		A60000000000000000000024 /* Fixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000024 /* Fixtures.swift */; };
-		A60000000000000000000025 /* HelperTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000025 /* HelperTests.swift */; };
-		A60000000000000000000028 /* DayRulesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000028 /* DayRulesTests.swift */; };
-		A60000000000000000000026 /* KeychainStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000026 /* KeychainStoreTests.swift */; };
-		A60000000000000000000027 /* LoginInjectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000027 /* LoginInjectionTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -71,16 +61,7 @@
 		A50000000000000000000013 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A50000000000000000000014 /* ADP Master Widget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "ADP Master Widget.entitlements"; sourceTree = "<group>"; };
 		A50000000000000000000015 /* AppIcon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = AppIcon.icns; sourceTree = "<group>"; };
-		A40000000000000000000003 /* ADPCoreTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ADPCoreTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		A50000000000000000000020 /* AdpClientPureTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdpClientPureTests.swift; sourceTree = "<group>"; };
-		A50000000000000000000021 /* DayCoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayCoreTests.swift; sourceTree = "<group>"; };
-		A50000000000000000000022 /* DebitCreditTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebitCreditTests.swift; sourceTree = "<group>"; };
-		A50000000000000000000023 /* EndOfDayTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EndOfDayTests.swift; sourceTree = "<group>"; };
-		A50000000000000000000024 /* Fixtures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Fixtures.swift; sourceTree = "<group>"; };
-		A50000000000000000000025 /* HelperTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelperTests.swift; sourceTree = "<group>"; };
-		A50000000000000000000028 /* DayRulesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayRulesTests.swift; sourceTree = "<group>"; };
-		A50000000000000000000026 /* KeychainStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainStoreTests.swift; sourceTree = "<group>"; };
-		A50000000000000000000027 /* LoginInjectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginInjectionTests.swift; sourceTree = "<group>"; };
+		A5000000000000000000002A /* ADPCore */ = {isa = PBXFileReference; lastKnownFileType = wrapper; path = ADPCore; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -100,25 +81,17 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		A20000000000000000000009 /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				A6000000000000000000000F /* ADPCore in Frameworks */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
 		A10000000000000000000002 = {
 			isa = PBXGroup;
 			children = (
+				A5000000000000000000002A /* ADPCore */,
 				A10000000000000000000005 /* ADPMaster */,
 				A10000000000000000000006 /* ADPMasterWidget */,
 				A10000000000000000000007 /* App */,
 				A10000000000000000000008 /* WidgetExtension */,
-				A10000000000000000000000A /* ADPCoreTests */,
 				A10000000000000000000009 /* artwork */,
 				A10000000000000000000004 /* Frameworks */,
 				A10000000000000000000003 /* Products */,
@@ -130,7 +103,6 @@
 			children = (
 				A40000000000000000000001 /* ADP Master.app */,
 				A40000000000000000000002 /* ADPMasterWidgetExtension.appex */,
-				A40000000000000000000003 /* ADPCoreTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -180,22 +152,6 @@
 				A50000000000000000000014 /* ADP Master Widget.entitlements */,
 			);
 			path = WidgetExtension;
-			sourceTree = "<group>";
-		};
-		A10000000000000000000000A /* ADPCoreTests */ = {
-			isa = PBXGroup;
-			children = (
-				A50000000000000000000020 /* AdpClientPureTests.swift */,
-				A50000000000000000000021 /* DayCoreTests.swift */,
-				A50000000000000000000022 /* DebitCreditTests.swift */,
-				A50000000000000000000023 /* EndOfDayTests.swift */,
-				A50000000000000000000024 /* Fixtures.swift */,
-				A50000000000000000000025 /* HelperTests.swift */,
-				A50000000000000000000028 /* DayRulesTests.swift */,
-				A50000000000000000000026 /* KeychainStoreTests.swift */,
-				A50000000000000000000027 /* LoginInjectionTests.swift */,
-			);
-			path = Tests/ADPCoreTests;
 			sourceTree = "<group>";
 		};
 		A10000000000000000000009 /* artwork */ = {
@@ -251,25 +207,6 @@
 			productReference = A40000000000000000000002 /* ADPMasterWidgetExtension.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
-		A30000000000000000000003 /* ADPCoreTests */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = A9000000000000000000000C /* Build configuration list for PBXNativeTarget "ADPCoreTests" */;
-			buildPhases = (
-				A20000000000000000000008 /* Sources */,
-				A20000000000000000000009 /* Frameworks */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-			);
-			name = ADPCoreTests;
-			packageProductDependencies = (
-				A70000000000000000000004 /* ADPCore */,
-			);
-			productName = ADPCoreTests;
-			productReference = A40000000000000000000003 /* ADPCoreTests.xctest */;
-			productType = "com.apple.product-type.bundle.unit-test";
-		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -299,7 +236,7 @@
 			);
 			mainGroup = A10000000000000000000002;
 			packageReferences = (
-				A70000000000000000000001 /* XCLocalSwiftPackageReference "." */,
+				A70000000000000000000001 /* XCLocalSwiftPackageReference "ADPCore" */,
 			);
 			productRefGroup = A10000000000000000000003 /* Products */;
 			projectDirPath = "";
@@ -307,7 +244,6 @@
 			targets = (
 				A30000000000000000000001 /* ADPMaster */,
 				A30000000000000000000002 /* ADPMasterWidgetExtension */,
-				A30000000000000000000003 /* ADPCoreTests */,
 			);
 		};
 /* End PBXProject section */
@@ -350,22 +286,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				A6000000000000000000000A /* ADPMasterWidget.swift in Sources */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		A20000000000000000000008 /* Sources */ = {
-			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				A60000000000000000000020 /* AdpClientPureTests.swift in Sources */,
-				A60000000000000000000021 /* DayCoreTests.swift in Sources */,
-				A60000000000000000000022 /* DebitCreditTests.swift in Sources */,
-				A60000000000000000000023 /* EndOfDayTests.swift in Sources */,
-				A60000000000000000000024 /* Fixtures.swift in Sources */,
-				A60000000000000000000025 /* HelperTests.swift in Sources */,
-				A60000000000000000000028 /* DayRulesTests.swift in Sources */,
-				A60000000000000000000026 /* KeychainStoreTests.swift in Sources */,
-				A60000000000000000000027 /* LoginInjectionTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -597,42 +517,6 @@
 			};
 			name = Release;
 		};
-		A9000000000000000000000A /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CODE_SIGN_IDENTITY = "-";
-				CODE_SIGN_STYLE = Manual;
-				GENERATE_INFOPLIST_FILE = YES;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@loader_path/../Frameworks",
-					"@executable_path/../Frameworks",
-				);
-				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.legallais.adpmaster.tests;
-				PRODUCT_NAME = ADPCoreTests;
-				SWIFT_VERSION = 5.0;
-			};
-			name = Debug;
-		};
-		A9000000000000000000000B /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CODE_SIGN_IDENTITY = "-";
-				CODE_SIGN_STYLE = Manual;
-				GENERATE_INFOPLIST_FILE = YES;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@loader_path/../Frameworks",
-					"@executable_path/../Frameworks",
-				);
-				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.legallais.adpmaster.tests;
-				PRODUCT_NAME = ADPCoreTests;
-				SWIFT_VERSION = 5.0;
-			};
-			name = Release;
-		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -663,21 +547,12 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		A9000000000000000000000C /* Build configuration list for PBXNativeTarget "ADPCoreTests" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				A9000000000000000000000A /* Debug */,
-				A9000000000000000000000B /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
-		A70000000000000000000001 /* XCLocalSwiftPackageReference "." */ = {
+		A70000000000000000000001 /* XCLocalSwiftPackageReference "ADPCore" */ = {
 			isa = XCLocalSwiftPackageReference;
-			relativePath = .;
+			relativePath = ADPCore;
 		};
 /* End XCLocalSwiftPackageReference section */
 
@@ -687,10 +562,6 @@
 			productName = ADPCore;
 		};
 		A70000000000000000000003 /* ADPCore */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = ADPCore;
-		};
-		A70000000000000000000004 /* ADPCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = ADPCore;
 		};

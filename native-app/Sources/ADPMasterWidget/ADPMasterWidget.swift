@@ -5,7 +5,7 @@
 //   • The widget NEVER punches: it is display-only. A tap anywhere opens the
 //     app (`adpmaster://open`); punching happens only from the popover.
 //   • The only input is the snapshot JSON the app writes (schema and path in
-//     Sources/ADPCore/WidgetSnapshot.swift). Missing/undecodable → "not signed in".
+//     ADPCore/Sources/ADPCore/WidgetSnapshot.swift). Missing/undecodable → "not signed in".
 //
 // Visual design: the popover's always-dark card, ring-dominant. Large family
 // only: header (label + next-punch chip), a big progress ring whose centre

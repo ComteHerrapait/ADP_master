@@ -2,7 +2,8 @@
 
 Xcode project `ADPMaster.xcodeproj` (targets `ADPMaster` + `ADPMasterWidgetExtension`,
 shared scheme `ADPMaster`, automatic signing), with `ADPCore` kept as a **local
-Swift package** so `swift build` / `swift test` still exercise the core alone.
+Swift package** in `ADPCore/` that owns the unit tests (`cd ADPCore && swift test`,
+or ⌘U on scheme `ADPMaster`).
 macOS 14+. The app is a **menu-bar-only app** (`LSUIElement`, no Dock icon): the
 whole UI is a popover opened from the menu bar (settings live inline in it).
 
@@ -330,10 +331,10 @@ a fixed white-on-blue raster cannot do.
 
 | File | Role |
 |---|---|
-| `ADPMaster.xcodeproj` | Xcode project: `ADPMaster` app target + `ADPMasterWidgetExtension` extension target + `ADPCoreTests` unit-test bundle (⌘U runs the suite), shared scheme `ADPMaster`, automatic signing (team `Y5M72SD82P`), Debug/Release build configurations. |
+| `ADPMaster.xcodeproj` | Xcode project: `ADPMaster` app target + `ADPMasterWidgetExtension` extension target consuming the local package `ADPCore/`, shared scheme `ADPMaster` (its Test action runs the package's `ADPCoreTests`, so ⌘U runs the suite), automatic signing (team `Y5M72SD82P`), Debug/Release build configurations. |
 | `App/` | `Info-Release.plist` (`LSUIElement` true, used by Debug and Release) and the app's entitlements (`ADP Master.entitlements`). |
 | `WidgetExtension/` | Extension `Info.plist` (WidgetKit extension point) + sandbox/App Group entitlements (`ADP Master Widget.entitlements`). |
-| `Sources/ADPCore/` | Local Swift package library: `DayCore` (port of `core.js`), `AdpClient` (URLSession + cookie store), models; plus what the app and widget share: `Strings` (all FR/EN text), `Theme` (`Palette` + `Ring`), `WidgetSnapshot` (schema + file path). |
+| `ADPCore/` | Local Swift package (`Package.swift`, `Sources/ADPCore/`, `Tests/ADPCoreTests/` — 117 unit tests). Library: `DayCore` (port of `core.js`), `AdpClient` (URLSession + cookie store), models; plus what the app and widget share: `Strings` (all FR/EN text), `Theme` (`Palette` + `Ring`), `WidgetSnapshot` (schema + file path). |
 | `Sources/ADPMaster/ADPMasterApp.swift` | `@main` SwiftUI app: `MenuBarExtra` + `Settings` scenes, accessory activation policy, notification permission and banner-click handling (opens ADP). |
 | `Sources/ADPMaster/AppState.swift` | `@MainActor ObservableObject`: status/day/settings, adaptive tick (30 s clocked in, 60 s idle) + wake-from-sleep refresh, punch + timeout reconciliation, login presentation, `evaluateNotifications` (port of `background.js`). |
 | `Sources/ADPMaster/LoginFlow.swift` | Transient login window (`WKWebView`, 900×680), detection, cookie check, web-view destruction, zero-input auto-fill (two-screen and remember-me password-only flows), manual credential capture + `[login][diag]` diagnostics. |
@@ -350,9 +351,9 @@ a fixed white-on-blue raster cannot do.
 
 ```bash
 cd native-app
-swift build            # ADPCore only: 0 warnings
-swift test             # 137 / 137 green
+(cd ADPCore && swift build)   # ADPCore only: 0 warnings
+(cd ADPCore && swift test)    # 117 / 117 green
 xcodebuild -project ADPMaster.xcodeproj -scheme ADPMaster \
-    -destination 'platform=macOS' test                # same 137 via Xcode (or ⌘U)
+    -destination 'platform=macOS' test                # same 117 via Xcode (or ⌘U)
 ./deploy.sh            # Release bundle (menu-bar app) → /Applications, relaunched
 ```

@@ -1,10 +1,10 @@
 // swift-tools-version: 5.9
 import PackageDescription
 
-// Local Swift package for the shared core only.
+// Local Swift package for the shared core only (native-app/ADPCore/).
 // The app and the widget extension are built by the Xcode project
-// (ADPMaster.xcodeproj), which consumes ADPCore as a local package.
-// This package keeps `swift build` / `swift test` working on ADPCore alone.
+// (../ADPMaster.xcodeproj), which consumes ADPCore as a local package.
+// The package owns the unit tests: `swift test` here, or ⌘U on scheme ADPMaster.
 // M2 — ADPCore: verbatim Swift port of poc-extension/core.js + URLSession API client.
 let package = Package(
     name: "adp-master",

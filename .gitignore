@@ -12,3 +12,5 @@ native-app/build/
 
 # AIR
 .air/**
+# Xcode per-user state
+xcuserdata/

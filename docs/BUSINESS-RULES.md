@@ -1,6 +1,6 @@
 # Business rules — source of truth
 
-The exact spec the Swift port (`native-app/Sources/ADPCore/DayCore.swift`) must match. Originally ported 1:1 from the Chrome extension v1's `core.js` (validated end-to-end; the extension was removed from this repo in 2026-11) — the 39 unit tests in `ADPCoreTests` now pin these rules. Any divergence = bug. Last verified: 2026-11-02.
+The exact spec the Swift port (`native-app/ADPCore/Sources/ADPCore/DayCore.swift`) must match. Originally ported 1:1 from the Chrome extension v1's `core.js` (validated end-to-end; the extension was removed from this repo in 2026-11) — the 39 unit tests in `ADPCoreTests` now pin these rules. Any divergence = bug. Last verified: 2026-11-02.
 
 ## 1. Settings (defaults)
 
@@ -32,7 +32,7 @@ Inputs: `entries` = chronological ISO strings from `clock-entries`; `now`; setti
 | Anticipated lunch | open + no lunch + started before window + now < windowEnd → suggestion adds lunchMinutes |
 | Suggested punch-out | open + remaining > 0 → `now + remaining + anticipatedLunch` (minutes since midnight, may exceed 1440 — render wrapped) |
 
-Scenarios pinned by tests: normal day, short lunch, no-lunch full day, open morning (anticipates lunch), open afternoon with lunch done, half-day, afternoon-only, target reached, multi-day filter, open no-lunch past window end, 24h wrap arithmetic, zero target. The end-of-day suggestion is pinned separately in `ADPCoreTests/EndOfDayTests.swift`: open morning no lunch (anticipates +45), open no-lunch past window end (deduction already in worked — no double count), open short lunch before/after the window end, open normal lunch, afternoon-only. All six passed against the port unchanged.
+Scenarios pinned by tests: normal day, short lunch, no-lunch full day, open morning (anticipates lunch), open afternoon with lunch done, half-day, afternoon-only, target reached, multi-day filter, open no-lunch past window end, 24h wrap arithmetic, zero target. The end-of-day suggestion is pinned separately in `native-app/ADPCore/Tests/ADPCoreTests/EndOfDayTests.swift`: open morning no lunch (anticipates +45), open no-lunch past window end (deduction already in worked — no double count), open short lunch before/after the window end, open normal lunch, afternoon-only. All six passed against the port unchanged.
 
 Notes: overnight shifts unsupported (day filter splits them). `targetMinutes = 0` allowed (remaining = 0 immediately when worked ≥ 0). `suggestedClockOut` adds the lunch **exactly once**: either as `anticipatedLunch` (morning, before the window end) or already inside `lunchAdjust` (past the window end) — never both.
 

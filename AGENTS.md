@@ -25,4 +25,4 @@ Project: punch helper for mon.adp.com, in `/Users/l_delcroix/playground/adp_mast
 - `docs/PROTOCOL.md` — reverse-engineered ADP API (source of truth).
 - `docs/BUSINESS-RULES.md` — time computation + notification rules (source of truth).
 - `docs/01-tooling-review.md`, `docs/03-design.md` — archival history.
-- `native-app/` — the native macOS app (Xcode project `ADPMaster.xcodeproj` + local `ADPCore` Swift package; build/run in `native-app/README.md`).
+- `native-app/` — the native macOS app (Xcode project `ADPMaster.xcodeproj` + local `ADPCore` Swift package in `native-app/ADPCore/` (`cd native-app/ADPCore && swift test`, or ⌘U on scheme `ADPMaster`); build/run in `native-app/README.md`).

@@ -48,8 +48,8 @@ A menu-bar app for **mon.adp.com** that makes punching the clock fast and keeps 
 
 ```bash
 cd native-app
-swift build            # ADPCore (local package)
-swift test             # 137 unit tests
+(cd ADPCore && swift build && swift test)   # ADPCore local package: 117 unit tests
+xcodebuild -project ADPMaster.xcodeproj -scheme ADPMaster -destination 'platform=macOS' test   # same suite (⌘U)
 xcodebuild -project ADPMaster.xcodeproj -scheme ADPMaster -configuration Release -allowProvisioningUpdates build
 # or: ./deploy.sh   (same Release build, then installs to /Applications and relaunches)
 ```
@@ -83,7 +83,7 @@ Quit the app from the popover footer (⏻).
 ## 3. Technical
 
 ### Stack
-- **Swift + SwiftUI + AppKit**, built as an **Xcode project** (`native-app/ADPMaster.xcodeproj`): app target `ADPMaster` + widget extension target `ADPMasterWidgetExtension`, with `ADPCore` as a **local Swift package** (so `swift build` / `swift test` still target the core alone).
+- **Swift + SwiftUI + AppKit**, built as an **Xcode project** (`native-app/ADPMaster.xcodeproj`): app target `ADPMaster` + widget extension target `ADPMasterWidgetExtension`, with `ADPCore` as a **local Swift package** in `native-app/ADPCore/` (owns the unit tests: `cd native-app/ADPCore && swift test`, or ⌘U on scheme `ADPMaster`).
 - **Xcode automatic signing** (team `Y5M72SD82P`): identity, provisioning profile and entitlements come from Xcode. `./deploy.sh` is a thin `xcodebuild` wrapper that builds Release and installs it to `/Applications/ADP Master.app`.
 - Targets **macOS 14+**, menu-bar-only (`LSUIElement`, no Dock icon).
 
