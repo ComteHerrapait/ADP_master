@@ -44,6 +44,28 @@ public struct WidgetSnapshot: Codable, Equatable {
         self.lastPunchTime = lastPunchTime
     }
 
+    /// Snapshot of an already-computed day. A logged-out snapshot (nil day)
+    /// still carries the configured target so the widget can show
+    /// "cible 7h 24m" next to a "not signed in" state.
+    public init(lang: String, valid: Bool, day: DayResult?, fallbackTarget: Int) {
+        self.init(
+            lang: lang,
+            valid: valid,
+            worked: day?.worked ?? 0,
+            remaining: day?.remaining ?? 0,
+            target: day?.target ?? fallbackTarget,
+            nextAction: day?.nextAction ?? "in",
+            lastPunchTime: day?.entries.last?.time
+        )
+    }
+
+    /// What the widget shows when the app has never published anything (or the
+    /// file does not decode).
+    public static let loggedOut = WidgetSnapshot(
+        lang: "fr", valid: false, worked: 0, remaining: 0, target: 0,
+        nextAction: "in", lastPunchTime: nil
+    )
+
     /// Team-prefixed App Group shared by the app and the widget. Required on
     /// modern macOS: chronod kills widget extensions whose group containers are
     /// rejected, and macOS 26 rejects groups not prefixed by the signing team ID

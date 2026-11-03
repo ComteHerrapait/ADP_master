@@ -228,43 +228,4 @@ public struct Strings: Equatable {
     public func targetLegend(_ t: String) -> String {
         pick("Cible \(t)", "Target \(t)")
     }
-
-    // MARK: - Debug mode (DEBUG builds only, see DebugSidebarView)
-
-    #if DEBUG_MODE
-    public var debugModeTitle: String { pick("Mode debug", "Debug mode") }
-    /// Reminder under the title: debug mode is fully offline.
-    public var debugOfflineNote: String {
-        pick("Aucun appel réseau : session et pointages simulés.",
-             "No network calls: simulated session and punches.")
-    }
-    public var debugClockSection: String { pick("Horloge simulée", "Simulated clock") }
-    public var debugRealTime: String { pick("Heure réelle", "Real time") }
-    public var debugSimulatedActive: String { pick("Heure simulée", "Simulated time") }
-    public var debugSetTime: String { pick("Appliquer", "Apply") }
-    public var debugResetTime: String { pick("Revenir à l'heure réelle", "Back to real time") }
-    public var debugMinus30: String { pick("−30 min", "−30 min") }
-    public var debugMinus1: String { pick("−1 min", "−1 min") }
-    public var debugPlus1: String { pick("+1 min", "+1 min") }
-    public var debugPlus30: String { pick("+30 min", "+30 min") }
-    public var debugPunchesSection: String { pick("Pointages simulés", "Simulated punches") }
-    public var debugNoPunches: String { pick("Aucun pointage simulé.", "No simulated punches.") }
-    public var debugAddPunch: String { pick("Ajouter un pointage", "Add a punch") }
-    public var debugAdd: String { pick("Ajouter", "Add") }
-    public var debugSave: String { pick("Enregistrer", "Save") }
-    public var debugEdit: String { pick("Modifier", "Edit") }
-    public var debugDelete: String { pick("Supprimer", "Delete") }
-    public var debugLoadSample: String { pick("Charger une journée type", "Load a sample day") }
-    public var debugClearAll: String { pick("Tout effacer", "Clear all") }
-    /// Explains that in/out is positional, so it changes when a time is edited.
-    public var debugParityNote: String {
-        pick("Entrée/Sortie est déduite de la position après tri par heure.",
-             "Clock-in/out is derived from the position after sorting by time.")
-    }
-    /// Explains the frozen-clock semantics.
-    public var debugFrozenNote: String {
-        pick("Le temps est figé tant que l'heure simulée est active.",
-             "Time is frozen while simulated time is active.")
-    }
-    #endif
 }

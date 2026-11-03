@@ -10,8 +10,6 @@
 		A60000000000000000000001 /* ADPMasterApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000001 /* ADPMasterApp.swift */; };
 		A60000000000000000000002 /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000002 /* AppSettings.swift */; };
 		A60000000000000000000003 /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000003 /* AppState.swift */; };
-		A60000000000000000000004 /* DebugRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000004 /* DebugRootView.swift */; };
-		A60000000000000000000005 /* DebugSidebarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000005 /* DebugSidebarView.swift */; };
 		A60000000000000000000006 /* Logging.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000006 /* Logging.swift */; };
 		A60000000000000000000007 /* LoginFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000007 /* LoginFlow.swift */; };
 		A60000000000000000000008 /* PopoverView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000008 /* PopoverView.swift */; };
@@ -28,6 +26,7 @@
 		A60000000000000000000023 /* EndOfDayTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000023 /* EndOfDayTests.swift */; };
 		A60000000000000000000024 /* Fixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000024 /* Fixtures.swift */; };
 		A60000000000000000000025 /* HelperTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000025 /* HelperTests.swift */; };
+		A60000000000000000000028 /* DayRulesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000028 /* DayRulesTests.swift */; };
 		A60000000000000000000026 /* KeychainStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000026 /* KeychainStoreTests.swift */; };
 		A60000000000000000000027 /* LoginInjectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000027 /* LoginInjectionTests.swift */; };
 /* End PBXBuildFile section */
@@ -62,14 +61,11 @@
 		A50000000000000000000001 /* ADPMasterApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ADPMasterApp.swift; sourceTree = "<group>"; };
 		A50000000000000000000002 /* AppSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSettings.swift; sourceTree = "<group>"; };
 		A50000000000000000000003 /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
-		A50000000000000000000004 /* DebugRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugRootView.swift; sourceTree = "<group>"; };
-		A50000000000000000000005 /* DebugSidebarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugSidebarView.swift; sourceTree = "<group>"; };
 		A50000000000000000000006 /* Logging.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Logging.swift; sourceTree = "<group>"; };
 		A50000000000000000000007 /* LoginFlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginFlow.swift; sourceTree = "<group>"; };
 		A50000000000000000000008 /* PopoverView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopoverView.swift; sourceTree = "<group>"; };
 		A50000000000000000000009 /* WidgetSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetSnapshot.swift; sourceTree = "<group>"; };
 		A50000000000000000000010 /* ADPMasterWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ADPMasterWidget.swift; sourceTree = "<group>"; };
-		A50000000000000000000011 /* Info-Debug.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Info-Debug.plist"; sourceTree = "<group>"; };
 		A50000000000000000000016 /* Info-Release.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Info-Release.plist"; sourceTree = "<group>"; };
 		A50000000000000000000012 /* ADP Master.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "ADP Master.entitlements"; sourceTree = "<group>"; };
 		A50000000000000000000013 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -82,6 +78,7 @@
 		A50000000000000000000023 /* EndOfDayTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EndOfDayTests.swift; sourceTree = "<group>"; };
 		A50000000000000000000024 /* Fixtures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Fixtures.swift; sourceTree = "<group>"; };
 		A50000000000000000000025 /* HelperTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelperTests.swift; sourceTree = "<group>"; };
+		A50000000000000000000028 /* DayRulesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayRulesTests.swift; sourceTree = "<group>"; };
 		A50000000000000000000026 /* KeychainStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainStoreTests.swift; sourceTree = "<group>"; };
 		A50000000000000000000027 /* LoginInjectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginInjectionTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -151,8 +148,6 @@
 				A50000000000000000000001 /* ADPMasterApp.swift */,
 				A50000000000000000000002 /* AppSettings.swift */,
 				A50000000000000000000003 /* AppState.swift */,
-				A50000000000000000000004 /* DebugRootView.swift */,
-				A50000000000000000000005 /* DebugSidebarView.swift */,
 				A50000000000000000000006 /* Logging.swift */,
 				A50000000000000000000007 /* LoginFlow.swift */,
 				A50000000000000000000008 /* PopoverView.swift */,
@@ -172,7 +167,6 @@
 		A10000000000000000000007 /* App */ = {
 			isa = PBXGroup;
 			children = (
-				A50000000000000000000011 /* Info-Debug.plist */,
 				A50000000000000000000016 /* Info-Release.plist */,
 				A50000000000000000000012 /* ADP Master.entitlements */,
 			);
@@ -197,6 +191,7 @@
 				A50000000000000000000023 /* EndOfDayTests.swift */,
 				A50000000000000000000024 /* Fixtures.swift */,
 				A50000000000000000000025 /* HelperTests.swift */,
+				A50000000000000000000028 /* DayRulesTests.swift */,
 				A50000000000000000000026 /* KeychainStoreTests.swift */,
 				A50000000000000000000027 /* LoginInjectionTests.swift */,
 			);
@@ -343,8 +338,6 @@
 				A60000000000000000000003 /* AppState.swift in Sources */,
 				A60000000000000000000002 /* AppSettings.swift in Sources */,
 				A60000000000000000000001 /* ADPMasterApp.swift in Sources */,
-				A60000000000000000000004 /* DebugRootView.swift in Sources */,
-				A60000000000000000000005 /* DebugSidebarView.swift in Sources */,
 				A60000000000000000000006 /* Logging.swift in Sources */,
 				A60000000000000000000007 /* LoginFlow.swift in Sources */,
 				A60000000000000000000008 /* PopoverView.swift in Sources */,
@@ -370,6 +363,7 @@
 				A60000000000000000000023 /* EndOfDayTests.swift in Sources */,
 				A60000000000000000000024 /* Fixtures.swift in Sources */,
 				A60000000000000000000025 /* HelperTests.swift in Sources */,
+				A60000000000000000000028 /* DayRulesTests.swift in Sources */,
 				A60000000000000000000026 /* KeychainStoreTests.swift in Sources */,
 				A60000000000000000000027 /* LoginInjectionTests.swift in Sources */,
 			);
@@ -507,7 +501,7 @@
 				DEVELOPMENT_TEAM = Y5M72SD82P;
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = "App/Info-Debug.plist";
+				INFOPLIST_FILE = "App/Info-Release.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
@@ -516,7 +510,6 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.legallais.adpmaster;
 				PRODUCT_MODULE_NAME = ADPMaster;
 				PRODUCT_NAME = "ADP Master";
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG_MODE;
 				SWIFT_VERSION = 5.0;
 			};
 			name = Debug;

@@ -79,18 +79,6 @@ final class AppState: ObservableObject {
     /// `refreshCredentialPresence()` and after every save/forget.
     @Published private(set) var hasStoredCredential = false
 
-    // MARK: - Debug mode state (compiled out of release builds)
-
-    #if DEBUG_MODE
-    /// Offline punch store: the only source of punches in debug mode. Kept
-    /// sorted ascending by ISO time; in/out is decided by index parity, exactly
-    /// like `DayCore.computeDay` pairs the entries.
-    @Published var debugEntries: [ClockEntry] = []
-    /// Frozen clock override. nil = real time. Never advances on its own, so the
-    /// UI can be inspected at any moment of the day without waiting.
-    @Published var simulatedNow: Date?
-    #endif
-
     // MARK: - Private state
 
     private var loginFlow: LoginFlowController?
@@ -145,26 +133,10 @@ final class AppState: ObservableObject {
 
     // MARK: - Derived values
 
-    /// Menu-bar glyph state, driven by how far `worked` is from `target`.
-    enum MenuBarStatus {
-        /// More than 15 min left to work.
-        case grinding
-        /// Within ±15 min of the target.
-        case okay
-        /// At least 15 min past the target.
-        case overtime
-        /// Unknown or invalid session: nothing meaningful to show.
-        case none
-    }
-
     /// Glyph selector for `MenuBarLabelView`; `.none` when the session is
     /// invalid or the day has not been computed yet.
-    var menuBarStatus: MenuBarStatus {
-        guard status?.valid == true, let day else { return .none }
-        let delta = day.target - day.worked
-        if delta > 15 { return .grinding }
-        if delta <= -15 { return .overtime }
-        return .okay
+    var menuBarStatus: DayCore.MenuBarStatus {
+        DayCore.menuBarStatus(valid: status?.valid == true, day: day)
     }
 
     var strings: Strings {
@@ -172,33 +144,13 @@ final class AppState: ObservableObject {
     }
 
     var isSessionValid: Bool {
-        #if DEBUG_MODE
-        // Debug mode fakes a valid session: no ADP probe, no login window.
-        return true
-        #else
-        return status?.valid == true
-        #endif
-    }
-
-    /// The single "now" used by the app logic. Release: the real clock. Debug:
-    /// the frozen simulated clock when one is set (see `DebugSidebarView`).
-    func currentDate() -> Date {
-        #if DEBUG_MODE
-        return simulatedNow ?? Date()
-        #else
-        return Date()
-        #endif
+        status?.valid == true
     }
 
     /// Mirrors the extension badge: "!" invalid, "3h12"/"45m" remaining, "OK" done.
     /// "…" until the very first probe answers (unknown is not "invalid").
     var menuBarLabel: String {
-        guard let status else { return "…" }
-        guard status.valid, let day else { return "!" }
-        guard day.remaining > 0 else { return "OK" }
-        let hours = day.remaining / 60
-        let minutes = day.remaining % 60
-        return hours > 0 ? "\(hours)h\(DayCore.pad(minutes))" : "\(minutes)m"
+        DayCore.menuBarLabel(valid: status?.valid, day: day)
     }
 
     var menuBarTooltip: String {
@@ -215,11 +167,6 @@ final class AppState: ObservableObject {
     func start() {
         guard !didStart else { return }
         didStart = true
-        #if DEBUG_MODE
-        // Offline: no probe, no login window, no refresh loop. The day is
-        // computed from the fake entries and the simulated clock only.
-        recomputeDay()
-        #else
         Task { @MainActor in
             await refreshStatus()
             if !isSessionValid {
@@ -227,16 +174,11 @@ final class AppState: ObservableObject {
             }
             startRefreshLoop()
         }
-        #endif
     }
 
     /// Ticks forever, re-reading the cadence every cycle: a clocked-in day needs
     /// fresh remaining/suggestion values twice as often as an idle one.
     private func startRefreshLoop() {
-        #if DEBUG_MODE
-        // No ticking in debug mode: the simulated clock is frozen on purpose.
-        return
-        #else
         refreshLoop?.cancel()
         refreshLoop = Task { @MainActor [weak self] in
             while !Task.isCancelled {
@@ -249,17 +191,12 @@ final class AppState: ObservableObject {
                 await self.refreshStatus()
             }
         }
-        #endif
     }
 
     // MARK: - Status
 
     /// Silent refresh: updates state, never opens a window.
     func refreshStatus() async {
-        #if DEBUG_MODE
-        // Debug mode never talks to ADP: the fake session needs no refresh.
-        return
-        #else
         guard !isRefreshing else { return }
         isRefreshing = true
         defer { isRefreshing = false }
@@ -267,29 +204,18 @@ final class AppState: ObservableObject {
         let result = await client.status()
         apply(result)
         logLine("[app] refresh → valid: \(result.valid) · HTTP \(result.httpStatus) · entries: \(result.entries.count)")
-        #endif
     }
 
     /// User-initiated refresh: if the session turns out to be dead, offer login.
     func refreshNow() async {
-        #if DEBUG_MODE
-        return
-        #else
         await refreshStatus()
         if !isSessionValid {
             lastError = strings.sessionExpired
             presentLogin()
         }
-        #endif
     }
 
     private func apply(_ result: StatusResult) {
-        #if DEBUG_MODE
-        // A network result must never overwrite the fake session or the fake
-        // punches. Nothing in debug mode calls this, but the guard keeps it true.
-        _ = result
-        return
-        #else
         status = result
         lastSyncAt = Date()
         if result.valid {
@@ -305,7 +231,6 @@ final class AppState: ObservableObject {
         // Single publication point: `apply` is where status/day are set, so the
         // widget is refreshed exactly when the displayed numbers change.
         publishWidgetSnapshot()
-        #endif
     }
 
     // MARK: - Debit / credit balance
@@ -340,18 +265,11 @@ final class AppState: ObservableObject {
     }
 
     private func recomputeDay(entries: [ClockEntry]? = nil) {
-        #if DEBUG_MODE
-        // Offline: always the fake store + simulated clock. `entries` is only
-        // passed by the network path, which does not run in debug mode.
-        _ = entries
-        day = DayCore.computeDay(entries: debugEntries, now: currentDate(), settings: settings.daySettings)
-        #else
         guard let entries = entries ?? status?.entries, isSessionValid else {
             day = nil
             return
         }
-        day = DayCore.computeDay(entries: entries, now: currentDate(), settings: settings.daySettings)
-        #endif
+        day = DayCore.computeDay(entries: entries, now: Date(), settings: settings.daySettings)
     }
 
     // MARK: - Punch
@@ -373,11 +291,6 @@ final class AppState: ObservableObject {
     func punch(at date: Date, nextAction captured: String? = nil) async {
         guard !isPunching else { return }
 
-        #if DEBUG_MODE
-        // Debug mode is offline: the same UI path records the punch locally
-        // instead of POSTing to ADP.
-        debugRecordPunch(at: date, nextAction: captured)
-        #else
         guard isSessionValid else {
             lastError = strings.sessionExpired
             presentLogin()
@@ -416,7 +329,6 @@ final class AppState: ObservableObject {
         default:
             setFeedback(strings.notComplete, isError: true)
         }
-        #endif
     }
 
     private func successMessage(_ result: PunchResult, nextAction: String) -> String {
@@ -482,18 +394,22 @@ final class AppState: ObservableObject {
     ///   • lunch reminder (no break detected, clocked in since before the
     ///     window, now ≥ window end + 30 min) → 🍽️.
     /// Delivery failures are silent: a denied permission simply no-ops.
-    func evaluateNotifications(day: DayResult, now: Date? = nil) {
-        // Resolved here (not in the default argument) so the debug clock seam
-        // can supply the simulated time; release behaviour is unchanged.
-        let now = now ?? currentDate()
+    func evaluateNotifications(day: DayResult, now: Date = Date()) {
         guard PunchNotification.isAvailable else { return }
-        guard status?.valid == true, !day.today.isEmpty else { return }
+        guard status?.valid == true else { return }
 
         let strings = self.strings
         let defaults = UserDefaults.standard
+        let due = DayCore.dueNotifications(
+            day: day,
+            nowMinutes: DayCore.minutesSinceMidnight(now),
+            notifyEnabled: settings.notifyEnabled,
+            lunchReminderEnabled: settings.lunchReminderEnabled,
+            lunchWindowEnd: settings.lunchWindowEnd
+        )
 
         // Target reached: remind to punch out (background.js "Objectif atteint").
-        if settings.notifyEnabled, day.open, day.remaining <= 0 {
+        if due.target {
             let key = Self.targetNotifyPrefix + day.today
             if defaults.object(forKey: key) == nil {
                 let content = UNMutableNotificationContent()
@@ -512,22 +428,19 @@ final class AppState: ObservableObject {
         // Lunch reminder: 30 min after the lunch window end, still clocked in.
         // `day.open` required: the extension's outer guard skips everything when
         // the worker is not clocked in (a clocked-out worker is at lunch already).
-        if settings.lunchReminderEnabled, day.open, day.lunchDetected == nil, day.startedBeforeLunch {
-            let threshold = DayCore.parseHHMM(settings.lunchWindowEnd) + 30
-            if DayCore.minutesSinceMidnight(now) >= threshold {
-                let key = Self.lunchNotifyPrefix + day.today
-                if defaults.object(forKey: key) == nil {
-                    let content = UNMutableNotificationContent()
-                    content.title = strings.notifLunchTitle
-                    content.body = strings.notifLunchBody
-                    content.sound = .default
-                    post(
-                        identifier: "lunchReminder." + day.today,
-                        content: content,
-                        gateKey: key,
-                        defaults: defaults
-                    )
-                }
+        if due.lunch {
+            let key = Self.lunchNotifyPrefix + day.today
+            if defaults.object(forKey: key) == nil {
+                let content = UNMutableNotificationContent()
+                content.title = strings.notifLunchTitle
+                content.body = strings.notifLunchBody
+                content.sound = .default
+                post(
+                    identifier: "lunchReminder." + day.today,
+                    content: content,
+                    gateKey: key,
+                    defaults: defaults
+                )
             }
         }
     }
@@ -718,101 +631,3 @@ final class AppState: ObservableObject {
         logLine("[app] stored credential deleted")
     }
 }
-
-// MARK: - Debug mode store (compiled out of release builds)
-
-#if DEBUG_MODE
-extension AppState {
-
-    /// Local ISO string for `minutes` since midnight on the *simulated* day.
-    /// Every fake punch goes through here, so it always belongs to the day the
-    /// popover computes.
-    func debugISO(minutes: Int) -> String {
-        var calendar = Calendar.current
-        calendar.timeZone = .current
-        let start = calendar.startOfDay(for: currentDate())
-        let date = calendar.date(byAdding: .minute, value: minutes, to: start) ?? start
-        return DayCore.localISO(date: date, calendar: calendar, timeZone: .current)
-    }
-
-    /// Insert one fake punch, keep the store sorted, recompute the day.
-    func debugAdd(entry: ClockEntry) {
-        debugEntries = debugSorted(debugEntries + [entry])
-        recomputeDay()
-    }
-
-    /// Insert one fake punch at an "HH:MM" (minutes since midnight).
-    func debugAdd(minutes: Int) {
-        debugAdd(entry: ClockEntry(entryDateTime: debugISO(minutes: minutes)))
-    }
-
-    /// Replace one fake punch (same slot, new time); the store is re-sorted, so
-    /// the in/out parity is recomputed by position.
-    func debugUpdate(at index: Int, entry: ClockEntry) {
-        guard debugEntries.indices.contains(index) else { return }
-        var entries = debugEntries
-        entries[index] = entry
-        debugEntries = debugSorted(entries)
-        recomputeDay()
-    }
-
-    func debugUpdate(at index: Int, minutes: Int) {
-        debugUpdate(at: index, entry: ClockEntry(entryDateTime: debugISO(minutes: minutes)))
-    }
-
-    func debugRemove(at index: Int) {
-        guard debugEntries.indices.contains(index) else { return }
-        debugEntries.remove(at: index)
-        recomputeDay()
-    }
-
-    func debugClear() {
-        debugEntries = []
-        recomputeDay()
-    }
-
-    /// A realistic French office day: in 09:02, out 12:31, in 13:28, out 18:07.
-    func debugLoadSampleDay() {
-        debugEntries = debugSorted([542, 751, 808, 1087].map {
-            ClockEntry(entryDateTime: debugISO(minutes: $0))
-        })
-        recomputeDay()
-    }
-
-    /// Freeze/unfreeze the clock. nil = real time.
-    ///
-    /// When the simulated *date* changes, the fake punches follow it (rebuilt on
-    /// the new day, same HH:MM): otherwise the popover would compute an empty
-    /// day from punches belonging to another date.
-    func debugSetSimulatedNow(_ date: Date?) {
-        let previousKey = DayCore.localDateKey(currentDate())
-        simulatedNow = date
-        let newKey = DayCore.localDateKey(currentDate())
-        if previousKey != newKey {
-            let minutes = debugEntries.map { DayCore.toMinutes(iso: $0.entryDateTime) }
-            debugEntries = debugSorted(minutes.map {
-                ClockEntry(entryDateTime: debugISO(minutes: $0))
-            })
-        }
-        recomputeDay()
-    }
-
-    /// Local stand-in for the ADP punch path: records the punch and shows the
-    /// same success feedback as a real punch, with no network call.
-    func debugRecordPunch(at date: Date, nextAction: String?) {
-        let minutes = DayCore.minutesSinceMidnight(date)
-        // Direction must be read before the punch changes the parity.
-        let direction = nextAction ?? day?.nextAction ?? "in"
-        debugAdd(minutes: minutes)
-        let time = DayCore.formatTime(minutes)
-        setFeedback(
-            direction == "out" ? strings.punchOkOut(time) : strings.punchOkIn(time),
-            isError: false
-        )
-    }
-
-    private func debugSorted(_ entries: [ClockEntry]) -> [ClockEntry] {
-        entries.sorted { $0.entryDateTime < $1.entryDateTime }
-    }
-}
-#endif

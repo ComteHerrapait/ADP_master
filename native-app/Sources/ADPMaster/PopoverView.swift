@@ -76,13 +76,6 @@ struct PopoverView: View {
         .frame(width: 340, alignment: .leading)
         .background(Palette.background)
         .preferredColorScheme(.dark)
-        .onAppear {
-            // Bootstraps the app if the launch notification was missed, and
-            // refreshes whenever the popover is opened.
-            state.start()
-            state.refreshCredentialPresence()
-            Task { await state.refreshStatus() }
-        }
     }
 
     /// The design's single separator color, used for every rule in the card.
@@ -189,7 +182,7 @@ struct PopoverView: View {
                     .foregroundStyle(Palette.textSecondary)
                     .lineLimit(1)
 
-                if let minutes = endOfDayMinutes(day) {
+                if let minutes = DayCore.endOfDayMinutes(day) {
                     Text(state.strings.endOfDay(DayCore.formatTime(minutes)))
                         .font(.system(size: 13))
                         .monospacedDigit()
@@ -200,17 +193,6 @@ struct PopoverView: View {
 
             Spacer(minLength: 0)
         }
-    }
-
-    /// The time the hero column advertises as "end of day": the actionable
-    /// suggestion while the day is still open and short of its target, otherwise
-    /// the last punch. nil when there is nothing to show (no punch, no
-    /// suggestion).
-    private func endOfDayMinutes(_ day: DayResult) -> Int? {
-        if day.open, day.remaining > 0, let suggested = day.suggestedClockOut {
-            return suggested
-        }
-        return day.entries.last.map { DayCore.toMinutes(iso: $0.iso) }
     }
 
     // MARK: - Ring gauge (worked vs target)
@@ -225,21 +207,16 @@ struct PopoverView: View {
     /// The center uses signs instead of captions: "-7h 24m" (still to work) or
     /// "+0h 10m" (over-time, green). No "restant"/"d'avance" label.
     private func ringGauge(_ day: DayResult) -> some View {
-        let raw = Double(day.worked) / Double(max(day.target, 1))
-        let fraction = day.target == 0 ? 1 : min(max(raw, 0), 1)
-        let done = day.remaining <= 0
-        let figure = done
-            ? "+" + DayCore.formatDuration(day.worked - day.target)
-            : "-" + DayCore.formatDuration(day.remaining)
+        let fraction = DayCore.ringProgress(worked: day.worked, target: day.target, remaining: day.remaining).fraction
         let detail = "\(state.strings.worked) \(DayCore.formatDuration(day.worked)) / "
             + "\(state.strings.target) \(DayCore.formatDuration(day.target))"
 
         return Ring(
-            fraction: fraction,
-            done: done,
+            worked: day.worked,
+            target: day.target,
+            remaining: day.remaining,
             diameter: Self.ringDiameter,
             lineWidth: Self.ringStroke,
-            label: figure,
             font: .system(size: 18, weight: .bold),
             labelPadding: 8
         )
@@ -264,7 +241,7 @@ struct PopoverView: View {
     private func dayTimeline(_ day: DayResult) -> some View {
         let times = day.entries.map { DayCore.toMinutes(iso: $0.iso) }
         if let start = times.first {
-            let now = DayCore.minutesSinceMidnight(state.currentDate())
+            let now = DayCore.minutesSinceMidnight(Date())
             let last = times.last ?? start
             let end = max(last, now)
             if end > start {
@@ -447,7 +424,7 @@ struct PopoverView: View {
     private func virtualBreakRange(_ day: DayResult, start: Int, end: Int) -> VirtualBreak? {
         guard day.lunchDetected == nil, state.settings.lunchMinutes > 0 else { return nil }
 
-        let now = DayCore.minutesSinceMidnight(state.currentDate())
+        let now = DayCore.minutesSinceMidnight(Date())
         let windowEnd = DayCore.parseHHMM(state.settings.lunchWindowEnd)
         let anticipation = day.open && day.startedBeforeLunch && now < windowEnd
         guard day.lunchAdjust > 0 || anticipation else { return nil }
@@ -587,7 +564,7 @@ struct PopoverView: View {
     /// flat rectangle on the dark card.
     private func punchButton() -> some View {
         Button {
-            punchTimeText = DayCore.formatTime(DayCore.minutesSinceMidnight(state.currentDate()))
+            punchTimeText = DayCore.formatTime(DayCore.minutesSinceMidnight(Date()))
             isEditingPunchTime = true
             // Next run-loop turn: the field only exists once the section swapped.
             DispatchQueue.main.async { timeFieldFocused = true }
@@ -657,32 +634,8 @@ struct PopoverView: View {
 
     /// Strict "HH:MM" → today's local instant.
     private var chosenPunchDate: Date? {
-        guard let minutes = AppSettings.parseHHMM(punchTimeText) else { return nil }
-        return Self.composeDate(minutes: minutes, now: state.currentDate())
-    }
-
-    /// Today's local date + `minutes` since midnight, seconds zeroed.
-    ///
-    /// The date is always *today*: an HH:MM later than the current time is still
-    /// applied to today (no "yesterday" guessing) — deliberately simple, and
-    /// consistent with what the server stores (`entryDateTime` verbatim,
-    /// truncated to the minute). DST gaps can make a wall-clock time
-    /// non-existent; `Calendar` then yields nil and the editor keeps rejecting it.
-    private static func composeDate(
-        minutes: Int,
-        now: Date = Date(),
-        calendar: Calendar = .current,
-        timeZone: TimeZone = .current
-    ) -> Date? {
-        guard (0...1439).contains(minutes) else { return nil }
-        var cal = calendar
-        cal.timeZone = timeZone
-        var parts = cal.dateComponents([.year, .month, .day], from: now)
-        parts.hour = minutes / 60
-        parts.minute = minutes % 60
-        parts.second = 0
-        parts.nanosecond = 0
-        return cal.date(from: parts)
+        guard let minutes = DayCore.parseStrictHHMM(punchTimeText) else { return nil }
+        return DayCore.composeDate(minutes: minutes, now: Date())
     }
 
     /// True when the chosen instant precedes the day's last punch.
@@ -1137,18 +1090,15 @@ struct PopoverView: View {
     /// Persists only a valid, strictly increasing window. `showError` is true on
     /// submit (explicit rejection); typing stays silent until the text parses.
     private func validateWindow(showError: Bool) {
-        guard let start = AppSettings.parseHHMM(windowStart),
-              let end = AppSettings.parseHHMM(windowEnd),
-              end > start
-        else {
+        guard let window = DayCore.lunchWindow(start: windowStart, end: windowEnd) else {
             if showError { showsWindowError = true }
             return
         }
 
         showsWindowError = false
         // `AppState.settings.didSet` already skips unchanged values.
-        state.settings.lunchWindowStart = DayCore.formatTime(start)
-        state.settings.lunchWindowEnd = DayCore.formatTime(end)
+        state.settings.lunchWindowStart = window.start
+        state.settings.lunchWindowEnd = window.end
     }
 
     // MARK: - Footer
@@ -1288,4 +1238,23 @@ private struct HatchedBlock: View {
                 .strokeBorder(color.opacity(0.7), lineWidth: 1)
         )
     }
+}
+
+// MARK: - Previews
+
+#Preview("Signed out") { PopoverView().environmentObject(previewState(valid: false)) }
+#Preview("Clocked in") { PopoverView().environmentObject(previewState(punchesAgo: [180])) }
+#Preview("After lunch") { PopoverView().environmentObject(previewState(punchesAgo: [300, 120, 60])) }
+
+/// Fake state for previews: punches given as minutes before now. The ephemeral
+/// session carries no ADP cookie, so a click in a live preview cannot punch.
+@MainActor func previewState(punchesAgo: [Int] = [], valid: Bool = true) -> AppState {
+    let state = AppState(client: AdpClient(session: URLSession(configuration: .ephemeral)))
+    let entries = punchesAgo.sorted(by: >).map {
+        ClockEntry(entryDateTime: DayCore.localISO(
+            date: Date().addingTimeInterval(-Double($0) * 60), calendar: .current, timeZone: .current))
+    }
+    state.status = StatusResult(entries: entries, valid: valid, httpStatus: valid ? 200 : 401)
+    state.day = valid ? DayCore.computeDay(entries: entries, now: Date(), settings: state.settings.daySettings) : nil
+    return state
 }

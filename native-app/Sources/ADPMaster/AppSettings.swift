@@ -109,10 +109,6 @@ struct AppSettings: Codable, Equatable {
         )
     }
 
-    var targetDisplay: String {
-        DayCore.formatDuration(targetHours * 60 + targetMinutes)
-    }
-
     /// Values coming from disk (or a future schema) are clamped instead of
     /// trusted: a corrupt blob must never produce a broken day computation.
     var normalized: AppSettings {
@@ -122,35 +118,14 @@ struct AppSettings: Codable, Equatable {
         copy.lunchMinutes = min(max(lunchMinutes, 0), 600)
         copy.lang = (lang == "en") ? "en" : "fr"
 
-        if let start = AppSettings.parseHHMM(lunchWindowStart),
-           let end = AppSettings.parseHHMM(lunchWindowEnd),
-           end > start {
-            copy.lunchWindowStart = DayCore.formatTime(start)
-            copy.lunchWindowEnd = DayCore.formatTime(end)
+        if let window = DayCore.lunchWindow(start: lunchWindowStart, end: lunchWindowEnd) {
+            copy.lunchWindowStart = window.start
+            copy.lunchWindowEnd = window.end
         } else {
             copy.lunchWindowStart = AppSettings.default.lunchWindowStart
             copy.lunchWindowEnd = AppSettings.default.lunchWindowEnd
         }
         return copy
-    }
-
-    // MARK: - "HH:MM" parsing (strict, for settings validation)
-
-    /// Minutes since midnight, or nil when the text is not a valid "H:MM"/"HH:MM".
-    /// `DayCore.parseHHMM` is deliberately lenient (it belongs to the arithmetic
-    /// core); settings need a strict variant so bad input is rejected, not coerced.
-    static func parseHHMM(_ text: String) -> Int? {
-        let parts = text.trimmingCharacters(in: .whitespaces)
-            .split(separator: ":", omittingEmptySubsequences: false)
-        guard parts.count == 2,
-              (1...2).contains(parts[0].count),
-              parts[1].count == 2,
-              let hours = Int(parts[0]),
-              let minutes = Int(parts[1]),
-              (0...23).contains(hours),
-              (0...59).contains(minutes)
-        else { return nil }
-        return hours * 60 + minutes
     }
 }
 

@@ -28,9 +28,8 @@ cd native-app
 ```
 
 **Xcode (GUI):** open `ADPMaster.xcodeproj`, scheme **ADPMaster**, destination
-**My Mac**, then ⌘R. The build configuration decides the behaviour: **Debug** is
-the windowed debug app (see **Debug mode**), **Release** is the menu-bar app
-(Edit Scheme → Run → Build Configuration → Release).
+**My Mac**, then ⌘R. Debug and Release both build the menu-bar app (see
+**Previews** for offline UI work).
 
 **Script (wrapper over `xcodebuild`, Release only):**
 
@@ -40,8 +39,7 @@ the windowed debug app (see **Debug mode**), **Release** is the menu-bar app
 
 The script builds through the project (DerivedData in `build/DerivedData`),
 quits the running app, replaces `/Applications/ADP Master.app` with the build
-product and relaunches it. There is no debug argument: the windowed debug app is
-Xcode ⌘R with the **Debug** configuration.
+product and relaunches it.
 
 Quit from the popover footer (power button) — closing the login window does not
 quit the app.
@@ -76,36 +74,10 @@ embedded profile AMFI kills the binary and `SecItemAdd` returns `-34018`
 mode is gone unless signing itself breaks (no account, team mismatch) — in which
 case the build fails loudly instead of producing a bundle without the vault.
 
-## Debug mode (Debug configuration only)
+## Previews
 
-`DEBUG_MODE` is a compilation flag set by the Xcode project for the `ADPMaster`
-target in the **Debug** configuration (`SWIFT_ACTIVE_COMPILATION_CONDITIONS =
-DEBUG_MODE`). Every debug file and seam is wrapped in `#if DEBUG_MODE`, so
-**Release builds contain none of it**.
-
-Run it from Xcode only (`deploy.sh` builds Release): open `ADPMaster.xcodeproj`,
-scheme **ADPMaster** → Edit Scheme → Run → Build Configuration → **Debug**, then
-⌘R (debug bundle: `LSUIElement` = false, normal window).
-
-What it enables, fully offline (no ADP network, no login window, fake valid
-session):
-
-- The app opens a **normal window** (Dock icon, closable) instead of the
-  menu-bar popover: the real `PopoverView` on the right, a debug sidebar on the
-  left.
-- **Simulated clock**: pick a date + time, step it (−30 / −1 / +1 / +30 min) or
-  reset to real time. The clock is *frozen* while a simulated time is active, so
-  any state of the day can be inspected without waiting.
-- **Simulated punches**: list (HH:MM + the in/out parity that results from the
-  sorted position), add, edit the time of, delete, clear, or load a realistic
-  sample day (09:02 / 12:31 / 13:28 / 18:07). Editing or adding re-sorts, so the
-  in/out labels always show what `DayCore.computeDay` will pair.
-- The popover's own punch button still works: it records the punch locally
-  instead of POSTing to ADP. Notifications, refresh ticks and the widget
-  snapshot are disabled in debug mode.
-
-The **Release** configuration is unchanged: menu-bar-only app
-(`App/Info-Release.plist` → `LSUIElement` true), no debug code.
+Open `PopoverView.swift` or `ADPMasterApp.swift` in Xcode and show the canvas
+(⌥⌘↩). The `#Preview` blocks use a fake offline `AppState` (`previewState`).
 
 ## Testing M4
 
@@ -359,7 +331,7 @@ a fixed white-on-blue raster cannot do.
 | File | Role |
 |---|---|
 | `ADPMaster.xcodeproj` | Xcode project: `ADPMaster` app target + `ADPMasterWidgetExtension` extension target + `ADPCoreTests` unit-test bundle (⌘U runs the suite), shared scheme `ADPMaster`, automatic signing (team `Y5M72SD82P`), Debug/Release build configurations. |
-| `App/` | `Info-Debug.plist` (`LSUIElement` false) / `Info-Release.plist` (`LSUIElement` true) and the app's entitlements (`ADP Master.entitlements`). |
+| `App/` | `Info-Release.plist` (`LSUIElement` true, used by Debug and Release) and the app's entitlements (`ADP Master.entitlements`). |
 | `WidgetExtension/` | Extension `Info.plist` (WidgetKit extension point) + sandbox/App Group entitlements (`ADP Master Widget.entitlements`). |
 | `Sources/ADPCore/` | Local Swift package library: `DayCore` (port of `core.js`), `AdpClient` (URLSession + cookie store), models; plus what the app and widget share: `Strings` (all FR/EN text), `Theme` (`Palette` + `Ring`), `WidgetSnapshot` (schema + file path). |
 | `Sources/ADPMaster/ADPMasterApp.swift` | `@main` SwiftUI app: `MenuBarExtra` + `Settings` scenes, accessory activation policy, notification permission and banner-click handling (opens ADP). |
@@ -384,5 +356,3 @@ xcodebuild -project ADPMaster.xcodeproj -scheme ADPMaster \
     -destination 'platform=macOS' test                # same 137 via Xcode (or ⌘U)
 ./deploy.sh            # Release bundle (menu-bar app) → /Applications, relaunched
 ```
-
-Debug bundle (windowed debug app): Xcode ⌘R, Debug configuration.

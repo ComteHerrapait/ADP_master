@@ -95,6 +95,31 @@ final class AdpClientPureTests: XCTestCase {
         XCTAssertFalse(AdpClient.interpretPunch(status: 200, json: nil))
     }
 
+    func testPunchErrorMapping() {
+        XCTAssertEqual(AdpClient.punchError(status: 401), "session_expired")
+        XCTAssertEqual(AdpClient.punchError(status: 302), "session_expired")
+        XCTAssertEqual(AdpClient.punchError(status: 0), "session_expired")
+        XCTAssertEqual(AdpClient.punchError(status: 500), "not_complete")
+        XCTAssertEqual(AdpClient.punchError(status: 200), "not_complete")
+    }
+
+    // MARK: - Clock entries (`status()`)
+
+    func testParseClockEntriesSkipsMalformedItems() {
+        let json: [String: Any] = ["clockEntries": [
+            ["entryDateTime": entryDateTime], ["foo": 1], 3, ["entryDateTime": 42],
+        ]]
+        XCTAssertEqual(AdpClient.parseClockEntries(json: json), [ClockEntry(entryDateTime: entryDateTime)])
+        XCTAssertEqual(AdpClient.parseClockEntries(json: ["clockEntries": []]), [])
+    }
+
+    func testParseClockEntriesWithoutArrayIsNil() {
+        XCTAssertNil(AdpClient.parseClockEntries(json: ["other": []]))
+        XCTAssertNil(AdpClient.parseClockEntries(json: ["clockEntries": "x"]))
+        XCTAssertNil(AdpClient.parseClockEntries(json: "garbage"))
+        XCTAssertNil(AdpClient.parseClockEntries(json: nil))
+    }
+
     // MARK: - Discovery
 
     func testDeriveAppOid() {

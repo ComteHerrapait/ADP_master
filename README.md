@@ -76,7 +76,7 @@ cd native-app
 ./deploy.sh                                  # rebuild, quit the running app, replace and relaunch
 ```
 
-Quit the app from the popover footer (⏻). Debug (windowed debug app): Xcode → `ADPMaster.xcodeproj`, scheme **ADPMaster**, Debug configuration, ⌘R.
+Quit the app from the popover footer (⏻).
 
 ---
 

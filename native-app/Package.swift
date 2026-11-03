@@ -17,9 +17,7 @@ let package = Package(
     targets: [
         .target(
             name: "ADPCore",
-            path: "Sources/ADPCore",
-            // `Strings` carries the debug-mode keys behind `#if DEBUG_MODE`.
-            swiftSettings: [.define("DEBUG_MODE", .when(configuration: .debug))]
+            path: "Sources/ADPCore"
         ),
         .testTarget(
             name: "ADPCoreTests",

@@ -49,13 +49,6 @@ struct ADPMasterWidget: Widget {
 // MARK: - Snapshot (read-only)
 
 extension WidgetSnapshot {
-    /// What the widget shows when the app has never published anything (or the
-    /// file does not decode).
-    static let loggedOut = WidgetSnapshot(
-        lang: "fr", valid: false, worked: 0, remaining: 0, target: 0,
-        nextAction: "in", lastPunchTime: nil
-    )
-
     /// Static gallery/snapshot preview data only (never read from disk, never
     /// written): a representative mid-day state — 4h 12m worked of 7h 24m,
     /// clocked in, punched out at 12:45, so the gallery shows a live-looking day
@@ -308,38 +301,24 @@ struct ADPMasterWidgetView: View {
 
     /// Shared ring: track/arc/label sizes scale with the diameter (the label is
     /// one glyph wider when signed, so it scales down instead of truncating).
+    /// Only drawn by `large`, i.e. when the snapshot is valid.
     private func ring(diameter: CGFloat, lineWidth: CGFloat) -> some View {
         Ring(
-            fraction: progressFraction,
-            done: isDone,
+            worked: snapshot.worked,
+            target: snapshot.target,
+            remaining: snapshot.remaining,
             diameter: diameter,
             lineWidth: lineWidth,
-            label: ringLabel,
             font: .system(size: diameter * 0.17, weight: .semibold),
             labelPadding: lineWidth + 4
         )
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(ringLabel)
-    }
-
-    /// Signed centre figure of the ring: "-3h 12m" while time remains, "+0h 10m"
-    /// of over-time once the target is reached, "–" unsynced. The sign replaces
-    /// the old "Restant" / "Heures sup." caption inside the ring.
-    private var ringLabel: String {
-        guard snapshot.valid else { return "–" }
-        return isDone
-            ? "+" + DayCore.formatDuration(max(0, snapshot.worked - snapshot.target))
-            : "-" + DayCore.formatDuration(snapshot.remaining)
+        .accessibilityLabel(DayCore.ringProgress(
+            worked: snapshot.worked, target: snapshot.target, remaining: snapshot.remaining
+        ).label)
     }
 
     private var isDone: Bool { snapshot.valid && snapshot.remaining <= 0 }
-
-    /// Same clamp/`target == 0` convention as the popover progress bar.
-    private var progressFraction: Double {
-        guard snapshot.valid else { return 0 }
-        guard snapshot.target > 0 else { return 1 }
-        return min(max(Double(snapshot.worked) / Double(snapshot.target), 0), 1)
-    }
 
     /// Next punch direction, as an SF Symbol + short label.
     private var directionSymbol: String {
@@ -349,4 +328,16 @@ struct ADPMasterWidgetView: View {
     private var directionLabel: String {
         snapshot.nextAction == "out" ? strings.subOut : strings.subIn
     }
+}
+
+// MARK: - Previews
+
+#Preview(as: .systemLarge) {
+    ADPMasterWidget()
+} timeline: {
+    SnapshotEntry(date: .now, snapshot: .galleryPreview)
+    SnapshotEntry(date: .now, snapshot: WidgetSnapshot(
+        lang: "en", valid: true, worked: 470, remaining: 0, target: 444,
+        nextAction: "out", lastPunchTime: "18:07"))
+    SnapshotEntry(date: .now, snapshot: .loggedOut)
 }

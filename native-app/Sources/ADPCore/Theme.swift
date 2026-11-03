@@ -88,6 +88,29 @@ public struct Ring: View {
         self.labelPadding = labelPadding
     }
 
+    /// Worked/target ring: fraction, done state and signed figure from
+    /// `DayCore.ringProgress`.
+    public init(
+        worked: Int,
+        target: Int,
+        remaining: Int,
+        diameter: CGFloat,
+        lineWidth: CGFloat,
+        font: Font,
+        labelPadding: CGFloat
+    ) {
+        let progress = DayCore.ringProgress(worked: worked, target: target, remaining: remaining)
+        self.init(
+            fraction: progress.fraction,
+            done: progress.done,
+            diameter: diameter,
+            lineWidth: lineWidth,
+            label: progress.label,
+            font: font,
+            labelPadding: labelPadding
+        )
+    }
+
     public var body: some View {
         ZStack {
             Circle()

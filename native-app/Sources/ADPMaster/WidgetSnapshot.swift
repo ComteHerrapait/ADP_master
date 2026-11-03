@@ -79,29 +79,15 @@ extension AppState {
     ///
     /// Nothing here reads the client, cookies or credentials.
     func publishWidgetSnapshot() {
-        #if DEBUG_MODE
-        // Debug mode never publishes: the installed widget must not display
-        // fake punches or a fake valid session.
-        return
-        #else
-        let day = self.day
         let snapshot = WidgetSnapshot(
             lang: settings.lang,
             valid: isSessionValid,
-            worked: day?.worked ?? 0,
-            remaining: day?.remaining ?? 0,
-            // A logged-out snapshot still carries the configured target so the
-            // widget can show "cible 7h 24m" next to a "not signed in" state.
-            target: day?.target ?? settings.daySettings.targetMinutes,
-            nextAction: day?.nextAction ?? "in",
-            lastPunchTime: day?.entries.last.map {
-                DayCore.formatTime(DayCore.toMinutes(iso: $0.iso))
-            }
+            day: day,
+            fallbackTarget: settings.daySettings.targetMinutes
         )
 
         guard WidgetSnapshotStore.write(snapshot) else { return }
         WidgetCenter.shared.reloadAllTimelines()
         logLine("[widget] snapshot published (valid: \(snapshot.valid) · entries: \(day?.count ?? 0))")
-        #endif
     }
 }

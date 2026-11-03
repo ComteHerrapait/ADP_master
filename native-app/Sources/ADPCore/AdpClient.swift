@@ -231,13 +231,9 @@ public final class AdpClient: @unchecked Sendable {
     public func status() async -> StatusResult {
         let aoid = await associateOID()
         let result = await fetch(path: "/time/v2/workers/\(aoid)/clock-entries")
-        let rawEntries = (result.json as? [String: Any])?["clockEntries"] as? [Any]
-        let entries: [ClockEntry] = (rawEntries ?? []).compactMap { item in
-            guard let dict = item as? [String: Any],
-                  let iso = dict["entryDateTime"] as? String else { return nil }
-            return ClockEntry(entryDateTime: iso)
-        }
-        let valid = result.ok && rawEntries != nil
+        let parsed = AdpClient.parseClockEntries(json: result.json)
+        let entries = parsed ?? []
+        let valid = result.ok && parsed != nil
         AdpClient.log("[client] status valid: \(valid) · entries: \(entries.count)")
         return StatusResult(
             entries: entries,
@@ -281,24 +277,32 @@ public final class AdpClient: @unchecked Sendable {
         if AdpClient.interpretPunch(status: result.status, json: result.json) {
             return PunchResult(ok: true, status: result.status, error: nil, entryDateTime: entryDateTime)
         }
-        // Extension maps 401/302/0 to "session expired" for the user-facing message.
-        if result.status == 401 || result.status == 302 || result.status == 0 {
-            return PunchResult(
-                ok: false,
-                status: result.status,
-                error: "session_expired",
-                entryDateTime: entryDateTime
-            )
-        }
         return PunchResult(
             ok: false,
             status: result.status,
-            error: "not_complete",
+            error: AdpClient.punchError(status: result.status),
             entryDateTime: entryDateTime
         )
     }
 
     // MARK: - Pure helpers (unit-tested, no network)
+
+    /// `clockEntries[].entryDateTime` (malformed items skipped); nil when the
+    /// body has no `clockEntries` array, i.e. the session is not valid.
+    public static func parseClockEntries(json: Any?) -> [ClockEntry]? {
+        guard let raw = (json as? [String: Any])?["clockEntries"] as? [Any] else { return nil }
+        return raw.compactMap { item in
+            guard let dict = item as? [String: Any],
+                  let iso = dict["entryDateTime"] as? String else { return nil }
+            return ClockEntry(entryDateTime: iso)
+        }
+    }
+
+    /// Failed punch → error code. Extension maps 401/302/0 to "session expired"
+    /// for the user-facing message; anything else is "not_complete".
+    public static func punchError(status: Int) -> String {
+        status == 401 || status == 302 || status == 0 ? "session_expired" : "not_complete"
+    }
 
     /// background.js `punchPayload(aoid)` — same keys, same nesting, same values.
     public static func punchPayload(associateOID: String, entryDateTime: String) -> [String: Any] {

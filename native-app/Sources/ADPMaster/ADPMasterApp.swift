@@ -17,23 +17,21 @@ struct ADPMasterApp: App {
     @StateObject private var state = AppState()
 
     var body: some Scene {
-        #if DEBUG_MODE
-        // Debug mode: a regular window so the UI can be driven offline next to
-        // the debug sidebar. Release keeps the menu-bar-only scene below.
-        WindowGroup("ADP Master") {
-            DebugRootView()
-                .environmentObject(state)
-        }
-        .defaultSize(width: 720, height: 640)
-        #else
         MenuBarExtra {
             PopoverView()
                 .environmentObject(state)
+                .onAppear {
+                    // Bootstraps the app if the launch notification was missed, and
+                    // refreshes whenever the popover is opened.
+                    state.start()
+                    state.refreshCredentialPresence()
+                    Task { await state.refreshStatus() }
+                }
         } label: {
             MenuBarLabelView(state: state)
+                .onAppear { state.start() }
         }
         .menuBarExtraStyle(.window)
-        #endif
     }
 }
 
@@ -64,13 +62,7 @@ enum URLScheme {
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        #if DEBUG_MODE
-        // Debug mode is a normal app window: it needs a Dock icon and focus.
-        NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
-        #else
         NSApp.setActivationPolicy(.accessory)
-        #endif
         configureNotifications()
     }
 
@@ -93,15 +85,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    /// Release: the login window closing must never quit the app.
-    /// Debug: the debug window is a real window, so closing it quits.
+    /// The login window closing must never quit the app.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        #if DEBUG_MODE
-        // Debug mode has a real window: closing it quits, like a normal app.
-        return true
-        #else
-        return false
-        #endif
+        false
     }
 
     // MARK: - Notifications
@@ -153,8 +139,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 }
 
-/// Mirrors the extension badge text; also the safety net that bootstraps the
-/// state in case the launch notification fires before `AppState` exists.
+/// Mirrors the extension badge text.
 ///
 /// The clock glyph is the same motif as the app icon (artwork/AppIcon.icns), but
 /// it is the SF Symbol and deliberately not a bitmap: a menu bar item must stay
@@ -176,9 +161,6 @@ struct MenuBarLabelView: View {
                 .monospacedDigit()
         }
         .help(state.menuBarTooltip)
-        .onAppear {
-            state.start()
-        }
     }
 
     private var glyphName: String {
@@ -190,3 +172,7 @@ struct MenuBarLabelView: View {
         }
     }
 }
+
+// MARK: - Previews
+
+#Preview { MenuBarLabelView(state: previewState(punchesAgo: [180])) }
