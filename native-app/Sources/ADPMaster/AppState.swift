@@ -497,24 +497,29 @@ final class AppState: ObservableObject {
     /// untouched (auto sign-in keeps working) and no login window is opened —
     /// the popover's own "Se connecter" button handles that.
     func logout() {
-        let storage = HTTPCookieStorage.shared
-        // Same domain filter as the login flow's cookie hand-off.
-        let adpCookies = (storage.cookies ?? [])
-            .filter { $0.domain.lowercased().hasSuffix("adp.com") }
-        for cookie in adpCookies {
-            storage.deleteCookie(cookie)
-        }
+        Task {
+            // Off the main thread: `HTTPCookieStorage` syncs on a default-QoS
+            // queue (priority inversion otherwise). Same domain filter as the
+            // login flow's cookie hand-off.
+            let deleted = await Task.detached {
+                let storage = HTTPCookieStorage.shared
+                let adpCookies = (storage.cookies ?? [])
+                    .filter { $0.domain.lowercased().hasSuffix("adp.com") }
+                adpCookies.forEach(storage.deleteCookie)
+                return adpCookies.count
+            }.value
 
-        // The next login window reuses WebKit's default store, which mirrors the
-        // cookies independently: purge it too, otherwise it could resurrect the
-        // session we just ended. The completion handler runs on main; the state
-        // reset happens there so the UI only flips once the session is gone.
-        WKWebsiteDataStore.default().removeData(
-            ofTypes: [WKWebsiteDataTypeCookies],
-            modifiedSince: .distantPast
-        ) { [weak self] in
-            Task { @MainActor in
-                self?.resetSessionAfterLogout(sharedCookiesDeleted: adpCookies.count)
+            // The next login window reuses WebKit's default store, which mirrors
+            // the cookies independently: purge it too, otherwise it could
+            // resurrect the session we just ended. The state reset happens in the
+            // completion so the UI only flips once the session is gone.
+            WKWebsiteDataStore.default().removeData(
+                ofTypes: [WKWebsiteDataTypeCookies],
+                modifiedSince: .distantPast
+            ) { [weak self] in
+                Task { @MainActor in
+                    self?.resetSessionAfterLogout(sharedCookiesDeleted: deleted)
+                }
             }
         }
     }

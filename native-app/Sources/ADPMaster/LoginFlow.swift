@@ -687,7 +687,7 @@ final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegat
         let store = webView?.configuration.websiteDataStore.httpCookieStore
         let webViewCookies = await Self.adpCookies(in: store)
         let webViewNames = Self.adpNames(from: webViewCookies)
-        let sharedNames = Self.sharedStorageCookieNames()
+        let sharedNames = await Self.sharedStorageCookieNames()
 
         logLine("[login] cookie names (WKWebView store, .adp.com): \(namesList(webViewNames))")
         logLine("[login] cookie names (NSHTTPCookieStorage, .adp.com): \(namesList(sharedNames))")
@@ -700,7 +700,7 @@ final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegat
             // reliable on every macOS version, so URLSession would otherwise see
             // an anonymous session. Copy the cookies explicitly while the web
             // view (and its WebContent process) is still alive, then tear down.
-            handOffCookiesToSharedStore(webViewCookies)
+            await handOffCookiesToSharedStore(webViewCookies)
             finish(success: true)
             return
         }
@@ -793,8 +793,10 @@ final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegat
         }
     }
 
-    private static func sharedStorageCookieNames() -> [String] {
-        adpNames(from: HTTPCookieStorage.shared.cookies ?? [])
+    /// Off the main thread: `HTTPCookieStorage` syncs on a default-QoS queue, so
+    /// touching it from main is a priority inversion (Thread Performance Checker).
+    private static func sharedStorageCookieNames() async -> [String] {
+        await Task.detached { adpNames(from: HTTPCookieStorage.shared.cookies ?? []) }.value
     }
 
     private static func adpNames(from cookies: [HTTPCookie]) -> [String] {
@@ -808,16 +810,15 @@ final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegat
     /// `HTTPCookieStorage` so `URLSession` sees the same session. Values move
     /// only between OS cookie stores — never logged, never written to disk by us.
     /// Cookie NAMES only in the log lines below.
-    private func handOffCookiesToSharedStore(_ cookies: [HTTPCookie]) {
+    private func handOffCookiesToSharedStore(_ cookies: [HTTPCookie]) async {
         let adpCookies = cookies.filter { $0.domain.lowercased().hasSuffix("adp.com") }
         let names = Set(adpCookies.map(\.name)).sorted()
         logLine("[login] handing off \(adpCookies.count) .adp.com cookie(s) to the shared store: \(namesList(names))")
 
-        let storage = HTTPCookieStorage.shared
-        for cookie in adpCookies {
+        let copies = adpCookies.compactMap { cookie -> HTTPCookie? in
             // Rebuild the cookie so `.domain` (leading-dot form) and the
             // expiration survive the store-to-store copy.
-            let properties: [HTTPCookiePropertyKey: Any] = [
+            let copy = HTTPCookie(properties: [
                 .name: cookie.name,
                 .value: cookie.value,
                 .domain: cookie.domain,
@@ -825,15 +826,15 @@ final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegat
                 .secure: cookie.isSecure ? "TRUE" : "FALSE",
                 .expires: cookie.expiresDate ?? Date.distantFuture,
                 .version: cookie.version,
-            ]
-            guard let copy = HTTPCookie(properties: properties) else {
-                logError("could not rebuild cookie \(cookie.name) — skipped")
-                continue
-            }
-            storage.setCookie(copy)
+            ])
+            if copy == nil { logError("could not rebuild cookie \(cookie.name) — skipped") }
+            return copy
         }
-
-        let sharedNames = Self.sharedStorageCookieNames()
+        // Off the main thread, for the reason given on `sharedStorageCookieNames`.
+        let sharedNames = await Task.detached {
+            copies.forEach(HTTPCookieStorage.shared.setCookie)
+            return Self.adpNames(from: HTTPCookieStorage.shared.cookies ?? [])
+        }.value
         let hasSession = sharedNames.contains(AdpClient.sessionCookieName)
         let hasXsrf = sharedNames.contains(AdpClient.xsrfCookieName)
         logLine("[login] shared store after hand-off — \(AdpClient.sessionCookieName): \(yesNo(hasSession)), \(AdpClient.xsrfCookieName): \(yesNo(hasXsrf))")
