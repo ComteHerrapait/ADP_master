@@ -687,7 +687,9 @@ final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegat
         let store = webView?.configuration.websiteDataStore.httpCookieStore
         let webViewCookies = await Self.adpCookies(in: store)
         let webViewNames = Self.adpNames(from: webViewCookies)
-        let sharedNames = await Self.sharedStorageCookieNames()
+        // Off the main thread: `HTTPCookieStorage` syncs on a default-QoS queue,
+        // so touching it from main is a priority inversion (Thread Performance Checker).
+        let sharedNames = await Task.detached { Self.adpNames(from: HTTPCookieStorage.shared.cookies ?? []) }.value
 
         logLine("[login] cookie names (WKWebView store, .adp.com): \(namesList(webViewNames))")
         logLine("[login] cookie names (NSHTTPCookieStorage, .adp.com): \(namesList(sharedNames))")
@@ -793,13 +795,7 @@ final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegat
         }
     }
 
-    /// Off the main thread: `HTTPCookieStorage` syncs on a default-QoS queue, so
-    /// touching it from main is a priority inversion (Thread Performance Checker).
-    private static func sharedStorageCookieNames() async -> [String] {
-        await Task.detached { adpNames(from: HTTPCookieStorage.shared.cookies ?? []) }.value
-    }
-
-    private static func adpNames(from cookies: [HTTPCookie]) -> [String] {
+    nonisolated private static func adpNames(from cookies: [HTTPCookie]) -> [String] {
         let names = cookies
             .filter { $0.domain.lowercased().hasSuffix("adp.com") }
             .map(\.name)
@@ -830,7 +826,7 @@ final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegat
             if copy == nil { logError("could not rebuild cookie \(cookie.name) — skipped") }
             return copy
         }
-        // Off the main thread, for the reason given on `sharedStorageCookieNames`.
+        // Off the main thread, for the reason given in `afterLanding`.
         let sharedNames = await Task.detached {
             copies.forEach(HTTPCookieStorage.shared.setCookie)
             return Self.adpNames(from: HTTPCookieStorage.shared.cookies ?? [])

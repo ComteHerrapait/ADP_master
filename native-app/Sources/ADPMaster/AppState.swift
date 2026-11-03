@@ -511,16 +511,13 @@ final class AppState: ObservableObject {
 
             // The next login window reuses WebKit's default store, which mirrors
             // the cookies independently: purge it too, otherwise it could
-            // resurrect the session we just ended. The state reset happens in the
-            // completion so the UI only flips once the session is gone.
-            WKWebsiteDataStore.default().removeData(
+            // resurrect the session we just ended. The state reset waits for it
+            // so the UI only flips once the session is gone.
+            await WKWebsiteDataStore.default().removeData(
                 ofTypes: [WKWebsiteDataTypeCookies],
                 modifiedSince: .distantPast
-            ) { [weak self] in
-                Task { @MainActor in
-                    self?.resetSessionAfterLogout(sharedCookiesDeleted: deleted)
-                }
-            }
+            )
+            resetSessionAfterLogout(sharedCookiesDeleted: deleted)
         }
     }
 

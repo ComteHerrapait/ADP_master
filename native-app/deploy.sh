@@ -14,7 +14,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-xcodebuild -project ADPMaster.xcodeproj -scheme ADPMaster -configuration Release \
+xcodebuild -project ADPMaster.xcodeproj -scheme ADPMaster -configuration Release -destination 'generic/platform=macOS' \
     -derivedDataPath build/DerivedData -allowProvisioningUpdates -quiet build
 
 osascript -e 'quit app "ADP Master"' 2>/dev/null || true
