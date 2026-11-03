@@ -831,7 +831,7 @@ struct PopoverView: View {
             collapsibleHeader(title: state.strings.settings, isExpanded: $showsSettings)
 
             if showsSettings {
-                VStack(alignment: .leading, spacing: 9) {
+                VStack(alignment: .leading, spacing: 10) {
                     targetRow
                     lunchMinutesRow
                     windowRow
@@ -844,14 +844,10 @@ struct PopoverView: View {
 
                     langRow
 
-                    VStack(alignment: .leading, spacing: 4) {
-                        Toggle(state.strings.notifyLabel, isOn: $state.settings.notifyEnabled)
-                        Toggle(state.strings.lunchReminderLabel,
-                               isOn: $state.settings.lunchReminderEnabled)
-                    }
-                    .font(.caption)
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
+                    toggleRow(state.strings.notifyLabel,
+                              isOn: $state.settings.notifyEnabled)
+                    toggleRow(state.strings.lunchReminderLabel,
+                              isOn: $state.settings.lunchReminderEnabled)
 
                     launchAtLoginRow
                     credentialRows
@@ -872,58 +868,69 @@ struct PopoverView: View {
         .onChange(of: state.settings.lunchWindowEnd) { _, _ in syncWindowFields() }
     }
 
-    private var targetRow: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 6) {
-                Text(state.strings.targetLabel)
-                    .font(.caption)
-                    .foregroundStyle(Palette.textSecondary)
-                Spacer(minLength: 4)
-                Text(state.settings.targetDisplay)
-                    .font(.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(Palette.textSecondary)
-            }
-
-            HStack(spacing: 10) {
-                Stepper(value: $state.settings.targetHours, in: 0...23) {
-                    Text("\(state.settings.targetHours) h")
-                        .font(.caption)
-                        .monospacedDigit()
-                        .foregroundStyle(Palette.textPrimary)
-                }
-                Stepper(value: $state.settings.targetMinutes, in: 0...59) {
-                    Text("\(state.settings.targetMinutes) \(state.strings.minutesShort)")
-                        .font(.caption)
-                        .monospacedDigit()
-                        .foregroundStyle(Palette.textPrimary)
-                }
-            }
-            .controlSize(.small)
+    /// System Settings-style row: caption label pinned to the leading edge,
+    /// switch pinned to the trailing edge of the same full-width row.
+    /// Disabling dims the whole row: a bright label next to a greyed switch
+    /// reads as a broken control.
+    private func toggleRow(
+        _ label: String,
+        isOn: Binding<Bool>,
+        disabled: Bool = false
+    ) -> some View {
+        HStack(spacing: 8) {
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(Palette.textSecondary)
+            Spacer(minLength: 12)
+            Toggle("", isOn: isOn)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.mini)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .disabled(disabled)
+        .opacity(disabled ? 0.55 : 1)
     }
 
-    private var lunchMinutesRow: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 6) {
-                Text(state.strings.lunchLabel)
-                    .font(.caption)
-                    .foregroundStyle(Palette.textSecondary)
-                Spacer(minLength: 4)
-                Text(DayCore.formatDuration(state.settings.lunchMinutes))
+    /// Input-only row: the steppers are the single place the value is shown,
+    /// the caption just names the setting (no duplicated readout line).
+    private var targetRow: some View {
+        HStack(spacing: 8) {
+            Text(state.strings.targetLabel)
+                .font(.caption)
+                .foregroundStyle(Palette.textSecondary)
+            Spacer(minLength: 12)
+            Stepper(value: $state.settings.targetHours, in: 0...23) {
+                Text("\(state.settings.targetHours) h")
                     .font(.caption)
                     .monospacedDigit()
-                    .foregroundStyle(Palette.textSecondary)
+                    .foregroundStyle(Palette.textPrimary)
             }
+            Stepper(value: $state.settings.targetMinutes, in: 0...59) {
+                Text("\(state.settings.targetMinutes) \(state.strings.minutesShort)")
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(Palette.textPrimary)
+            }
+        }
+        .controlSize(.small)
+    }
 
+    /// Input-only row, same contract as `targetRow`.
+    private var lunchMinutesRow: some View {
+        HStack(spacing: 8) {
+            Text(state.strings.lunchLabel)
+                .font(.caption)
+                .foregroundStyle(Palette.textSecondary)
+            Spacer(minLength: 12)
             Stepper(value: $state.settings.lunchMinutes, in: 0...180, step: 5) {
                 Text("\(state.settings.lunchMinutes) \(state.strings.minutesShort)")
                     .font(.caption)
                     .monospacedDigit()
                     .foregroundStyle(Palette.textPrimary)
             }
-            .controlSize(.small)
         }
+        .controlSize(.small)
     }
 
     private var windowRow: some View {
@@ -977,13 +984,10 @@ struct PopoverView: View {
     }
 
     private var launchAtLoginRow: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Toggle(state.strings.launchAtLoginLabel, isOn: launchAtLoginBinding)
-                .font(.caption)
-                .foregroundStyle(Palette.textSecondary)
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-                .disabled(!isBundledApp)
+        VStack(alignment: .leading, spacing: 4) {
+            toggleRow(state.strings.launchAtLoginLabel,
+                      isOn: launchAtLoginBinding,
+                      disabled: !isBundledApp)
 
             if !isBundledApp {
                 Text(state.strings.launchAtLoginNote)
@@ -1007,50 +1011,60 @@ struct PopoverView: View {
     /// (with an explanation) until one exists; headless only makes sense once
     /// auto sign-in is on.
     private var credentialRows: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Toggle(state.strings.autoLogin, isOn: $state.settings.autoLoginEnabled)
-                .font(.caption)
-                .foregroundStyle(Palette.textSecondary)
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-                .disabled(!state.hasStoredCredential)
+        VStack(alignment: .leading, spacing: 10) {
+            // Row + its explanation/action stay tight; the setting rows
+            // themselves use the same 10 pt rhythm as the rest of the section.
+            VStack(alignment: .leading, spacing: 4) {
+                toggleRow(state.strings.autoLogin,
+                          isOn: Binding(
+                              get: { state.settings.autoLoginEnabled },
+                              set: { enabled in
+                                  state.settings.autoLoginEnabled = enabled
+                                  // Headless is a sub-option of auto sign-in: turning
+                                  // the parent off must not leave it armed, or the
+                                  // next enable would silently start invisible
+                                  // login attempts.
+                                  if !enabled { state.settings.headlessLogin = false }
+                              }
+                          ),
+                          disabled: !state.hasStoredCredential)
 
-            if !state.hasStoredCredential {
-                Text(state.strings.autoLoginNeedsCredential)
-                    .font(.caption2)
-                    .foregroundStyle(Palette.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                if !state.hasStoredCredential {
+                    Text(state.strings.autoLoginNeedsCredential)
+                        .font(.caption2)
+                        .foregroundStyle(Palette.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
 
-                // Manual sign-in path: the save offer still appears afterwards.
-                Button {
-                    state.presentLogin(saveCredential: true)
-                } label: {
-                    Text(state.strings.saveCredentialsNow)
-                        .font(.caption)
+                    // Manual sign-in path: the save offer still appears afterwards.
+                    Button {
+                        state.presentLogin(saveCredential: true)
+                    } label: {
+                        Text(state.strings.saveCredentialsNow)
+                            .font(.caption)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                    .tint(Palette.buttonBlue)
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
-                .tint(Palette.buttonBlue)
-                .padding(.top, 2)
             }
 
-            Toggle(state.strings.autoLoginHeadless, isOn: $state.settings.headlessLogin)
-                .font(.caption)
-                .foregroundStyle(Palette.textSecondary)
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-                .disabled(!state.settings.autoLoginEnabled)
+            toggleRow(state.strings.autoLoginHeadless,
+                      isOn: $state.settings.headlessLogin,
+                      disabled: !state.settings.autoLoginEnabled)
 
             if state.hasStoredCredential {
-                Button {
-                    state.forgetCredentials()
-                } label: {
-                    Text(state.strings.forgetCredentials)
-                        .font(.caption)
+                HStack {
+                    Spacer(minLength: 0)
+                    Button {
+                        state.forgetCredentials()
+                    } label: {
+                        HStack(spacing: 5) {
+                            PhosphorIcon(image: PhosphorGlyph.trashSimple, fallback: "trash")
+                            Text(state.strings.forgetCredentials)
+                        }
+                    }
+                    .buttonStyle(SettingsActionButtonStyle(tint: Palette.danger))
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(Palette.danger)
-                .padding(.top, 2)
             }
         }
     }
@@ -1063,15 +1077,19 @@ struct PopoverView: View {
     @ViewBuilder
     private var logoutRow: some View {
         if state.isSessionValid {
-            Button {
-                state.logout()
-            } label: {
-                Text(state.strings.logout)
-                    .font(.caption)
+            HStack {
+                Spacer(minLength: 0)
+                Button {
+                    state.logout()
+                } label: {
+                    HStack(spacing: 5) {
+                        PhosphorIcon(image: PhosphorGlyph.signOut,
+                                     fallback: "rectangle.portrait.and.arrow.right")
+                        Text(state.strings.logout)
+                    }
+                }
+                .buttonStyle(SettingsActionButtonStyle(tint: Palette.textSecondary))
             }
-            .buttonStyle(.plain)
-            .foregroundStyle(Palette.textSecondary)
-            .padding(.top, 2)
         }
     }
 
@@ -1183,6 +1201,85 @@ struct PopoverView: View {
     private func openADP() {
         guard let url = URL(string: AdpClient.referer) else { return }
         NSWorkspace.shared.open(url)
+    }
+}
+
+// MARK: - Settings button visuals
+
+/// Inline Phosphor glyphs (regular weight, 256×256) used by the settings
+/// actions. Rendered at runtime through CoreSVG and used as template images,
+/// so each glyph inherits the button's tint. Kept inline because these are the
+/// only Phosphor glyphs drawn at runtime (the app icon is generated offline).
+///
+/// Phosphor Icons, MIT License — https://phosphoricons.com. Path data copied
+/// verbatim from `assets/regular/sign-out.svg` and `trash-simple.svg`;
+/// `currentColor` is replaced with black, since template rendering only reads
+/// the alpha channel.
+private enum PhosphorGlyph {
+    static let signOut = render("""
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="#000"><path d="M120,216a8,8,0,0,1-8,8H48a8,8,0,0,1-8-8V40a8,8,0,0,1,8-8h64a8,8,0,0,1,0,16H56V208h56A8,8,0,0,1,120,216Zm109.66-93.66-40-40a8,8,0,0,0-11.32,11.32L204.69,120H112a8,8,0,0,0,0,16h92.69l-26.35,26.34a8,8,0,0,0,11.32,11.32l40-40A8,8,0,0,0,229.66,122.34Z"/></svg>
+    """)
+
+    static let trashSimple = render("""
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="#000"><path d="M216,48H40a8,8,0,0,0,0,16h8V208a16,16,0,0,0,16,16H192a16,16,0,0,0,16-16V64h8a8,8,0,0,0,0-16ZM192,208H64V64H192ZM80,24a8,8,0,0,1,8-8h80a8,8,0,0,1,0,16H88A8,8,0,0,1,80,24Z"/></svg>
+    """)
+
+    private static func render(_ svg: String) -> NSImage? {
+        guard let data = svg.data(using: .utf8),
+              let image = NSImage(data: data),
+              image.size.width > 0
+        else { return nil }
+        image.isTemplate = true
+        return image
+    }
+}
+
+/// Template-rendered Phosphor glyph at caption size; falls back to an SF Symbol
+/// if CoreSVG ever fails to parse the inline SVG, so a button never loses its
+/// icon silently.
+private struct PhosphorIcon: View {
+    let image: NSImage?
+    let fallback: String
+    var size: CGFloat = 11
+
+    var body: some View {
+        if let image {
+            Image(nsImage: image)
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: size, height: size)
+        } else {
+            Image(systemName: fallback)
+                .font(.system(size: size, weight: .semibold))
+        }
+    }
+}
+
+/// Bespoke settings action: a quiet tinted surface with a hairline border that
+/// presses in place. The stock bordered style picks system colors, which do
+/// not belong on the popover's always-dark palette.
+private struct SettingsActionButtonStyle: ButtonStyle {
+    let tint: Color
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.caption)
+            .foregroundStyle(tint)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(tint.opacity(configuration.isPressed ? 0.24 : 0.12))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(
+                        tint.opacity(configuration.isPressed ? 0.55 : 0.28),
+                        lineWidth: 1
+                    )
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
     }
 }
 
