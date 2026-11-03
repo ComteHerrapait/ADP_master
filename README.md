@@ -31,11 +31,11 @@ A menu-bar app for **mon.adp.com** that makes punching the clock fast and keeps 
 - Display-only: no punch button; a tap opens the app. The widget never talks to ADP.
 
 ### Settings
-- Live in the popover (Réglages section): daily target (default **7h24**), minimum lunch (**45 min**), lunch window (**11:30–14:15**), language (**FR/EN**, FR default), notifications, and launch at login.
+- Live in the popover (Réglages section): daily target (default **7h24**), minimum lunch (**45 min**), lunch window (**11:30–14:15**), language (**FR/EN**, FR default), notifications, launch at login, and the saved-credential controls (*Connexion automatique*, *Sans fenêtre (headless)*, *Oublier les identifiants*, *Enregistrer le mot de passe maintenant*, *Se déconnecter*).
 - Changes apply live.
 
 ### Login
-- When the ADP session is expired, a window opens on the **real ADP sign-in page**. You type your credentials there — or, if you saved them once, the app fills the form and clicks sign-in by itself (**zero input, no Touch ID prompt**): the window closes itself once you're in, and the session lives in the macOS cookie store.
+- When the ADP session is expired, a window opens on the **real ADP sign-in page**. You type your credentials there — or, if you saved them once, the app fills the form and clicks sign-in by itself (**zero input, no Touch ID prompt**): the window closes itself once you're in, and the session lives in the macOS cookie store. After a successful manual login the popover offers **Enregistrer le mot de passe ?** — saving switches *Connexion automatique* on (you can also trigger saving anytime via Réglages → *Enregistrer le mot de passe maintenant*).
 - If auto-login fails (wrong password, bot challenge…), the window falls back to a clean manual login page — nothing is auto-submitted again.
 - The password is stored **only** in the app's own data-protection Keychain item, bound to the app's signed access group (`Y5M72SD82P.com.legallais.adpmaster`, device-only, not synced), never logged, and read only at the moment it is filled into ADP's page. Saving is optional: without a saved credential the flow is exactly the manual one.
 - **One-time setup:** signing is Xcode automatic signing — the Mac Team Provisioning Profile is created and renewed automatically (`-allowProvisioningUpdates`) and Xcode embeds it, so the access-group entitlement needs nothing manual. Passwords.app offers no read API to third-party apps, which is why the app keeps its own vault.
@@ -49,7 +49,7 @@ A menu-bar app for **mon.adp.com** that makes punching the clock fast and keeps 
 ```bash
 cd native-app
 swift build            # ADPCore (local package)
-swift test             # 100 unit tests
+swift test             # 137 unit tests
 xcodebuild -project ADPMaster.xcodeproj -scheme ADPMaster -configuration Release -allowProvisioningUpdates build
 # or: ./deploy.sh   (same Release build, then installs to /Applications and relaunches)
 ```
@@ -67,7 +67,7 @@ cd native-app
 - **Keychain vault**: the `keychain-access-groups` entitlement comes from that same automatically managed profile — there is no manual profile file to create or refresh. If signing breaks (no account, team mismatch) the build fails; a bundle without the entitlement can still save no password (`-34018`), everything else works.
 - **Widget**: right-click the Desktop → *Modifier les widgets* → search **"ADP Master"**.
 - **Launch at login**: popover → Réglages → *Lancer au démarrage* (only available when running the installed `.app`; macOS may ask you to approve it in System Settings → General → Login Items).
-- **Notifications**: only work when running the `.app` bundle (`swift run` skips them).
+- **Notifications**: only work when running the `.app` bundle (a bare binary outside any bundle is skipped).
 
 ### Update (after code changes)
 
@@ -98,7 +98,7 @@ Quit the app from the popover footer (⏻). Debug (windowed debug app): Xcode �
 - `appOid` and `associateOID` are discovered at runtime (cached), with safe fallbacks.
 
 ### Day computation
-- `DayCore` is a faithful Swift port of the validated day logic (worked = in/out pairs + open period − lunch adjustments, longest-gap lunch detection in the 11:30–14:15 window, morning anticipation of lunch in the punch-out suggestion). **100 unit tests** pin the semantics.
+- `DayCore` is a faithful Swift port of the validated day logic (worked = in/out pairs + open period − lunch adjustments, longest-gap lunch detection in the 11:30–14:15 window, morning anticipation of lunch in the punch-out suggestion). **137 unit tests** pin the semantics.
 
 ### Widget plumbing (the hard-won parts)
 - The widget extension is linked with `-e _NSExtensionMain` (set in the project's `OTHER_LDFLAGS`) so the ExtensionKit XPC listener starts — without it the extension exits silently and never shows in the gallery.
@@ -115,7 +115,7 @@ Quit the app from the popover footer (⏻). Debug (windowed debug app): Xcode �
 | [native-app/README.md](native-app/README.md) | Deep-dive into the app's architecture, files and testing |
 
 ### Security rules
-- The ADP password is stored **only** in the app's own data-protection Keychain item (service `ADPMaster.ADP`, access group `Y5M72SD82P.com.legallais.adpmaster`, device-only, not iCloud-synced), read only at injection time — or not at all if you never save it. Zero-input design: **no biometric prompt**; the signed access group is the access control (macOS denies every binary that does not carry that group, which requires the embedded provisioning profile). It is never logged or written anywhere else. Note: the item is not in the Passwords app — Passwords.app exposes **no read API to third-party apps** (that is Safari's vault), which is exactly why the app keeps its own vault; find it in **Keychain Access** under `ADPMaster.ADP`.
+- The ADP password is stored **only** in the app's own data-protection Keychain item (service `ADPMaster.ADP`, access group `Y5M72SD82P.com.legallais.adpmaster`, device-only, not iCloud-synced), read only at injection time — or not at all if you never save it. Zero-input design: **no biometric prompt**; the signed access group is the access control (macOS denies every binary that does not carry that group, which requires the embedded provisioning profile). It is never logged or written anywhere else. Note: the item is not in the Passwords app — Passwords.app exposes **no read API to third-party apps** (that is Safari's vault), which is exactly why the app keeps its own vault. Verify it through the app: the *Connexion automatique* toggle is enabled only while the item exists, and *Oublier les identifiants* deletes it.
 - Auto-login is a real-browser form fill (real WKWebView navigation, realistic input events, pre-submit delay) and falls back to a manual page on any failure — Akamai Bot Manager risk is treated as a warning, not a hard rule.
 - Cookie **values** are never logged or persisted by this app; only names/presence.
 - Nothing is ever written to ADP without an explicit click (popover inline editor only).

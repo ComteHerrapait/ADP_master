@@ -172,7 +172,7 @@ Punching happens only from the popover. When the snapshot says the session is
 not valid, it shows a **Se connecter** link (same `adpmaster://open` → the app
 presents its login window).
 
-**Data flow (no App Group, no entitlement on the app)**
+**Data flow (direct container path; no App Group needed for this)**
 
 1. After every successful refresh (`AppState.apply`), and on a settings change,
    the app writes the snapshot atomically (times/ints/language only — no cookie,
@@ -190,8 +190,10 @@ directories on first write:
 ~/Library/Containers/com.legallais.adpmaster.widget/Data/Library/Application Support/ADPMaster/snapshot.json
 ```
 
-Both processes run as the same user, so this needs no App Group — and none is
-available on a free Apple Development account. Handy check:
+Both processes run as the same user, so the snapshot needs no App Group to be
+shared (the app is signed with the `application-groups` entitlement anyway — the
+keychain vault's access group rides on it — but the widget only reads this
+direct path). Handy check:
 `cat "$HOME/Library/Containers/com.legallais.adpmaster.widget/Data/Library/Application Support/ADPMaster/snapshot.json"`.
 
 The widget has **no network code, no cookie access and no ADP auth**: it is a
@@ -270,17 +272,28 @@ a fixed white-on-blue raster cannot do.
   its WebContent process (the ~1 GB SPA) is gone. `URLSession` then uses the
   shared cookie store: no browser needed while the app runs. If a credential is
   saved in the app's Keychain vault, the page is auto-filled **with no user
-  interaction at all** (zero-input: no biometric prompt) across ADP's two sign-in
-  screens — username + Next, then password + Sign in, with a
-  poll between them since the step change is SPA state, not a navigation —
-  visible by default, headless via a settings toggle (the attempt is then
-  completely invisible); any failure clears the
-  fields and falls back to a plain manual login page for that window.
+  interaction at all** (zero-input: no biometric prompt). The form controls are
+  design-system **web components** (`SDF-INPUT` / `SDF-BUTTON`, inner inputs in
+  shadow DOM), so the scripts target the hosts by id/testid and read/write their
+  `.value`. Two page shapes are handled: the two-screen flow (username + Next,
+  XHR identify, then password + Sign in — SPA state, no navigation, so the app
+  polls between steps) and the **password-only first screen** when ADP's
+  `adp_user_id` "remember user ID" cookie skips the username step (the login then
+  comes from the app's cached associateOID). Visible by default, headless via a
+  settings toggle (the attempt is then completely invisible); any failure clears
+  the fields and falls back to a plain manual login page for that window. The
+  capture listener logs `[login][diag]` lines (element tags/ids only, never
+  values) on every click/Enter to diagnose matching failures live.
 - **Settings** now live **inline in the popover** (collapsed "Réglages"
   disclosure above the footer — there is no separate Settings window): daily
   target (h + min, shows `7h 24m`), minimum lunch, lunch window (`HH:MM`,
   rejected when the end is not after the start), language FR/EN, notifications
-  (both live since M4), launch at login.
+  (both live since M4), launch at login, and the saved-credential controls:
+  *Connexion automatique* (enabled only while a password is stored), *Sans
+  fenêtre (headless)*, *Oublier les identifiants*, *Enregistrer le mot de passe
+  maintenant* (opens the login window on demand) and *Se déconnecter*. After a
+  successful manual login a banner offers *Enregistrer le mot de passe ?*;
+  saving switches auto sign-in on.
   Stored as one JSON blob in `UserDefaults` and applied live (a blob written by an
   older version still loads: `launchAtLogin` defaults to `false`).
 - **Notifications** (UserNotifications, permission asked once at launch; denied =
@@ -325,7 +338,8 @@ a fixed white-on-blue raster cannot do.
   after a successful manual login); a "Forget" action deletes it. Never logged.
   The item is **not** in the Passwords app: Passwords.app exposes no read API to
   third-party apps (it is Safari's vault), which is exactly why the app keeps its
-  own vault; find it in **Keychain Access** under `ADPMaster.ADP`.
+  own vault. Verify through the app: the *Connexion automatique* toggle is
+  enabled only while the item exists, and *Oublier les identifiants* deletes it.
 - Auto-login is JS-injected form filling on the real sign-in page — a bot
   protection *warning*, not a hard rule: real WKWebView navigation, native
   value setters + input events, ~800 ms pre-submit delay, no auto-submit
@@ -344,13 +358,13 @@ a fixed white-on-blue raster cannot do.
 
 | File | Role |
 |---|---|
-| `ADPMaster.xcodeproj` | Xcode project: `ADPMaster` app target + `ADPMasterWidgetExtension` extension target, shared scheme `ADPMaster`, automatic signing (team `Y5M72SD82P`), Debug/Release build configurations. |
+| `ADPMaster.xcodeproj` | Xcode project: `ADPMaster` app target + `ADPMasterWidgetExtension` extension target + `ADPCoreTests` unit-test bundle (⌘U runs the suite), shared scheme `ADPMaster`, automatic signing (team `Y5M72SD82P`), Debug/Release build configurations. |
 | `App/` | `Info-Debug.plist` (`LSUIElement` false) / `Info-Release.plist` (`LSUIElement` true) and the app's entitlements (`ADP Master.entitlements`). |
 | `WidgetExtension/` | Extension `Info.plist` (WidgetKit extension point) + sandbox/App Group entitlements (`ADP Master Widget.entitlements`). |
 | `Sources/ADPCore/` | Local Swift package library: `DayCore` (port of `core.js`), `AdpClient` (URLSession + cookie store), models; plus what the app and widget share: `Strings` (all FR/EN text), `Theme` (`Palette` + `Ring`), `WidgetSnapshot` (schema + file path). |
 | `Sources/ADPMaster/ADPMasterApp.swift` | `@main` SwiftUI app: `MenuBarExtra` + `Settings` scenes, accessory activation policy, notification permission and banner-click handling (opens ADP). |
 | `Sources/ADPMaster/AppState.swift` | `@MainActor ObservableObject`: status/day/settings, adaptive tick (30 s clocked in, 60 s idle) + wake-from-sleep refresh, punch + timeout reconciliation, login presentation, `evaluateNotifications` (port of `background.js`). |
-| `Sources/ADPMaster/LoginFlow.swift` | Transient login window (`WKWebView`, 900×680), detection, cookie check, web-view destruction. |
+| `Sources/ADPMaster/LoginFlow.swift` | Transient login window (`WKWebView`, 900×680), detection, cookie check, web-view destruction, zero-input auto-fill (two-screen and remember-me password-only flows), manual credential capture + `[login][diag]` diagnostics. |
 | `Sources/ADPMaster/PopoverView.swift` | Popover UI: fixed dark palette (docs/designs/punch-assist-revised-popover.html), 112 pt signed ring + worked hero, day timeline, punch list, punch button + inline time editor, inline settings. |
 | `Sources/ADPMaster/AppSettings.swift` | Codable settings (legacy-compatible decode) + `SettingsStore` (UserDefaults). |
 | `Sources/ADPMaster/Logging.swift` | Single stdout diagnostic sink (never receives cookie values). |
@@ -365,7 +379,9 @@ a fixed white-on-blue raster cannot do.
 ```bash
 cd native-app
 swift build            # ADPCore only: 0 warnings
-swift test             # 100 / 100 green
+swift test             # 137 / 137 green
+xcodebuild -project ADPMaster.xcodeproj -scheme ADPMaster \
+    -destination 'platform=macOS' test                # same 137 via Xcode (or ⌘U)
 ./deploy.sh            # Release bundle (menu-bar app) → /Applications, relaunched
 ```
 
