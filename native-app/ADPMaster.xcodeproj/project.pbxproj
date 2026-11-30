@@ -13,52 +13,18 @@
 		A60000000000000000000006 /* Logging.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000006 /* Logging.swift */; };
 		A60000000000000000000007 /* LoginFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000007 /* LoginFlow.swift */; };
 		A60000000000000000000008 /* PopoverView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000008 /* PopoverView.swift */; };
-		A60000000000000000000009 /* WidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000009 /* WidgetSnapshot.swift */; };
-		A6000000000000000000000A /* ADPMasterWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000010 /* ADPMasterWidget.swift */; };
 		A6000000000000000000000B /* AppIcon.icns in Resources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000015 /* AppIcon.icns */; };
-		A6000000000000000000000C /* ADPMasterWidgetExtension.appex in Embed ExtensionKit Extensions */ = {isa = PBXBuildFile; fileRef = A40000000000000000000002 /* ADPMasterWidgetExtension.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		A6000000000000000000000D /* ADPCore in Frameworks */ = {isa = PBXBuildFile; productRef = A70000000000000000000002 /* ADPCore */; };
-		A6000000000000000000000E /* ADPCore in Frameworks */ = {isa = PBXBuildFile; productRef = A70000000000000000000003 /* ADPCore */; };
 /* End PBXBuildFile section */
-
-/* Begin PBXContainerItemProxy section */
-		A80000000000000000000002 /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = A10000000000000000000001 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = A30000000000000000000002;
-			remoteInfo = ADPMasterWidgetExtension;
-		};
-/* End PBXContainerItemProxy section */
-
-/* Begin PBXCopyFilesBuildPhase section */
-		A20000000000000000000004 /* Embed ExtensionKit Extensions */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = "";
-			dstSubfolderSpec = 13;
-			files = (
-				A6000000000000000000000C /* ADPMasterWidgetExtension.appex in Embed ExtensionKit Extensions */,
-			);
-			name = "Embed ExtensionKit Extensions";
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		A40000000000000000000001 /* ADP Master.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "ADP Master.app"; sourceTree = BUILT_PRODUCTS_DIR; };
-		A40000000000000000000002 /* ADPMasterWidgetExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ADPMasterWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		A50000000000000000000001 /* ADPMasterApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ADPMasterApp.swift; sourceTree = "<group>"; };
 		A50000000000000000000002 /* AppSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSettings.swift; sourceTree = "<group>"; };
 		A50000000000000000000003 /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
 		A50000000000000000000006 /* Logging.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Logging.swift; sourceTree = "<group>"; };
 		A50000000000000000000007 /* LoginFlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginFlow.swift; sourceTree = "<group>"; };
 		A50000000000000000000008 /* PopoverView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopoverView.swift; sourceTree = "<group>"; };
-		A50000000000000000000009 /* WidgetSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetSnapshot.swift; sourceTree = "<group>"; };
-		A50000000000000000000010 /* ADPMasterWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ADPMasterWidget.swift; sourceTree = "<group>"; };
-		A50000000000000000000012 /* ADP Master.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "ADP Master.entitlements"; sourceTree = "<group>"; };
-		A50000000000000000000013 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-		A50000000000000000000014 /* ADP Master Widget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "ADP Master Widget.entitlements"; sourceTree = "<group>"; };
 		A50000000000000000000015 /* AppIcon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = AppIcon.icns; sourceTree = "<group>"; };
 		A50000000000000000000016 /* Info-Release.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Info-Release.plist"; sourceTree = "<group>"; };
 		A5000000000000000000002A /* ADPCore */ = {isa = PBXFileReference; lastKnownFileType = wrapper; path = ADPCore; sourceTree = "<group>"; };
@@ -73,14 +39,6 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		A20000000000000000000006 /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				A6000000000000000000000E /* ADPCore in Frameworks */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -89,9 +47,7 @@
 			children = (
 				A5000000000000000000002A /* ADPCore */,
 				A10000000000000000000005 /* Sources/ADPMaster */,
-				A10000000000000000000006 /* Sources/ADPMasterWidget */,
 				A10000000000000000000007 /* App */,
-				A10000000000000000000008 /* WidgetExtension */,
 				A10000000000000000000009 /* artwork */,
 				A10000000000000000000004 /* Frameworks */,
 				A10000000000000000000003 /* Products */,
@@ -102,7 +58,6 @@
 			isa = PBXGroup;
 			children = (
 				A40000000000000000000001 /* ADP Master.app */,
-				A40000000000000000000002 /* ADPMasterWidgetExtension.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -123,35 +78,16 @@
 				A50000000000000000000006 /* Logging.swift */,
 				A50000000000000000000007 /* LoginFlow.swift */,
 				A50000000000000000000008 /* PopoverView.swift */,
-				A50000000000000000000009 /* WidgetSnapshot.swift */,
 			);
 			path = Sources/ADPMaster;
-			sourceTree = "<group>";
-		};
-		A10000000000000000000006 /* Sources/ADPMasterWidget */ = {
-			isa = PBXGroup;
-			children = (
-				A50000000000000000000010 /* ADPMasterWidget.swift */,
-			);
-			path = Sources/ADPMasterWidget;
 			sourceTree = "<group>";
 		};
 		A10000000000000000000007 /* App */ = {
 			isa = PBXGroup;
 			children = (
 				A50000000000000000000016 /* Info-Release.plist */,
-				A50000000000000000000012 /* ADP Master.entitlements */,
 			);
 			path = App;
-			sourceTree = "<group>";
-		};
-		A10000000000000000000008 /* WidgetExtension */ = {
-			isa = PBXGroup;
-			children = (
-				A50000000000000000000013 /* Info.plist */,
-				A50000000000000000000014 /* ADP Master Widget.entitlements */,
-			);
-			path = WidgetExtension;
 			sourceTree = "<group>";
 		};
 		A10000000000000000000009 /* artwork */ = {
@@ -172,12 +108,10 @@
 				A20000000000000000000001 /* Sources */,
 				A20000000000000000000002 /* Frameworks */,
 				A20000000000000000000003 /* Resources */,
-				A20000000000000000000004 /* Embed ExtensionKit Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
-				A80000000000000000000001 /* PBXTargetDependency */,
 			);
 			name = ADPMaster;
 			packageProductDependencies = (
@@ -186,26 +120,6 @@
 			productName = ADPMaster;
 			productReference = A40000000000000000000001 /* ADP Master.app */;
 			productType = "com.apple.product-type.application";
-		};
-		A30000000000000000000002 /* ADPMasterWidgetExtension */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = A90000000000000000000009 /* Build configuration list for PBXNativeTarget "ADPMasterWidgetExtension" */;
-			buildPhases = (
-				A20000000000000000000005 /* Sources */,
-				A20000000000000000000006 /* Frameworks */,
-				A20000000000000000000007 /* Resources */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-			);
-			name = ADPMasterWidgetExtension;
-			packageProductDependencies = (
-				A70000000000000000000003 /* ADPCore */,
-			);
-			productName = ADPMasterWidgetExtension;
-			productReference = A40000000000000000000002 /* ADPMasterWidgetExtension.appex */;
-			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -218,9 +132,6 @@
 				LastUpgradeCheck = 2660;
 				TargetAttributes = {
 					A30000000000000000000001 = {
-						CreatedOnToolsVersion = 15.0;
-					};
-					A30000000000000000000002 = {
 						CreatedOnToolsVersion = 15.0;
 					};
 				};
@@ -243,7 +154,6 @@
 			projectRoot = "";
 			targets = (
 				A30000000000000000000001 /* ADPMaster */,
-				A30000000000000000000002 /* ADPMasterWidgetExtension */,
 			);
 		};
 /* End PBXProject section */
@@ -254,13 +164,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				A6000000000000000000000B /* AppIcon.icns in Resources */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		A20000000000000000000007 /* Resources */ = {
-			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -277,27 +180,10 @@
 				A60000000000000000000006 /* Logging.swift in Sources */,
 				A60000000000000000000007 /* LoginFlow.swift in Sources */,
 				A60000000000000000000008 /* PopoverView.swift in Sources */,
-				A60000000000000000000009 /* WidgetSnapshot.swift in Sources */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		A20000000000000000000005 /* Sources */ = {
-			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				A6000000000000000000000A /* ADPMasterWidget.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
-
-/* Begin PBXTargetDependency section */
-		A80000000000000000000001 /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = A30000000000000000000002 /* ADPMasterWidgetExtension */;
-			targetProxy = A80000000000000000000002 /* PBXContainerItemProxy */;
-		};
-/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		A90000000000000000000001 /* Debug */ = {
@@ -334,7 +220,7 @@
 				COPY_PHASE_STRIP = NO;
 				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = dwarf;
-				DEVELOPMENT_TEAM = Y5M72SD82P;
+				DEVELOPMENT_TEAM = "";
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
@@ -398,7 +284,7 @@
 				COPY_PHASE_STRIP = NO;
 				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-				DEVELOPMENT_TEAM = Y5M72SD82P;
+				DEVELOPMENT_TEAM = "";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
@@ -425,10 +311,11 @@
 		A90000000000000000000004 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				CODE_SIGN_ENTITLEMENTS = "App/ADP Master.entitlements";
-				CODE_SIGN_STYLE = Automatic;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
 				DEAD_CODE_STRIPPING = YES;
+				DEVELOPMENT_TEAM = "";
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "App/Info-Release.plist";
@@ -440,7 +327,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.legallais.adpmaster;
 				PRODUCT_MODULE_NAME = ADPMaster;
 				PRODUCT_NAME = "ADP Master";
-				REGISTER_APP_GROUPS = YES;
+				PROVISIONING_PROFILE_SPECIFIER = "";
 				SWIFT_VERSION = 5.0;
 			};
 			name = Debug;
@@ -448,10 +335,12 @@
 		A90000000000000000000005 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				CODE_SIGN_ENTITLEMENTS = "App/ADP Master.entitlements";
-				CODE_SIGN_STYLE = Automatic;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
+				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
 				DEAD_CODE_STRIPPING = YES;
+				DEVELOPMENT_TEAM = "";
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "App/Info-Release.plist";
@@ -463,70 +352,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.legallais.adpmaster;
 				PRODUCT_MODULE_NAME = ADPMaster;
 				PRODUCT_NAME = "ADP Master";
-				REGISTER_APP_GROUPS = YES;
-				SWIFT_VERSION = 5.0;
-			};
-			name = Release;
-		};
-		A90000000000000000000007 /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				APPLICATION_EXTENSION_API_ONLY = YES;
-				CODE_SIGN_ENTITLEMENTS = "WidgetExtension/ADP Master Widget.entitlements";
-				CODE_SIGN_STYLE = Automatic;
-				COMBINE_HIDPI_IMAGES = YES;
-				DEAD_CODE_STRIPPING = YES;
-				ENABLE_DEBUG_DYLIB = NO;
-				ENABLE_HARDENED_RUNTIME = NO;
-				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = WidgetExtension/Info.plist;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/../Frameworks",
-					"@executable_path/../../../../Frameworks",
-				);
-				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				OTHER_LDFLAGS = (
-					"$(inherited)",
-					"-e",
-					_NSExtensionMain,
-				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.legallais.adpmaster.widget;
-				PRODUCT_MODULE_NAME = ADPMasterWidget;
-				PRODUCT_NAME = ADPMasterWidgetExtension;
-				REGISTER_APP_GROUPS = YES;
-				SKIP_INSTALL = YES;
-				SWIFT_VERSION = 5.0;
-			};
-			name = Debug;
-		};
-		A90000000000000000000008 /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				APPLICATION_EXTENSION_API_ONLY = YES;
-				CODE_SIGN_ENTITLEMENTS = "WidgetExtension/ADP Master Widget.entitlements";
-				CODE_SIGN_STYLE = Automatic;
-				COMBINE_HIDPI_IMAGES = YES;
-				DEAD_CODE_STRIPPING = YES;
-				ENABLE_HARDENED_RUNTIME = NO;
-				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = WidgetExtension/Info.plist;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/../Frameworks",
-					"@executable_path/../../../../Frameworks",
-				);
-				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				OTHER_LDFLAGS = (
-					"$(inherited)",
-					"-e",
-					_NSExtensionMain,
-				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.legallais.adpmaster.widget;
-				PRODUCT_MODULE_NAME = ADPMasterWidget;
-				PRODUCT_NAME = ADPMasterWidgetExtension;
-				REGISTER_APP_GROUPS = YES;
-				SKIP_INSTALL = YES;
+				PROVISIONING_PROFILE_SPECIFIER = "";
 				SWIFT_VERSION = 5.0;
 			};
 			name = Release;
@@ -552,15 +378,6 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		A90000000000000000000009 /* Build configuration list for PBXNativeTarget "ADPMasterWidgetExtension" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				A90000000000000000000007 /* Debug */,
-				A90000000000000000000008 /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
@@ -572,10 +389,6 @@
 
 /* Begin XCSwiftPackageProductDependency section */
 		A70000000000000000000002 /* ADPCore */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = ADPCore;
-		};
-		A70000000000000000000003 /* ADPCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = ADPCore;
 		};

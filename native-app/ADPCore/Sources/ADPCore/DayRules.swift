@@ -2,7 +2,7 @@
 //
 // Kept apart from DayCore.swift (verbatim port of core.js): these are the
 // app's own rules, moved out of the views so they are unit-tested. Pure
-// functions only: views, `AppState` and the widget just call them.
+// functions only: views and `AppState` just call them.
 
 import Foundation
 

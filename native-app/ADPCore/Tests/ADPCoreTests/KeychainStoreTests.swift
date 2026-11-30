@@ -108,11 +108,12 @@ final class KeychainStoreTests: XCTestCase {
         super.tearDown()
     }
 
-    // MARK: - Vault binding (data protection + access group)
+    // MARK: - Login keychain targeting
 
-    /// Every query the wrapper builds must be pinned to the app's data-protection
-    /// access group: that binding is what denies other processes (no prompt).
-    func testEveryQueryUsesDataProtectionAccessGroup() throws {
+    /// Every query the wrapper builds must stay inside the standard login
+    /// keychain: one service-scoped, non-synchronizable item, with no access
+    /// group and no data-protection flag (no entitlements needed).
+    func testEveryQueryTargetsTheLoginKeychainItem() throws {
         try store.save(login: "ldelcroix@adp.com", password: "s3cret")
         _ = store.load()
         _ = store.hasStoredCredential()
@@ -120,20 +121,22 @@ final class KeychainStoreTests: XCTestCase {
 
         XCTAssertFalse(fake.queries.isEmpty)
         for query in fake.queries {
-            XCTAssertEqual(query[kSecAttrAccessGroup as String] as? String,
-                           "Y5M72SD82P.com.legallais.adpmaster")
-            XCTAssertEqual(query[kSecUseDataProtectionKeychain as String] as? Bool, true)
             XCTAssertEqual(query[kSecAttrService as String] as? String, KeychainStore.service)
+            XCTAssertEqual(query[kSecAttrSynchronizable as String] as? Bool, false)
+            XCTAssertNil(query[kSecAttrAccessGroup as String])
+            XCTAssertNil(query[kSecUseDataProtectionKeychain as String])
         }
         for query in fake.updateCallQueries {
-            XCTAssertEqual(query[kSecAttrAccessGroup as String] as? String,
-                           "Y5M72SD82P.com.legallais.adpmaster")
-            XCTAssertEqual(query[kSecUseDataProtectionKeychain as String] as? Bool, true)
+            XCTAssertEqual(query[kSecAttrService as String] as? String, KeychainStore.service)
+            XCTAssertEqual(query[kSecAttrSynchronizable as String] as? Bool, false)
+            XCTAssertNil(query[kSecAttrAccessGroup as String])
+            XCTAssertNil(query[kSecUseDataProtectionKeychain as String])
         }
         for attributes in fake.addedAttributes {
-            XCTAssertEqual(attributes[kSecAttrAccessGroup as String] as? String,
-                           "Y5M72SD82P.com.legallais.adpmaster")
-            XCTAssertEqual(attributes[kSecUseDataProtectionKeychain as String] as? Bool, true)
+            XCTAssertEqual(attributes[kSecAttrService as String] as? String, KeychainStore.service)
+            XCTAssertEqual(attributes[kSecAttrSynchronizable as String] as? Bool, false)
+            XCTAssertNil(attributes[kSecAttrAccessGroup as String])
+            XCTAssertNil(attributes[kSecUseDataProtectionKeychain as String])
         }
     }
 
@@ -148,19 +151,21 @@ final class KeychainStoreTests: XCTestCase {
         XCTAssertEqual(fake.passwordData, Data("s3cret!\"é".utf8))
     }
 
-    func testSaveStoresDeviceOnlyNonSynchronizableItem() throws {
+    func testSaveStoresNonSynchronizableLoginKeychainItem() throws {
         try store.save(login: "ldelcroix@adp.com", password: "s3cret")
 
         let attributes = try XCTUnwrap(fake.addedAttributes.last)
         XCTAssertEqual(attributes[kSecClass as String] as? String, kSecClassGenericPassword as String)
         XCTAssertEqual(attributes[kSecAttrService as String] as? String, KeychainStore.service)
         XCTAssertEqual(attributes[kSecAttrAccount as String] as? String, "ldelcroix@adp.com")
-        XCTAssertEqual(attributes[kSecAttrAccessible as String] as? String,
-                       kSecAttrAccessibleWhenUnlockedThisDeviceOnly as String)
         XCTAssertEqual(attributes[kSecAttrSynchronizable as String] as? Bool, false)
-        // Zero-input design: no ACL (that would re-introduce a user prompt) and
-        // no iCloud sync. The access group is the access control.
+        // Zero-input design: no ACL (that would re-introduce a user prompt), no
+        // iCloud sync, no protection class, no access group. The login-keychain
+        // ACL is the access control.
         XCTAssertNil(attributes[kSecAttrAccessControl as String])
+        XCTAssertNil(attributes[kSecAttrAccessible as String])
+        XCTAssertNil(attributes[kSecAttrAccessGroup as String])
+        XCTAssertNil(attributes[kSecUseDataProtectionKeychain as String])
     }
 
     // MARK: - Load failures
@@ -224,9 +229,10 @@ final class KeychainStoreTests: XCTestCase {
         XCTAssertEqual(fake.addedAttributes.count, 2)
         // The update touches the value only.
         let changes = try XCTUnwrap(fake.updateCallChanges.last)
+        XCTAssertNotNil(changes[kSecValueData as String])
         XCTAssertNil(changes[kSecAttrAccessControl as String])
-        XCTAssertEqual(changes[kSecAttrAccessible as String] as? String,
-                       kSecAttrAccessibleWhenUnlockedThisDeviceOnly as String)
+        XCTAssertNil(changes[kSecAttrAccessible as String])
+        XCTAssertNil(changes[kSecAttrAccessGroup as String])
         XCTAssertEqual(try XCTUnwrap(store.load()).password, "new")
     }
 

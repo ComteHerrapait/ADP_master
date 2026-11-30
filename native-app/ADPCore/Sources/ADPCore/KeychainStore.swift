@@ -2,19 +2,19 @@
 // used to auto-fill the real ADP sign-in form (never a re-implemented API login).
 //
 // Zero-input vault — no biometric prompt, no LocalAuthentication:
-//   • The item is a DATA-PROTECTION keychain item (`kSecUseDataProtectionKeychain`)
-//     bound to the app's signed access group
-//     `Y5M72SD82P.com.legallais.adpmaster` (`kSecAttrAccessGroup`). macOS then
-//     denies every other process: reading it needs a binary signed with that
-//     group (the group comes from the embedded provisioning profile, see
-//     Xcode automatic signing), which is the access control — not a user prompt.
-//   • The item is device-only (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`,
-//     not iCloud-synced) and there is NO `kSecAttrAccessControl` on it: an ACL
-//     item would need the biometric prompt this design deliberately dropped.
-//   • `keychain-access-groups` / `application-identifier` are RESTRICTED
-//     entitlements: claiming them without an embedded provisioning profile makes
-//     AMFI kill the process, and `SecItemAdd` then fails -34018. Xcode automatic
-//     signing creates, renews and embeds that profile (team `Y5M72SD82P`).
+//   • One generic-password item, service `ADPMaster.ADP`, account = the ADP
+//     login. It lives in the STANDARD macOS login keychain: no
+//     `kSecUseDataProtectionKeychain`, no `kSecAttrAccessGroup`, no entitlements.
+//     This deliberately avoids the restricted `keychain-access-groups`
+//     entitlement and the 7-day provisioning profile it would require, so the
+//     app can be ad-hoc signed.
+//   • No `kSecAttrAccessControl` and no LocalAuthentication: the macOS Login
+//     Keychain ACL is the access control. The creating app gets access; after a
+//     rebuild the ad-hoc signature changes, so macOS may show the standard
+//     "Always Allow" keychain prompt once.
+//   • The item is marked `kSecAttrSynchronizable = false`, so it is never
+//     iCloud-synced. Legacy login-keychain items have no `kSecAttrAccessible`
+//     protection class, so none is set.
 //   • The password is never logged, printed or written anywhere but this item.
 //     Diagnostics only ever carry the OSStatus.
 //   • The login is the item's account, so a different login naturally becomes a
@@ -29,8 +29,8 @@ import Security
 
 /// One saved ADP login/password pair.
 ///
-/// Deliberately not `Codable`: it must never be serialised to disk or into the
-/// widget snapshot.
+/// Deliberately not `Codable`: it must never be serialised to disk or to any
+/// snapshot.
 public struct StoredCredential: Equatable {
     public let login: String
     public let password: String
@@ -99,12 +99,6 @@ public final class KeychainStore {
     /// The app's own service name — never ADP's.
     public static let service = "ADPMaster.ADP"
 
-    /// The signed access group the item belongs to; the `Y5M72SD82P` prefix is the
-    /// team ID, and the group itself comes from the embedded provisioning profile.
-    /// macOS only lets a binary carrying this group in its entitlements read the
-    /// item.
-    public static let accessGroup = "Y5M72SD82P.com.legallais.adpmaster"
-
     private let api: SecItemAPI
 
     public init(api: SecItemAPI = .live) {
@@ -113,14 +107,13 @@ public final class KeychainStore {
 
     // MARK: - Queries
 
-    /// Class + service + vault binding, so every operation targets the one
-    /// app-owned item inside the app's own data-protection keychain group.
+    /// Class + service + non-sync flag, so every operation targets the one
+    /// app-owned item in the standard login keychain.
     private var baseQuery: [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: KeychainStore.service,
-            kSecAttrAccessGroup as String: KeychainStore.accessGroup,
-            kSecUseDataProtectionKeychain as String: true,
+            kSecAttrSynchronizable as String: false,
         ]
     }
 
@@ -133,7 +126,7 @@ public final class KeychainStore {
     // MARK: - Existence (metadata only)
 
     /// True when a credential is stored. Metadata-only query: no item data is
-    /// requested, so the read costs nothing beyond the access-group check.
+    /// requested, so nothing beyond the keychain ACL check happens.
     public func hasStoredCredential() -> Bool {
         var query = baseQuery
         query[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -145,8 +138,9 @@ public final class KeychainStore {
 
     // MARK: - Load
 
-    /// Reads the stored pair. No user interaction: the access-group entitlement
-    /// is what grants the read. Returns nil on any failure and only logs statuses.
+    /// Reads the stored pair. No biometric prompt: the login-keychain ACL is what
+    /// grants the read (macOS may ask once to "Always Allow" this build).
+    /// Returns nil on any failure and only logs statuses.
     public func load() -> StoredCredential? {
         var query = baseQuery
         query[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -183,11 +177,10 @@ public final class KeychainStore {
             throw KeychainError.encodingFailed
         }
 
-        // Zero-input item: device-only, never iCloud-synced, no ACL. The access
-        // group travels in `baseQuery` (see the header).
+        // Zero-input item: never iCloud-synced, no ACL, no protection class
+        // (legacy login-keychain items do not carry one).
         var attributes = accountQuery(login)
         attributes[kSecValueData as String] = data
-        attributes[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         attributes[kSecAttrSynchronizable as String] = false
 
         let addStatus = api.add(attributes)
@@ -198,10 +191,9 @@ public final class KeychainStore {
             throw KeychainError.osStatus(addStatus)
         }
 
-        // Upsert: only the stale value (and its protection class) changes.
+        // Upsert: only the stale value changes.
         let changes: [String: Any] = [
             kSecValueData as String: data,
-            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
             kSecAttrSynchronizable as String: false,
         ]
         let query = accountQuery(login)

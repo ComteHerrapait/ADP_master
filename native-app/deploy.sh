@@ -1,11 +1,11 @@
 #!/bin/bash
-# Build ADP Master (Release, Xcode automatic signing) and install it to /Applications.
+# Build ADP Master (Release, ad-hoc "Sign to Run Locally") and install it to /Applications.
 #
 # Usage: ./deploy.sh
 #
-# Signing, the provisioning profile and the keychain-access-groups entitlement
-# all come from Xcode automatic signing (-allowProvisioningUpdates creates/renews
-# the profile). Debug builds (windowed debug app): use Xcode, ⌘R.
+# No automatic signing, no provisioning profile, no Apple ID and no team are
+# needed: the app is ad-hoc signed (CODE_SIGN_IDENTITY="-") with no entitlements,
+# so nothing expires. Debug builds (windowed debug app): use Xcode, ⌘R.
 #
 # Each run quits the running app and relaunches the new build.
 # Logs go to stdout, which `open` detaches; to see them, run instead:
@@ -15,7 +15,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 xcodebuild -project ADPMaster.xcodeproj -scheme ADPMaster -configuration Release -destination 'generic/platform=macOS' \
-    -derivedDataPath build/DerivedData -allowProvisioningUpdates -quiet build
+    -derivedDataPath build/DerivedData CODE_SIGN_IDENTITY="-" -quiet build
 
 osascript -e 'quit app "ADP Master"' 2>/dev/null || true
 # Give the app a moment to actually exit before replacing its bundle: deleting

@@ -1,6 +1,6 @@
 // DayRulesTests — the app-side rules in DayRules.swift (ring, menu bar, end of
-// day, notifications, strict parsing, punch date) and the widget snapshot
-// builder. Fixtures: Europe/Paris, target 444 min, lunch 45 min, 11:30–14:15.
+// day, notifications, strict parsing, punch date).
+// Fixtures: Europe/Paris, target 444 min, lunch 45 min, 11:30–14:15.
 
 import XCTest
 @testable import ADPCore
@@ -219,42 +219,5 @@ final class DayRulesTests: XCTestCase {
         let now = Fixtures.date("2026-11-02T15:42:37+01:00")
         XCTAssertNil(DayCore.composeDate(minutes: -1, now: now, calendar: Fixtures.calendar, timeZone: Fixtures.paris))
         XCTAssertNil(DayCore.composeDate(minutes: 1440, now: now, calendar: Fixtures.calendar, timeZone: Fixtures.paris))
-    }
-
-    // MARK: - Widget snapshot builder
-
-    func testSnapshotWithoutDayUsesFallbackTarget() {
-        let snapshot = WidgetSnapshot(lang: "en", valid: false, day: nil, fallbackTarget: 444)
-        XCTAssertEqual(snapshot, WidgetSnapshot(
-            lang: "en", valid: false, worked: 0, remaining: 0, target: 444,
-            nextAction: "in", lastPunchTime: nil
-        ))
-    }
-
-    func testSnapshotFromDay() {
-        let day = Fixtures.day(
-            ["2026-11-02T09:00:00+01:00", "2026-11-02T12:00:00+01:00"],
-            now: "2026-11-02T13:00:00+01:00"
-        )
-        let snapshot = WidgetSnapshot(lang: "fr", valid: true, day: day, fallbackTarget: 1)
-        XCTAssertEqual(snapshot, WidgetSnapshot(
-            lang: "fr", valid: true, worked: 180, remaining: 264, target: 444,
-            nextAction: "in", lastPunchTime: "12:00"
-        ))
-    }
-
-    func testSnapshotCodableRoundTrip() throws {
-        let snapshot = WidgetSnapshot(
-            lang: "fr", valid: true, worked: 252, remaining: 192, target: 444,
-            nextAction: "out", lastPunchTime: "12:45"
-        )
-        let decoded = try JSONDecoder().decode(WidgetSnapshot.self, from: JSONEncoder().encode(snapshot))
-        XCTAssertEqual(decoded, snapshot)
-    }
-
-    func testLoggedOutSnapshot() {
-        XCTAssertFalse(WidgetSnapshot.loggedOut.valid)
-        XCTAssertEqual(WidgetSnapshot.loggedOut.lang, "fr")
-        XCTAssertNil(WidgetSnapshot.loggedOut.lastPunchTime)
     }
 }

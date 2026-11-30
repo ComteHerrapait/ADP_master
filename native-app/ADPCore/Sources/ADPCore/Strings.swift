@@ -3,7 +3,7 @@
 // Wording is reused from poc-extension/core.js `STR` wherever the key exists, so
 // the extension and the native app speak the same language. Views must never
 // contain a literal user-facing string: they read `state.strings.<key>`.
-// Lives in ADPCore so the widget extension shares the same table.
+// Lives in ADPCore so the app's views share the same table.
 
 import Foundation
 
@@ -208,24 +208,4 @@ public struct Strings: Equatable {
     }
     public var saveYes: String { pick("Enregistrer", "Save") }
     public var saveNo: String { pick("Non merci", "No thanks") }
-
-    // MARK: - Widget
-
-    /// Header label once the target is reached (over-time replaces the remaining).
-    public var overtimeLabel: String { pick("Heures sup.", "Over time") }
-    public var lastPunch: String { pick("Dernier pointage", "Last punch") }
-    public var loggedOut: String { pick("Non connecté", "Not signed in") }
-    public var loggedOutPrompt: String {
-        pick("Ouvrez ADP Master pour vous connecter.", "Open ADP Master to sign in.")
-    }
-    public var noPunchYet: String { pick("Aucun pointage", "No punch yet") }
-
-    public func workedTarget(worked: String, target: String) -> String {
-        pick("Travaillé \(worked) / cible \(target)", "Worked \(worked) / target \(target)")
-    }
-
-    /// Caption under the widget ring, e.g. "Cible 7h 24m" / "Target 7h 24m".
-    public func targetLegend(_ t: String) -> String {
-        pick("Cible \(t)", "Target \(t)")
-    }
 }

@@ -46,14 +46,6 @@ enum PunchNotification {
     }
 }
 
-/// `adpmaster://` deep links (declared in the bundle's `CFBundleURLTypes`).
-///
-/// The widget is display-only: its single link, `open`, just raises the app.
-/// No deep link punches.
-enum URLScheme {
-    static let name = "adpmaster"
-}
-
 /// Belt and braces with `LSUIElement`: a bare SwiftPM binary has no Info.plist,
 /// so the activation policy is set in code too.
 ///
@@ -64,25 +56,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         configureNotifications()
-    }
-
-    // MARK: - URL scheme (`adpmaster://…`)
-
-    /// Widget deep links (`open`, or anything unknown): bring the app forward.
-    func application(_ application: NSApplication, open urls: [URL]) {
-        for url in urls {
-            handle(url)
-        }
-    }
-
-    /// Only activates the app: the popover is menu-bar driven, so there is no
-    /// route to dispatch and nothing is ever punched from a URL.
-    private func handle(_ url: URL) {
-        guard url.scheme?.lowercased() == URLScheme.name else { return }
-        // `adpmaster://open` → host "open"; tolerate a `adpmaster:open` form.
-        let route = (url.host ?? url.path).lowercased()
-        logLine("[app] url: adpmaster://\(route)")
-        NSApp.activate(ignoringOtherApps: true)
     }
 
     /// The login window closing must never quit the app.
@@ -152,9 +125,7 @@ struct MenuBarLabelView: View {
     @ObservedObject var state: AppState
 
     var body: some View {
-        // `.firstTextBaseline` keeps the symbol and the digits on the same line:
-        // plain `.center` alignment made the glyph sit visibly too high.
-        HStack(alignment: .firstTextBaseline, spacing: 4) {
+        HStack(alignment: .center, spacing: 4) {
             Image(systemName: glyphName)
                 .font(.system(size: 12))
             Text(state.menuBarLabel)
@@ -175,4 +146,4 @@ struct MenuBarLabelView: View {
 
 // MARK: - Previews
 
-#Preview { MenuBarLabelView(state: previewState(punchesAgo: [180])) }
+#Preview { MenuBarLabelView(state: previewState(punchesAgo: [180])).padding(120) }

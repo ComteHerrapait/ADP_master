@@ -1,13 +1,13 @@
 // Theme.swift — the always-dark palette and progress ring shared by the popover
-// (app) and the widget extension. Values come from the mockup
+// views. Values come from the mockup
 // (docs/designs/punch-assist-revised-popover.html).
 
 import SwiftUI
 
-/// The mockup's colors, independent of the system appearance: the popover and
-/// the widget are always dark, so nothing here reads a semantic system color.
+/// The mockup's colors, independent of the system appearance: the popover is
+/// always dark, so nothing here reads a semantic system color.
 public enum Palette {
-    /// Card surface: popover background, widget container background.
+    /// Card surface: popover background, container background.
     public static let background = Color(hex: 0x1D1D20)
     /// Raised inner surface: banners and cards that sit on the background.
     public static let surfaceRaised = Color(hex: 0x252528)
@@ -34,7 +34,7 @@ public enum Palette {
 }
 
 /// Continuous-curve radii ("squarcles") for the surfaces the app draws itself.
-/// The popover panel and the widget container are system-drawn: only cards,
+/// The popover panel is system-drawn: only cards,
 /// controls and chips use these values.
 public enum Radius {
     /// Banners and raised cards.

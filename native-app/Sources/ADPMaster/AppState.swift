@@ -50,9 +50,6 @@ final class AppState: ObservableObject {
             SettingsStore.save(settings)
             // Settings take effect immediately in the popover.
             recomputeDay()
-            // The widget mirrors `day`, so a target/lunch change must reach it
-            // without waiting for the next refresh tick.
-            publishWidgetSnapshot()
         }
     }
     @Published var isLoggingIn = false
@@ -228,9 +225,6 @@ final class AppState: ObservableObject {
         } else {
             day = nil
         }
-        // Single publication point: `apply` is where status/day are set, so the
-        // widget is refreshed exactly when the displayed numbers change.
-        publishWidgetSnapshot()
     }
 
     // MARK: - Debit / credit balance
@@ -521,13 +515,12 @@ final class AppState: ObservableObject {
         }
     }
 
-    /// Mirrors the invalid branch of `apply(_:)`: same fields, same widget
-    /// publication, so a sign-out is indistinguishable from an expired session.
+    /// Mirrors the invalid branch of `apply(_:)`: same fields, so a sign-out is
+    /// indistinguishable from an expired session.
     private func resetSessionAfterLogout(sharedCookiesDeleted: Int) {
         status = StatusResult(entries: [], valid: false, httpStatus: 0)
         lastSyncAt = Date()
         day = nil
-        publishWidgetSnapshot()
         logLine("[app] logged out — \(sharedCookiesDeleted) .adp.com cookie(s) deleted, session reset")
     }
 

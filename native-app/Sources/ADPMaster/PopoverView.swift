@@ -31,7 +31,7 @@ struct PopoverView: View {
     @EnvironmentObject private var state: AppState
 
     /// Inline punch-time editor, shown in place of the Pointer button — the
-    /// app's only manual punch path (the widget is display-only).
+    /// popover is the app's only manual punch path.
     @State private var isEditingPunchTime = false
     @State private var punchTimeText = "HH:MM"
     @FocusState private var timeFieldFocused: Bool
