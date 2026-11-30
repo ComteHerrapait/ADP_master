@@ -164,6 +164,11 @@ public struct Strings: Equatable {
         pick("Enregistrer le mot de passe maintenant", "Save password now")
     }
 
+    /// Version footer in Settings, e.g. "Version 1.0 (3)".
+    public func versionLabel(_ version: String) -> String {
+        pick("Version \(version)", "Version \(version)")
+    }
+
     // MARK: - Notifications (wording reused from core.js STR)
 
     public var notifTargetTitle: String { pick("🎯 Objectif atteint", "🎯 Target reached") }

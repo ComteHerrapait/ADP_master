@@ -793,6 +793,7 @@ struct PopoverView: View {
                     launchAtLoginRow
                     credentialRows
                     logoutRow
+                    versionRow
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 6)
@@ -1026,6 +1027,31 @@ struct PopoverView: View {
                 .buttonStyle(SettingsActionButtonStyle(tint: Palette.textSecondary))
             }
         }
+    }
+
+    // MARK: - Version footer
+
+    /// Small, non-interactive build stamp at the end of the settings section, so
+    /// a deployed app can be identified at a glance.
+    private var versionRow: some View {
+        Text(state.strings.versionLabel(Self.appVersion))
+            .font(.system(size: 10))
+            .foregroundStyle(Palette.textSecondary.opacity(0.8))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 2)
+            .accessibilityLabel(state.strings.versionLabel(Self.appVersion))
+    }
+
+    /// "1.0 (3)" from the bundle, or "dev" when running outside one
+    /// (previews / bare `swift run` binary).
+    private static var appVersion: String {
+        let info = Bundle.main.infoDictionary
+        let short = info?["CFBundleShortVersionString"] as? String
+        let build = info?["CFBundleVersion"] as? String
+        if let short, let build {
+            return "\(short) (\(build))"
+        }
+        return "dev"
     }
 
     // MARK: - Launch at login
