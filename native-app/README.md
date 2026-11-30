@@ -207,9 +207,10 @@ a fixed white-on-blue raster cannot do.
   (both live since M4), launch at login, and the saved-credential controls:
   *Connexion automatique* (enabled only while a password is stored), *Sans
   fenêtre (headless)*, *Oublier les identifiants*, *Enregistrer le mot de passe
-  maintenant* (opens the login window on demand) and *Se déconnecter*. After a
-  successful manual login a banner offers *Enregistrer le mot de passe ?*;
-  saving switches auto sign-in on.
+  maintenant* (opens the login window on demand) and *Se déconnecter*. The app
+  version (`Version 1.0 (build)`, read from the bundle) is the last line of the
+  section. After a successful manual login a banner offers *Enregistrer le mot
+  de passe ?*; saving switches auto sign-in on.
   Stored as one JSON blob in `UserDefaults` and applied live (a blob written by an
   older version still loads: `launchAtLogin` defaults to `false`).
 - **Notifications** (UserNotifications, permission asked once at launch; denied =
@@ -272,7 +273,7 @@ a fixed white-on-blue raster cannot do.
 | `ADPMaster.xcodeproj` | Xcode project: one app target `ADPMaster` consuming the local package `ADPCore/`, shared scheme `ADPMaster` (its Test action runs the package's `ADPCoreTests`, so ⌘U runs the suite), **local ad-hoc signing** (`CODE_SIGN_IDENTITY = "-"`, manual style — no team, no provisioning profile), Debug/Release build configurations. |
 | `App/` | `Info-Release.plist` (`LSUIElement` true, used by Debug and Release). No entitlements file: the app is not sandboxed and needs none. |
 | `ADPCore/` | Local Swift package (`Package.swift`, `Sources/ADPCore/`, `Tests/ADPCoreTests/` — 113 unit tests). Library: `DayCore` (port of `core.js`), `AdpClient` (URLSession + cookie store), models; plus what the app shares: `Strings` (all FR/EN text), `Theme` (`Palette` + `Ring`). |
-| `Sources/ADPMaster/ADPMasterApp.swift` | `@main` SwiftUI app: `MenuBarExtra` + `Settings` scenes, accessory activation policy, notification permission and banner-click handling (opens ADP). |
+| `Sources/ADPMaster/ADPMasterApp.swift` | `@main` SwiftUI app: `MenuBarExtra` menu-bar scene (settings live inline, no separate Settings scene), accessory activation policy, notification permission and banner-click handling (opens ADP). |
 | `Sources/ADPMaster/AppState.swift` | `@MainActor ObservableObject`: status/day/settings, adaptive tick (30 s clocked in, 60 s idle) + wake-from-sleep refresh, punch + timeout reconciliation, login presentation, `evaluateNotifications` (port of `background.js`). |
 | `Sources/ADPMaster/LoginFlow.swift` | Transient login window (`WKWebView`, 900×680), detection, cookie check, web-view destruction, zero-input auto-fill (two-screen and remember-me password-only flows), manual credential capture + `[login][diag]` diagnostics. |
 | `Sources/ADPMaster/PopoverView.swift` | Popover UI: fixed dark palette (docs/designs/punch-assist-revised-popover.html), 112 pt signed ring + worked hero, day timeline, punch list, punch button + inline time editor, inline settings. |

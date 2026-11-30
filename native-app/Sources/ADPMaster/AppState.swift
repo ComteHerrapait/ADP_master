@@ -384,7 +384,7 @@ final class AppState: ObservableObject {
     /// ~427-468), called after every successful refresh.
     ///
     /// Two independent notifications, each gated to once per local day:
-    ///   • target reached (`day.open && remaining <= 0`) → 🎯 + Pointer/Ouvrir;
+    ///   • target reached (`day.open && remaining <= 0`) → 🎯;
     ///   • lunch reminder (no break detected, clocked in since before the
     ///     window, now ≥ window end + 30 min) → 🍽️.
     /// Delivery failures are silent: a denied permission simply no-ops.
