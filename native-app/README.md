@@ -196,8 +196,10 @@ a fixed white-on-blue raster cannot do.
   polls between steps) and the **password-only first screen** when ADP's
   `adp_user_id` "remember user ID" cookie skips the username step (the login then
   comes from the app's cached associateOID). Visible by default, headless via a
-  settings toggle (the attempt is then completely invisible); any failure clears
-  the fields and falls back to a plain manual login page for that window. The
+  settings toggle; background mode orders a zero-alpha, click-through window
+  **without activating the app** — WebKit suspends rAF and web-component
+  hydration while the page is not visible, so the window must be on screen. Any
+  failure reveals that same window, fields cleared, on a plain manual page. The
   capture listener logs `[login][diag]` lines (element tags/ids only, never
   values) on every click/Enter to diagnose matching failures live.
 - **Settings** now live **inline in the popover** (collapsed "Réglages"

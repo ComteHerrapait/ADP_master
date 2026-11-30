@@ -86,6 +86,11 @@ final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegat
     private let completion: (Bool, StoredCredential?) -> Void
 
     private var window: NSWindow?
+    /// Presentation recorded right after the window is built, so the reveal
+    /// restores exactly what AppKit chose for it (the background mode changes
+    /// both to stay visible to WebKit).
+    private var normalLevel: NSWindow.Level?
+    private var normalCollectionBehavior: NSWindow.CollectionBehavior?
     private var webView: WKWebView?
     private let promptLabel = NSTextField(wrappingLabelWithString: "")
     private let errorLabel = NSTextField(labelWithString: "")
@@ -141,14 +146,26 @@ final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegat
         guard !didComplete else { return }
         let window = buildWindow()
         self.window = window
+        normalLevel = window.level
+        normalCollectionBehavior = window.collectionBehavior
         window.center()
-        // Headless: the window (and its web view) must exist to navigate, but it
-        // is never ordered front during the attempt — nothing is visible at all
-        // (zero-input vault: no prompt, no panel). Every failure path reveals it
-        // with a clean manual page.
+        // Headless: the window (and its web view) must be on screen for WebKit
+        // to run — a page that is not visible reports `visibilityState ===
+        // "hidden"`, so rAF stops and ADP's web components never hydrate their
+        // inner inputs. Zero alpha + click-through keeps it invisible and inert
+        // without activating the app (zero-input vault: no prompt, no panel).
+        // It also sits above normal windows and follows the user across Spaces:
+        // a covering window or a Space switch flips the page back to hidden.
+        // Every failure path reveals it with a clean manual page.
         if !startsHidden {
             NSApp.activate(ignoringOtherApps: true)
             window.makeKeyAndOrderFront(nil)
+        } else {
+            window.alphaValue = 0
+            window.ignoresMouseEvents = true
+            window.level = .floating
+            window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+            window.orderFrontRegardless()
         }
         loadSignInPage()
     }
@@ -174,8 +191,15 @@ final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegat
         manualOnly || !autoLoginEnabled || !keychain.hasStoredCredential()
     }
 
+    /// The one un-hide path: undoes everything the background mode changed
+    /// (opacity, click handling, window level, Spaces behaviour), then brings
+    /// the window forward.
     private func revealWindow() {
         guard let window, !didComplete else { return }
+        window.alphaValue = 1
+        window.ignoresMouseEvents = false
+        window.level = normalLevel ?? .normal
+        window.collectionBehavior = normalCollectionBehavior ?? .managed
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
     }
@@ -319,6 +343,7 @@ final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegat
     /// the first probe is a poll rather than a single check.
     private func startAutoAttempt() {
         guard !didComplete, !manualOnly else { return }
+        logLine("[login] auto attempt — window isVisible=\(window?.isVisible == true) occluded=\(window?.occlusionState.contains(.visible) == true) alpha=\(window?.alphaValue ?? 1)")
         logLine("[login] auto attempt — polling for the first sign-in screen")
         startScreenPoll(.firstScreen)
     }
@@ -495,13 +520,16 @@ final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegat
         let elapsed = Date().timeIntervalSince(startedAt)
         if elapsed >= Self.screenPollTimeout {
             stopScreenPoll()
+            let seconds = Int(Self.screenPollTimeout)
             switch kind {
             case .firstScreen:
-                logLine("[login] sign-in form never rendered in \(Int(Self.screenPollTimeout))s — manual sign-in")
-                fallbackToManual()
+                logScreenDiagnostics(prefix: "[login] sign-in form never rendered in \(seconds)s") { [weak self] in
+                    self?.fallbackToManual()
+                }
             case .passwordScreen:
-                logLine("[login] password screen never rendered in \(Int(Self.screenPollTimeout))s — manual sign-in")
-                clearFormThenFallBack()
+                logScreenDiagnostics(prefix: "[login] password screen never rendered in \(seconds)s") { [weak self] in
+                    self?.clearFormThenFallBack()
+                }
             }
             return
         }
@@ -540,6 +568,47 @@ final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegat
                 return
             }
         }
+    }
+
+    /// One diagnostic line when a screen poll gives up: what the page reports
+    /// about its own visibility and hydration. Booleans and a visibility string
+    /// only — never a field value. `then` always runs (the fallback is never
+    /// blocked by a failing or empty evaluation).
+    private func logScreenDiagnostics(prefix: String, then: @escaping () -> Void) {
+        guard let webView, !didComplete else {
+            then()
+            return
+        }
+        webView.evaluateJavaScript(LoginInjection.screenDiagnosticsScript) { [weak self] result, error in
+            guard let self else {
+                then()
+                return
+            }
+            guard !self.didComplete else { return }
+            if let error {
+                self.logError("screen diagnostics failed: \(error.localizedDescription)")
+                then()
+                return
+            }
+            guard let text = result as? String,
+                  let data = text.data(using: .utf8),
+                  let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+            else {
+                self.logError("screen diagnostics returned no JSON")
+                then()
+                return
+            }
+            let visibility = object["vis"] as? String ?? "unknown"
+            logLine("\(prefix) — visibility=\(visibility) userHost=\(Self.flag(object["userHost"])) userInput=\(Self.flag(object["userInput"])) next=\(Self.flag(object["next"])) passHost=\(Self.flag(object["passHost"])) passInput=\(Self.flag(object["passInput"])) — manual sign-in")
+            then()
+        }
+    }
+
+    /// JSON booleans arrive as `Bool` or `NSNumber`; anything else is "0".
+    private static func flag(_ value: Any?) -> String {
+        if let bool = value as? Bool { return bool ? "1" : "0" }
+        if let number = value as? NSNumber { return number.boolValue ? "1" : "0" }
+        return "0"
     }
 
     /// Empties the half-filled form before handing the page to the user: a form

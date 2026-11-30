@@ -97,6 +97,7 @@ final class LoginInjectionTests: XCTestCase {
     private var allScripts: [String] {
         [
             LoginInjection.screenProbeScript,
+            LoginInjection.screenDiagnosticsScript,
             LoginInjection.usernameFillScript(login: login),
             LoginInjection.passwordFillScript(password: password),
             LoginInjection.nextClickScript,
@@ -166,6 +167,51 @@ final class LoginInjectionTests: XCTestCase {
         let page = PageStub()
         page.host("login-form_password", field)
         XCTAssertEqual(page.run(LoginInjection.screenProbeScript), "password")
+    }
+
+    // MARK: - Diagnostics
+
+    /// The timeout diagnostics: valid JSON, boolean keys, and the visibility
+    /// string — never a value typed in a field.
+    func testDiagnosticsReportsVisibilityAndHydrationBooleans() throws {
+        let page = PageStub()
+        page.eval("document.visibilityState='hidden';")
+
+        let empty = try XCTUnwrap(page.run(LoginInjection.screenDiagnosticsScript))
+        let emptyObject = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: Data(empty.utf8)) as? [String: Any]
+        )
+        XCTAssertEqual(emptyObject["vis"] as? String, "hidden")
+        for key in ["userHost", "userInput", "next", "passHost", "passInput"] {
+            XCTAssertEqual(emptyObject[key] as? Bool, false, "\(key) on an empty page")
+        }
+
+        // Host present but not hydrated: the host is seen, the inner input is not.
+        page.host("login-form_username", "{shadow:true}")
+        page.eval("__hosts['login-form_username'].inner=null;")
+        page.host("verifUseridBtn", button)
+        let partial = try XCTUnwrap(page.run(LoginInjection.screenDiagnosticsScript))
+        let partialObject = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: Data(partial.utf8)) as? [String: Any]
+        )
+        XCTAssertEqual(partialObject["userHost"] as? Bool, true)
+        XCTAssertEqual(partialObject["userInput"] as? Bool, false)
+        XCTAssertEqual(partialObject["next"] as? Bool, true)
+
+        // Hydrated screens: every flag true, and no field value is ever returned.
+        page.eval("document.visibilityState='visible';")
+        page.host("login-form_username", field)
+        page.host("login-form_password", field)
+        page.eval("__hosts['login-form_username'].inner.__value='s3cret-PW';")
+        let full = try XCTUnwrap(page.run(LoginInjection.screenDiagnosticsScript))
+        let fullObject = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: Data(full.utf8)) as? [String: Any]
+        )
+        XCTAssertEqual(fullObject["vis"] as? String, "visible")
+        for key in ["userHost", "userInput", "next", "passHost", "passInput"] {
+            XCTAssertEqual(fullObject[key] as? Bool, true, "\(key) on a hydrated page")
+        }
+        XCTAssertFalse(full.contains("s3cret-PW"))
     }
 
     // MARK: - Fill

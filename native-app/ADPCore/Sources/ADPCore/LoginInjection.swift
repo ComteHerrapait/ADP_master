@@ -89,6 +89,16 @@ public enum LoginInjection {
     })()
     """#
 
+    /// Diagnostic snapshot of what the page actually exposes when a screen poll
+    /// times out: the document visibility plus the presence of each host and of
+    /// its hydrated inner input. Returns a JSON string; never a field value.
+    public static let screenDiagnosticsScript = #"""
+    (function(){
+    \#(domJS)
+    return JSON.stringify({vis:document.visibilityState,userHost:control("\#(usernameId)")?true:false,userInput:field("\#(usernameId)")?true:false,next:control("\#(nextId)")?true:false,passHost:control("\#(passwordId)")?true:false,passInput:field("\#(passwordId)")?true:false});
+    })()
+    """#
+
     // MARK: Fill
 
     /// Fills the username into the inner input. Returns a boolean readback.
