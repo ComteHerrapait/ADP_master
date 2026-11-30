@@ -70,6 +70,8 @@ cd native-app
 ./deploy.sh                                  # rebuild, quit the running app, replace and relaunch
 ```
 
+Bump the version first: increment `CFBundleVersion` in `native-app/App/Info-Release.plist` (and `CFBundleShortVersionString` for a user-visible fix or feature). The Settings footer shows `Version 1.0 (build)`.
+
 Quit the app from the popover footer (⏻).
 
 ---
