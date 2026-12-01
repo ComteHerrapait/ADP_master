@@ -803,7 +803,7 @@ struct PopoverView: View {
                     launchAtLoginRow
                     associateOIDRow
                     credentialRows
-                    logoutRow
+                    sessionActionsRow
                     updateRow
                     versionRow
                 }
@@ -1014,7 +1014,8 @@ struct PopoverView: View {
 
     /// Auto sign-in always needs a stored pair, so the first toggle is disabled
     /// (with an explanation) until one exists; headless only makes sense once
-    /// auto sign-in is on.
+    /// auto sign-in is on. The trailing credential/logout buttons live in
+    /// `sessionActionsRow`, on a single line shared with the log-out action.
     private var credentialRows: some View {
         VStack(alignment: .leading, spacing: 10) {
             // Row + its explanation/action stay tight; the setting rows
@@ -1056,10 +1057,22 @@ struct PopoverView: View {
             toggleRow(state.strings.autoLoginHeadless,
                       isOn: $state.settings.headlessLogin,
                       disabled: !state.settings.autoLoginEnabled)
+        }
+    }
 
-            if state.hasStoredCredential {
-                HStack {
-                    Spacer(minLength: 0)
+    // MARK: - Session actions (log out, forget credentials)
+
+    /// Single trailing action row for the credential section: "Forget saved
+    /// credentials" (destructive, danger tint) and "Log out" (neutral — the
+    /// stored pair survives) share one line. Each button only appears when it
+    /// applies; the row renders nothing when neither does.
+    @ViewBuilder
+    private var sessionActionsRow: some View {
+        if state.hasStoredCredential || state.isSessionValid {
+            HStack(spacing: 8) {
+                Spacer(minLength: 0)
+
+                if state.hasStoredCredential {
                     Button {
                         state.forgetCredentials()
                     } label: {
@@ -1067,27 +1080,16 @@ struct PopoverView: View {
                     }
                     .buttonStyle(SettingsActionButtonStyle(tint: Palette.danger))
                 }
-            }
-        }
-    }
 
-    // MARK: - Session (log out)
-
-    /// Ends the ADP session on demand, without touching the stored credential:
-    /// the popover falls back to its "Se connecter" state. Neutral color on
-    /// purpose — unlike "Forgot saved credentials", this is not destructive.
-    @ViewBuilder
-    private var logoutRow: some View {
-        if state.isSessionValid {
-            HStack {
-                Spacer(minLength: 0)
-                Button {
-                    state.logout()
-                } label: {
-                    Label(state.strings.logout,
-                          systemImage: "rectangle.portrait.and.arrow.right")
+                if state.isSessionValid {
+                    Button {
+                        state.logout()
+                    } label: {
+                        Label(state.strings.logout,
+                              systemImage: "rectangle.portrait.and.arrow.right")
+                    }
+                    .buttonStyle(SettingsActionButtonStyle(tint: Palette.textSecondary))
                 }
-                .buttonStyle(SettingsActionButtonStyle(tint: Palette.textSecondary))
             }
         }
     }
