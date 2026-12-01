@@ -141,14 +141,6 @@ jobs:
           cp -R "$APP_PATH" "dist/stage/ADP Master.app"
           ln -s /Applications "dist/stage/Applications"
 
-          cat > "dist/stage/First launch.txt" <<'EOF'
-          ADP Master — first launch
-
-            xattr -dr com.apple.quarantine "/Applications/ADP Master.app"
-
-          macOS 14+, Apple Silicon. Unofficial client, not affiliated with ADP.
-          EOF
-
           hdiutil create -volname "ADP Master" -srcfolder dist/stage -ov -format UDZO \
             "dist/ADP-Master-$version.dmg"
 
