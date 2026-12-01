@@ -169,6 +169,37 @@ public struct Strings: Equatable {
         pick("Version \(version)", "Version \(version)")
     }
 
+    // MARK: - Updates (Sparkle, in-app)
+
+    /// Caption of the update row in Settings.
+    public var updatesTitle: String { pick("Mises à jour", "Updates") }
+    /// Row's only action; also the label shown while the check runs is
+    /// `updatesChecking`, so the button never looks dead.
+    public var updatesCheck: String { pick("Vérifier", "Check") }
+    public var updatesChecking: String { pick("Recherche…", "Checking…") }
+    public var updatesUpToDate: String { pick("À jour", "Up to date") }
+    public var updatesAvailable: String { pick("Mise à jour disponible", "Update available") }
+    public var updatesNeverChecked: String { pick("Jamais vérifié", "Never checked") }
+    /// DEBUG build, or a bundle without an EdDSA public key.
+    public var updatesUnavailable: String {
+        pick("Mises à jour indisponibles dans cette version",
+             "Updates unavailable in this build")
+    }
+    /// Running from a DMG or an external disk: Sparkle cannot replace the
+    /// bundle there.
+    public var updatesMoveToApplications: String {
+        pick("Déplacez l'application dans Applications pour la mettre à jour.",
+             "Move the app to /Applications first to update.")
+    }
+    public var updatesCheckFailed: String {
+        pick("Vérification impossible", "Update check failed")
+    }
+
+    /// "Dernière vérification 14:05".
+    public func updatesLastCheck(_ time: String) -> String {
+        pick("Dernière vérification \(time)", "Last checked \(time)")
+    }
+
     // MARK: - Notifications (wording reused from core.js STR)
 
     public var notifTargetTitle: String { pick("🎯 Objectif atteint", "🎯 Target reached") }

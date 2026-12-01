@@ -56,6 +56,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         configureNotifications()
+        // Starts Sparkle now, not on the first popover open: the daily
+        // `SUScheduledCheckInterval` check must run for a login item the user
+        // may never click. Inert in DEBUG / keyless builds.
+        _ = UpdateController.shared
     }
 
     /// The login window closing must never quit the app.

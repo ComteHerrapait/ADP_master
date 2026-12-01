@@ -56,6 +56,12 @@ struct PopoverView: View {
     @State private var showsPunches = true
     @State private var showsSettings = false
 
+    /// Sparkle-backed updater. Inert in a DEBUG build (no feed, no key), so
+    /// previews and dev runs never hit the network. `@ObservedObject`, not
+    /// `@StateObject`: the app delegate owns the single instance, the view only
+    /// observes it.
+    @ObservedObject private var updates = UpdateController.shared
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             header
@@ -793,6 +799,7 @@ struct PopoverView: View {
                     launchAtLoginRow
                     credentialRows
                     logoutRow
+                    updateRow
                     versionRow
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1027,6 +1034,83 @@ struct PopoverView: View {
                 .buttonStyle(SettingsActionButtonStyle(tint: Palette.textSecondary))
             }
         }
+    }
+
+    // MARK: - Update row (Sparkle)
+
+    /// One compact row before the version stamp: caption on the left, the
+    /// check button on the right (same quiet style as the other settings
+    /// actions), and a single status line underneath. Sparkle owns the dialogs
+    /// — nothing here opens a window of its own.
+    private var updateRow: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Text(state.strings.updatesTitle)
+                    .font(.caption)
+                    .foregroundStyle(Palette.textSecondary)
+
+                Spacer(minLength: 12)
+
+                Button {
+                    updates.checkForUpdates()
+                } label: {
+                    Text(updates.isChecking ? state.strings.updatesChecking : state.strings.updatesCheck)
+                }
+                .buttonStyle(SettingsActionButtonStyle(tint: Palette.link))
+                .disabled(!updates.isAvailable || !updates.canCheck || updates.isChecking)
+                .opacity(updates.isAvailable ? 1 : 0.55)
+            }
+
+            Text(updateStatusLine)
+                .font(.caption2)
+                .foregroundStyle(updateStatusColor)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// Status line under the button: the controller exposes a case, the text
+    /// comes from `Strings` only.
+    private var updateStatusLine: String {
+        switch updates.statusText {
+        case .unavailable:
+            return state.strings.updatesUnavailable
+        case .updateAvailable:
+            return state.strings.updatesAvailable
+        case .upToDate:
+            return state.strings.updatesUpToDate
+        case .moveToApplications:
+            return state.strings.updatesMoveToApplications
+        case .failed:
+            return state.strings.updatesCheckFailed
+        case .idle:
+            guard let date = updates.lastCheckDate else { return state.strings.updatesNeverChecked }
+            return state.strings.updatesLastCheck(Self.updateCheckStamp(date))
+        }
+    }
+
+    private var updateStatusColor: Color {
+        switch updates.statusText {
+        case .updateAvailable: return Palette.green
+        case .failed, .moveToApplications: return Palette.danger
+        case .idle, .upToDate, .unavailable: return Palette.textSecondary
+        }
+    }
+
+    /// "14:05" when the check happened today, "01/12" otherwise: the row must
+    /// stay one line in a 308 pt card.
+    private static func updateCheckStamp(_ date: Date) -> String {
+        let calendar = Calendar.current
+        let formatter = DateFormatter()
+        formatter.locale = .current
+        if calendar.isDateInToday(date) {
+            formatter.dateStyle = .none
+            formatter.timeStyle = .short
+        } else {
+            formatter.dateStyle = .short
+            formatter.timeStyle = .none
+        }
+        return formatter.string(from: date)
     }
 
     // MARK: - Version footer

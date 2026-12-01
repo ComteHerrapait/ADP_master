@@ -13,8 +13,10 @@
 		A60000000000000000000006 /* Logging.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000006 /* Logging.swift */; };
 		A60000000000000000000007 /* LoginFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000007 /* LoginFlow.swift */; };
 		A60000000000000000000008 /* PopoverView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000008 /* PopoverView.swift */; };
+		A6000000000000000000000C /* UpdateController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000017 /* UpdateController.swift */; };
 		A6000000000000000000000B /* AppIcon.icns in Resources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000015 /* AppIcon.icns */; };
 		A6000000000000000000000D /* ADPCore in Frameworks */ = {isa = PBXBuildFile; productRef = A70000000000000000000002 /* ADPCore */; };
+		A6000000000000000000000E /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = A70000000000000000000004 /* Sparkle */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -27,6 +29,7 @@
 		A50000000000000000000008 /* PopoverView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopoverView.swift; sourceTree = "<group>"; };
 		A50000000000000000000015 /* AppIcon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = AppIcon.icns; sourceTree = "<group>"; };
 		A50000000000000000000016 /* Info-Release.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Info-Release.plist"; sourceTree = "<group>"; };
+		A50000000000000000000017 /* UpdateController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateController.swift; sourceTree = "<group>"; };
 		A5000000000000000000002A /* ADPCore */ = {isa = PBXFileReference; lastKnownFileType = wrapper; path = ADPCore; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -36,6 +39,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A6000000000000000000000D /* ADPCore in Frameworks */,
+				A6000000000000000000000E /* Sparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -78,6 +82,7 @@
 				A50000000000000000000006 /* Logging.swift */,
 				A50000000000000000000007 /* LoginFlow.swift */,
 				A50000000000000000000008 /* PopoverView.swift */,
+				A50000000000000000000017 /* UpdateController.swift */,
 			);
 			path = Sources/ADPMaster;
 			sourceTree = "<group>";
@@ -116,6 +121,7 @@
 			name = ADPMaster;
 			packageProductDependencies = (
 				A70000000000000000000002 /* ADPCore */,
+				A70000000000000000000004 /* Sparkle */,
 			);
 			productName = ADPMaster;
 			productReference = A40000000000000000000001 /* ADP Master.app */;
@@ -148,6 +154,7 @@
 			mainGroup = A10000000000000000000002;
 			packageReferences = (
 				A70000000000000000000001 /* XCLocalSwiftPackageReference "ADPCore" */,
+				A70000000000000000000003 /* XCRemoteSwiftPackageReference "Sparkle" */,
 			);
 			productRefGroup = A10000000000000000000003 /* Products */;
 			projectDirPath = "";
@@ -180,6 +187,7 @@
 				A60000000000000000000006 /* Logging.swift in Sources */,
 				A60000000000000000000007 /* LoginFlow.swift in Sources */,
 				A60000000000000000000008 /* PopoverView.swift in Sources */,
+				A6000000000000000000000C /* UpdateController.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -387,10 +395,26 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		A70000000000000000000003 /* XCRemoteSwiftPackageReference "Sparkle" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sparkle-project/Sparkle";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.10.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
 		A70000000000000000000002 /* ADPCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = ADPCore;
+		};
+		A70000000000000000000004 /* Sparkle */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A70000000000000000000003 /* XCRemoteSwiftPackageReference "Sparkle" */;
+			productName = Sparkle;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
