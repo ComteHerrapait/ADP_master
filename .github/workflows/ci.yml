@@ -1,9 +1,10 @@
 name: CI
 
+# Runs on pull requests and on demand only: release.yml already runs the full
+# test + build on tags, so a direct push to main does not need a second run.
 on:
-  push:
-    branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
