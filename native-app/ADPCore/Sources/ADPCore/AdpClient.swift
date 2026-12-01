@@ -73,7 +73,6 @@ public final class AdpClient: @unchecked Sendable {
     public static let baseURLString = "https://mon.adp.com"
     public static let referer = "https://mon.adp.com/static/redbox/"
     public static let fallbackAppOid = "RDBX:2026.02"
-    public static let fallbackAssociateOID = "ldelcroix-hwx"
     public static let punchPath = "/events/time/v1/clock.punch"
     public static let versionPath = "/redboxapi/core/v1/version"
     public static let identityPath = "/redboxapi/identity/v1/self?isFuse=true"
@@ -212,14 +211,20 @@ public final class AdpClient: @unchecked Sendable {
     }
 
     /// GET /redboxapi/identity/v1/self?isFuse=true → `associateoid`.
-    /// Cached in UserDefaults under "aoid".
+    /// Cached in UserDefaults under "aoid". When the payload carries no id, the
+    /// failure is logged (message only) and `""` is returned; the empty value is
+    /// never cached, so a later call retries the lookup. Callers treat `""` as
+    /// "no usable account", which is what a failed fetch actually means.
     public func associateOID() async -> String {
         if let stored = defaults.string(forKey: AdpClient.associateOIDDefaultsKey), !stored.isEmpty {
             return stored
         }
 
         let result = await fetch(path: AdpClient.identityPath, method: "GET")
-        let resolved = AdpClient.deriveAssociateOID(fromSelfJSON: result.json) ?? AdpClient.fallbackAssociateOID
+        guard let resolved = AdpClient.deriveAssociateOID(fromSelfJSON: result.json) else {
+            AdpClient.log("[client][error] identity payload has no associateoid (HTTP \(result.status)) — account id unresolved")
+            return ""
+        }
         defaults.set(resolved, forKey: AdpClient.associateOIDDefaultsKey)
         return resolved
     }

@@ -15,8 +15,9 @@
 //        screen 1 ("remember user ID"), the same attempt fills the password only.
 //      • manual — the user types; capture-phase listeners only OBSERVE the
 //        Sign-in action (never the page's own default handling) and post the
-//        password, which is paired with `knownLogin` (the cached associateOID)
-//        so the pair can be offered for saving.
+//        password. The account id is not known yet at that point (a first run
+//        has none cached), so the pair is completed after a successful login
+//        from the resolved `aoid` and offered for saving.
 //   3. Success = main-frame navigation to host `mon.adp.com`, path prefix
 //      `/static/redbox`. Detection fires at most once per landing.
 //   4. Wait ~1.8 s for cookies to be committed, then require `EMEASMSESSION`
@@ -39,7 +40,7 @@ import WebKit
 final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegate, WKScriptMessageHandler {
 
     /// Exact ADP sign-in URL, copied verbatim from the M1 PoC (validated flow).
-    static let signInURLString = "https://online.emea.adp.com/signin/v1?APPID=MonADP&productId=2e5003de-7304-43fa-b452-8bf3b24c8cb0&returnURL=https://mon.adp.com/static/redbox/&callingAppId=MonADP&organizationId=4faa15c7-85d2-4556-9f88-871ef8ef2c1a&TARGET=-SM-https://mon.adp.com/static/redbox/"
+    static let signInURLString = "https://online.emea.adp.com/signin/v1?APPID=MonADP&productId=2e5003de-7304-43fa-b452-8bf3b24c8cb0&returnURL=https://mon.adp.com/static/redbox/&callingAppId=MonADP&TARGET=-SM-https://mon.adp.com/static/redbox/"
 
     /// How long the cookie store gets to settle after the redbox page loads.
     private static let settleDelay: TimeInterval = 1.8
@@ -80,9 +81,6 @@ final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegat
     private let keychain: KeychainStore
     private let autoLoginEnabled: Bool
     private let headlessLogin: Bool
-    /// The account's known login (cached associateOID): paired with the password
-    /// posted by the manual capture. Never logged.
-    private let knownLogin: String
     private let completion: (Bool, StoredCredential?) -> Void
 
     private var window: NSWindow?
@@ -128,14 +126,12 @@ final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegat
         keychain: KeychainStore = KeychainStore(),
         autoLoginEnabled: Bool,
         headlessLogin: Bool,
-        knownLogin: String,
         completion: @escaping (Bool, StoredCredential?) -> Void
     ) {
         self.strings = strings
         self.keychain = keychain
         self.autoLoginEnabled = autoLoginEnabled
         self.headlessLogin = headlessLogin
-        self.knownLogin = knownLogin
         self.completion = completion
         super.init()
     }
@@ -694,9 +690,9 @@ final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegat
     // MARK: - Manual credential capture
 
     /// Observation only: capture-phase click + Enter listeners post the typed
-    /// password on Sign in; it is paired with `knownLogin` here. They never
-    /// cancel the page's own default action, so its submit path (and the Bot
-    /// Manager sensors) are untouched.
+    /// password on Sign in; it is kept in memory here with an empty login. They
+    /// never cancel the page's own default action, so its submit path (and the
+    /// Bot Manager sensors) are untouched.
     private func installCredentialCapture() {
         guard let webView, !didComplete else { return }
         webView.evaluateJavaScript(LoginInjection.captureScript) { [weak self] _, error in
@@ -713,16 +709,16 @@ final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegat
                                didReceive message: WKScriptMessage) {
         guard !didComplete, message.name == Self.credentialHandlerName else { return }
         guard message.frameInfo.isMainFrame else { return }
-        guard !knownLogin.isEmpty,
-              let text = message.body as? String,
+        guard let text = message.body as? String,
               let data = text.data(using: .utf8),
               let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let password = object["password"] as? String,
               !password.isEmpty
         else { return }
 
-        // Kept in memory only; the caller offers to save it after a success.
-        capturedCredential = StoredCredential(login: knownLogin, password: password)
+        // Kept in memory only. The login is resolved by the caller after a
+        // successful login (the account id may not be cached on a first run).
+        capturedCredential = StoredCredential(login: "", password: password)
         logLine("[login] manual credential captured (in memory only)")
     }
 

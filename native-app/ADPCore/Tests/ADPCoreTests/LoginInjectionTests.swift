@@ -11,7 +11,7 @@ import JavaScriptCore
 final class LoginInjectionTests: XCTestCase {
 
     /// Shape of the real ADP account id (test-only fixture, not a secret).
-    private let login = "ldelcroix-hwx"
+    private let login = "abc123xyz"
     private let password = "pa\"ss\\word'é"
 
     // MARK: - DOM stub

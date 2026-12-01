@@ -540,17 +540,11 @@ final class AppState: ObservableObject {
         guard !isLoggingIn else { return }
 
         isLoggingIn = true
-        // The known login (cached associateOID) seeds the manual capture script:
-        // ADP's "remember user ID" cookie can land the user on a password-only
-        // screen where no username field exists to read. Never logged.
-        let cachedLogin = UserDefaults.standard.string(forKey: AdpClient.associateOIDDefaultsKey) ?? ""
-        let knownLogin = cachedLogin.isEmpty ? AdpClient.fallbackAssociateOID : cachedLogin
         let flow = LoginFlowController(
             strings: strings,
             keychain: keychain,
             autoLoginEnabled: settings.autoLoginEnabled,
-            headlessLogin: settings.headlessLogin,
-            knownLogin: knownLogin
+            headlessLogin: settings.headlessLogin
         ) { [weak self] success, credential in
             Task { @MainActor in
                 self?.loginDidFinish(success: success, capturedCredential: credential)
@@ -568,22 +562,31 @@ final class AppState: ObservableObject {
         logLine("[app] login finished success=\(success)")
         guard success else { return }
 
-        // Offer to store a manually typed pair. Nothing is saved until the user
-        // confirms. No `hasStoredCredential` gate: a stale saved password that
-        // failed the automatic attempt is exactly what a manual login replaces.
-        if let capturedCredential,
-           !capturedCredential.login.isEmpty, !capturedCredential.password.isEmpty {
-            saveCredentialOffer = capturedCredential
-            if autoSave { saveOfferedCredential() }
-        } else if autoSave {
-            logLine("[app] save requested but no credential was captured")
-        }
+        // The manual capture only knows the password. The account id comes from
+        // the identity call the first status refresh performs, so the offer is
+        // made after it — a first run has nothing cached yet.
+        let capturedPassword = capturedCredential.flatMap { $0.password.isEmpty ? nil : $0.password }
 
         Task { @MainActor in
             await refreshStatus()
             if !isSessionValid {
                 lastError = strings.noSession
             }
+
+            guard let capturedPassword else {
+                if autoSave { logLine("[app] save requested but no credential was captured") }
+                return
+            }
+            let resolved = UserDefaults.standard.string(forKey: AdpClient.associateOIDDefaultsKey) ?? ""
+            guard !resolved.isEmpty else {
+                logLine("[app] credential captured but account id unresolved")
+                return
+            }
+            // Offer to store the pair. Nothing is saved until the user confirms.
+            // No `hasStoredCredential` gate: a stale saved password that failed
+            // the automatic attempt is exactly what a manual login replaces.
+            saveCredentialOffer = StoredCredential(login: resolved, password: capturedPassword)
+            if autoSave { saveOfferedCredential() }
         }
     }
 

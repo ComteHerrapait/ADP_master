@@ -114,7 +114,7 @@ final class KeychainStoreTests: XCTestCase {
     /// keychain: one service-scoped, non-synchronizable item, with no access
     /// group and no data-protection flag (no entitlements needed).
     func testEveryQueryTargetsTheLoginKeychainItem() throws {
-        try store.save(login: "ldelcroix@adp.com", password: "s3cret")
+        try store.save(login: "user@example.com", password: "s3cret")
         _ = store.load()
         _ = store.hasStoredCredential()
         store.delete()
@@ -143,21 +143,21 @@ final class KeychainStoreTests: XCTestCase {
     // MARK: - Roundtrip
 
     func testSaveThenLoadRoundtrip() throws {
-        try store.save(login: "ldelcroix@adp.com", password: "s3cret!\"é")
+        try store.save(login: "user@example.com", password: "s3cret!\"é")
 
         let loaded = try XCTUnwrap(store.load())
-        XCTAssertEqual(loaded, StoredCredential(login: "ldelcroix@adp.com", password: "s3cret!\"é"))
-        XCTAssertEqual(fake.account, "ldelcroix@adp.com")
+        XCTAssertEqual(loaded, StoredCredential(login: "user@example.com", password: "s3cret!\"é"))
+        XCTAssertEqual(fake.account, "user@example.com")
         XCTAssertEqual(fake.passwordData, Data("s3cret!\"é".utf8))
     }
 
     func testSaveStoresNonSynchronizableLoginKeychainItem() throws {
-        try store.save(login: "ldelcroix@adp.com", password: "s3cret")
+        try store.save(login: "user@example.com", password: "s3cret")
 
         let attributes = try XCTUnwrap(fake.addedAttributes.last)
         XCTAssertEqual(attributes[kSecClass as String] as? String, kSecClassGenericPassword as String)
         XCTAssertEqual(attributes[kSecAttrService as String] as? String, KeychainStore.service)
-        XCTAssertEqual(attributes[kSecAttrAccount as String] as? String, "ldelcroix@adp.com")
+        XCTAssertEqual(attributes[kSecAttrAccount as String] as? String, "user@example.com")
         XCTAssertEqual(attributes[kSecAttrSynchronizable as String] as? Bool, false)
         // Zero-input design: no ACL (that would re-introduce a user prompt), no
         // iCloud sync, no protection class, no access group. The login-keychain
@@ -187,12 +187,12 @@ final class KeychainStoreTests: XCTestCase {
     }
 
     func testHasStoredCredentialTrueAfterSave() throws {
-        try store.save(login: "ldelcroix@adp.com", password: "s3cret")
+        try store.save(login: "user@example.com", password: "s3cret")
         XCTAssertTrue(store.hasStoredCredential())
     }
 
     func testHasStoredCredentialDoesNotRequestTheData() throws {
-        try store.save(login: "ldelcroix@adp.com", password: "s3cret")
+        try store.save(login: "user@example.com", password: "s3cret")
         XCTAssertTrue(store.hasStoredCredential())
 
         let query = try XCTUnwrap(fake.queries.last)
@@ -205,7 +205,7 @@ final class KeychainStoreTests: XCTestCase {
     // MARK: - Delete
 
     func testDeleteRemovesItem() throws {
-        try store.save(login: "ldelcroix@adp.com", password: "s3cret")
+        try store.save(login: "user@example.com", password: "s3cret")
         store.delete()
 
         XCTAssertFalse(store.hasStoredCredential())
@@ -222,8 +222,8 @@ final class KeychainStoreTests: XCTestCase {
     // MARK: - Overwrite
 
     func testSaveOverwritesExistingItemViaUpdate() throws {
-        try store.save(login: "ldelcroix@adp.com", password: "old")
-        try store.save(login: "ldelcroix@adp.com", password: "new")
+        try store.save(login: "user@example.com", password: "old")
+        try store.save(login: "user@example.com", password: "new")
 
         XCTAssertEqual(fake.updateCallQueries.count, 1)
         XCTAssertEqual(fake.addedAttributes.count, 2)
@@ -237,9 +237,9 @@ final class KeychainStoreTests: XCTestCase {
     }
 
     func testSaveRecreatesItemWhenUpdateFails() throws {
-        try store.save(login: "ldelcroix@adp.com", password: "old")
+        try store.save(login: "user@example.com", password: "old")
         fake.updateStatusOverride = errSecParam
-        try store.save(login: "ldelcroix@adp.com", password: "new")
+        try store.save(login: "user@example.com", password: "new")
 
         XCTAssertEqual(fake.updateCallQueries.count, 1)
         XCTAssertEqual(fake.deleteCalls, 1)
@@ -257,7 +257,7 @@ final class KeychainStoreTests: XCTestCase {
         )
         let failingStore = KeychainStore(api: failing)
 
-        XCTAssertThrowsError(try failingStore.save(login: "ldelcroix@adp.com", password: "s3cret")) { error in
+        XCTAssertThrowsError(try failingStore.save(login: "user@example.com", password: "s3cret")) { error in
             XCTAssertEqual(error as? KeychainError, .osStatus(errSecInteractionNotAllowed))
         }
     }

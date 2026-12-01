@@ -6,7 +6,7 @@ import XCTest
 
 final class AdpClientPureTests: XCTestCase {
 
-    private let associateOID = "ldelcroix-hwx"
+    private let associateOID = "abc123xyz"
     private let entryDateTime = "2026-11-02T12:00:00+01:00"
 
     // MARK: - Payload (background.js `punchPayload`)
@@ -136,12 +136,21 @@ final class AdpClientPureTests: XCTestCase {
 
     func testDeriveAssociateOID() {
         XCTAssertEqual(
-            AdpClient.deriveAssociateOID(fromSelfJSON: ["associateoid": "ldelcroix-hwx"]),
-            "ldelcroix-hwx"
+            AdpClient.deriveAssociateOID(fromSelfJSON: ["associateoid": "abc123xyz"]),
+            "abc123xyz"
         )
         XCTAssertNil(AdpClient.deriveAssociateOID(fromSelfJSON: [:]))
         XCTAssertNil(AdpClient.deriveAssociateOID(fromSelfJSON: nil))
-        XCTAssertEqual(AdpClient.fallbackAssociateOID, "ldelcroix-hwx")
+    }
+
+    /// No usable id leaves `associateOID()` with nothing to cache, so the
+    /// resolver must report failure for both a body without the key and a body
+    /// that is not an object at all.
+    func testDeriveAssociateOIDNilWhenPayloadHasNoIdentifier() {
+        XCTAssertNil(AdpClient.deriveAssociateOID(fromSelfJSON: ["associateoid": ""]))
+        XCTAssertNil(AdpClient.deriveAssociateOID(fromSelfJSON: ["worker": ["name": "x"]]))
+        XCTAssertNil(AdpClient.deriveAssociateOID(fromSelfJSON: "garbage"))
+        XCTAssertNil(AdpClient.deriveAssociateOID(fromSelfJSON: ["associateoid": 42]))
     }
 
     // MARK: - Paths / constants (byte-compat with the extension)
