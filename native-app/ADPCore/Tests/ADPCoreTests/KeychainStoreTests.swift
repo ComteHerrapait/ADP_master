@@ -219,6 +219,21 @@ final class KeychainStoreTests: XCTestCase {
         XCTAssertFalse(store.hasStoredCredential())
     }
 
+    /// Account-scoped delete: only the item stored under that login goes away,
+    /// so re-keying a credential (manual account-id edit) cannot leave the
+    /// stale login behind.
+    func testDeleteLoginRemovesOnlyThatAccount() throws {
+        try store.save(login: "old-login", password: "s3cret")
+
+        store.delete(login: "other-login")
+        XCTAssertEqual(fake.account, "old-login")
+        XCTAssertTrue(store.hasStoredCredential())
+
+        store.delete(login: "old-login")
+        XCTAssertNil(fake.account)
+        XCTAssertFalse(store.hasStoredCredential())
+    }
+
     // MARK: - Overwrite
 
     func testSaveOverwritesExistingItemViaUpdate() throws {

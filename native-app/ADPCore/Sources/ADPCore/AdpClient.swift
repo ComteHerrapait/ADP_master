@@ -216,7 +216,8 @@ public final class AdpClient: @unchecked Sendable {
     /// never cached, so a later call retries the lookup. Callers treat `""` as
     /// "no usable account", which is what a failed fetch actually means.
     public func associateOID() async -> String {
-        if let stored = defaults.string(forKey: AdpClient.associateOIDDefaultsKey), !stored.isEmpty {
+        let stored = storedAssociateOID()
+        if !stored.isEmpty {
             return stored
         }
 
@@ -225,8 +226,38 @@ public final class AdpClient: @unchecked Sendable {
             AdpClient.log("[client][error] identity payload has no associateoid (HTTP \(result.status)) — account id unresolved")
             return ""
         }
-        defaults.set(resolved, forKey: AdpClient.associateOIDDefaultsKey)
+        setAssociateOID(resolved)
         return resolved
+    }
+
+    // MARK: - Account id storage (settings override + /self auto-fill)
+
+    /// The stored account id, trimmed; `""` when nothing is stored.
+    /// Because `associateOID()` returns it first, a stored value always wins
+    /// over the `/self` payload — that is what makes a manual edit stick.
+    public func storedAssociateOID() -> String {
+        (defaults.string(forKey: AdpClient.associateOIDDefaultsKey) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Persists `raw` as the account id (whitespace trimmed). An empty or
+    /// whitespace-only value clears the stored one instead, so the next
+    /// `associateOID()` call resolves it again from `/self`.
+    /// Returns what was stored (`""` when cleared).
+    @discardableResult
+    public func setAssociateOID(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            clearAssociateOID()
+            return ""
+        }
+        defaults.set(trimmed, forKey: AdpClient.associateOIDDefaultsKey)
+        return trimmed
+    }
+
+    /// Forgets the stored account id (a missing value is a silent success).
+    public func clearAssociateOID() {
+        defaults.removeObject(forKey: AdpClient.associateOIDDefaultsKey)
     }
 
     // MARK: - Status

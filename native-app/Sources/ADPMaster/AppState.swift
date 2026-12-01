@@ -76,6 +76,14 @@ final class AppState: ObservableObject {
     /// `refreshCredentialPresence()` and after every save/forget.
     @Published private(set) var hasStoredCredential = false
 
+    // MARK: - Account id (the ADP `associateoid`)
+
+    /// Single published source of truth for the account id shown in Settings.
+    /// Auto-filled by the `/self` lookup the first status refresh performs, and
+    /// overridable by hand (`setAssociateOID`). Refreshed from storage after
+    /// every status probe so the auto-fill shows up without a relaunch.
+    @Published private(set) var associateOID = ""
+
     // MARK: - Private state
 
     private var loginFlow: LoginFlowController?
@@ -104,6 +112,9 @@ final class AppState: ObservableObject {
 
         // Metadata-only (no item data requested) so it is safe at launch.
         self.hasStoredCredential = self.keychain.hasStoredCredential()
+
+        // Seed the Settings row from the last stored (or auto-filled) id.
+        self.associateOID = self.client.storedAssociateOID()
 
         // Bootstrap once the app has finished launching (the menu bar item and
         // the delegate are in place by then). `start()` is idempotent, so the
@@ -200,7 +211,64 @@ final class AppState: ObservableObject {
 
         let result = await client.status()
         apply(result)
+        // `client.status()` runs the `/self` fallback, which caches the id when
+        // nothing was stored yet: publish it so the Settings row fills in
+        // without a relaunch. A value the user typed is returned by the client
+        // first and therefore never overwritten here.
+        refreshAssociateOIDFromStorage()
         logLine("[app] refresh → valid: \(result.valid) · HTTP \(result.httpStatus) · entries: \(result.entries.count)")
+    }
+
+    /// Re-reads the stored id into the published value (no network, no logging
+    /// of the value itself).
+    private func refreshAssociateOIDFromStorage() {
+        let stored = client.storedAssociateOID()
+        if stored != associateOID {
+            associateOID = stored
+        }
+    }
+
+    // MARK: - Account id (settings)
+
+    /// Persists the account id typed in Settings.
+    ///
+    /// - empty → the stored id is cleared, so the next `/self` lookup fills it
+    ///   in again (the published value follows immediately);
+    /// - non-empty → stored (a manual value always wins over `/self`), a stored
+    ///   credential is re-keyed to the new login, then the status is refreshed
+    ///   so the whole app talks to the right account.
+    ///
+    /// Only the outcome is logged, never the id.
+    func setAssociateOID(_ raw: String) {
+        let resolved = client.setAssociateOID(raw)
+        associateOID = resolved
+
+        guard !resolved.isEmpty else {
+            logLine("[app] account id cleared")
+            return
+        }
+        logLine("[app] account id updated")
+        resyncStoredCredentialLogin(to: resolved)
+
+        Task { @MainActor in
+            await refreshStatus()
+        }
+    }
+
+    /// The Keychain account IS the login, so a manually corrected id must also
+    /// become the stored credential's account, otherwise auto sign-in keeps
+    /// typing the old username. The password is read only to be written back
+    /// under the new login (never logged). The stale item is removed after the
+    /// new one exists, so a failed save leaves a usable credential behind.
+    private func resyncStoredCredentialLogin(to id: String) {
+        guard let credential = keychain.load(), credential.login != id else { return }
+        do {
+            try keychain.save(login: id, password: credential.password)
+            keychain.delete(login: credential.login)
+            logLine("[app] stored credential re-keyed to the new account id")
+        } catch {
+            logLine("[app] stored credential re-key failed: \(error)")
+        }
     }
 
     /// User-initiated refresh: if the session turns out to be dead, offer login.
@@ -569,6 +637,9 @@ final class AppState: ObservableObject {
 
         Task { @MainActor in
             await refreshStatus()
+            // Also covers the case where the refresh above was dropped because
+            // another probe was already in flight.
+            refreshAssociateOIDFromStorage()
             if !isSessionValid {
                 lastError = strings.noSession
             }
@@ -577,7 +648,7 @@ final class AppState: ObservableObject {
                 if autoSave { logLine("[app] save requested but no credential was captured") }
                 return
             }
-            let resolved = UserDefaults.standard.string(forKey: AdpClient.associateOIDDefaultsKey) ?? ""
+            let resolved = client.storedAssociateOID()
             guard !resolved.isEmpty else {
                 logLine("[app] credential captured but account id unresolved")
                 return

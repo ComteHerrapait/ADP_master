@@ -219,6 +219,16 @@ public final class KeychainStore {
             logKeychain("[keychain] delete → OSStatus \(status)")
         }
     }
+
+    /// Removes the item stored under one login only. Needed when the login
+    /// changes (the account *is* the login), so the stale item cannot win a
+    /// later lookup. A missing item is a silent success.
+    public func delete(login: String) {
+        let status = api.delete(accountQuery(login))
+        if status != errSecSuccess && status != errSecItemNotFound {
+            logKeychain("[keychain] delete → OSStatus \(status)")
+        }
+    }
 }
 
 // MARK: - Diagnostics (status only, never values)

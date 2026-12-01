@@ -145,6 +145,20 @@ public struct Strings: Equatable {
              "Could not enable. Allow ADP Master in System Settings → General → Login Items.")
     }
 
+    // MARK: - Settings: ADP account id
+
+    /// Caption of the account-id row (`associateoid` from `/self`).
+    public var associateOIDLabel: String { pick("Identifiant ADP", "ADP username") }
+    /// Placeholder while the field is empty (i.e. before the first auto-fill).
+    public var associateOIDPlaceholder: String {
+        pick("Rempli automatiquement", "Filled automatically")
+    }
+    /// One line under the row: where the value comes from, and that it is editable.
+    public var associateOIDHint: String {
+        pick("Rempli après connexion ADP — modifiable.",
+             "Filled after ADP sign-in — editable.")
+    }
+
     // MARK: - Settings: saved credentials (zero-input auto sign-in)
 
     public var autoLogin: String { pick("Connexion automatique", "Auto sign-in") }

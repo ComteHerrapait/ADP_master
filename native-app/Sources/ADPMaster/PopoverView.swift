@@ -36,6 +36,12 @@ struct PopoverView: View {
     @State private var punchTimeText = "HH:MM"
     @FocusState private var timeFieldFocused: Bool
 
+    /// Text buffer for the account-id row: edited freely, committed on submit or
+    /// when the field loses focus (never on every keystroke — each commit
+    /// triggers a status refresh).
+    @State private var associateOIDText = ""
+    @FocusState private var associateOIDFocused: Bool
+
     // MARK: - Inline settings state (absorbed from the former SettingsView)
 
     /// Window bounds are edited as text (validated) so an invalid range is
@@ -797,6 +803,7 @@ struct PopoverView: View {
                               isOn: $state.settings.lunchReminderEnabled)
 
                     launchAtLoginRow
+                    associateOIDRow
                     credentialRows
                     logoutRow
                     updateRow
@@ -952,6 +959,57 @@ struct PopoverView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+
+    // MARK: - ADP account id
+
+    /// The `associateoid` every ADP call is built with. Filled by the `/self`
+    /// lookup after a sign-in, editable by hand (a stored value always wins over
+    /// `/self`), and cleared back to auto-fill by emptying the field.
+    private var associateOIDRow: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Text(state.strings.associateOIDLabel)
+                    .font(.caption)
+                    .foregroundStyle(Palette.textSecondary)
+
+                Spacer(minLength: 12)
+
+                TextField(state.strings.associateOIDPlaceholder, text: $associateOIDText)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(.caption, design: .monospaced))
+                    .multilineTextAlignment(.trailing)
+                    .foregroundStyle(Palette.textPrimary)
+                    .frame(width: 140)
+                    .focused($associateOIDFocused)
+                    .onSubmit { commitAssociateOID() }
+            }
+            .controlSize(.small)
+
+            Text(state.strings.associateOIDHint)
+                .font(.caption2)
+                .foregroundStyle(Palette.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .onAppear { associateOIDText = state.associateOID }
+        // Publish-side updates (auto-fill from `/self`, another window) reach the
+        // buffer only while the user is not typing into it.
+        .onChange(of: state.associateOID) { _, value in
+            if !associateOIDFocused { associateOIDText = value }
+        }
+        .onChange(of: associateOIDFocused) { _, focused in
+            if !focused { commitAssociateOID() }
+        }
+    }
+
+    /// Commits the buffer; an unchanged value is a no-op (a commit refreshes).
+    private func commitAssociateOID() {
+        let trimmed = associateOIDText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed != state.associateOID else {
+            associateOIDText = trimmed
+            return
+        }
+        state.setAssociateOID(trimmed)
     }
 
     // MARK: - Saved credentials (zero-input auto sign-in)
