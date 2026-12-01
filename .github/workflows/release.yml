@@ -1,0 +1,237 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  PLIST_PATH: native-app/App/Info-Release.plist
+  APP_PATH: native-app/build/DerivedData/Build/Products/Release/ADP Master.app
+
+jobs:
+  release:
+    name: Build, sign and publish DMG
+    runs-on: macos-14
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          # Tags are needed to read the build number of the previous release.
+          fetch-depth: 0
+
+      - name: Cache SwiftPM and Xcode build output
+        uses: actions/cache@v6
+        with:
+          path: |
+            native-app/ADPCore/.build
+            native-app/build/DerivedData
+          key: ${{ runner.os }}-sm-${{ hashFiles('native-app/ADPCore/Package.resolved') }}
+          restore-keys: |
+            ${{ runner.os }}-sm-
+
+      # Fails the job unless the tag matches the app version and the build
+      # number moved forward since the previous tag.
+      - name: Version guard
+        id: version
+        run: |
+          set -euo pipefail
+
+          tag="${GITHUB_REF_NAME}"
+          case "$tag" in
+            v*) ;;
+            *) echo "::error::Tag '$tag' must start with 'v'."; exit 1 ;;
+          esac
+
+          version="${tag#v}"
+          short_version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST_PATH")"
+          build_number="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PLIST_PATH")"
+
+          echo "Tag (without 'v'):          $version"
+          echo "CFBundleShortVersionString: $short_version"
+          echo "CFBundleVersion:            $build_number"
+
+          failed=0
+
+          if [[ "$version" != "$short_version" ]]; then
+            echo "::error::Tag version '$version' does not match CFBundleShortVersionString '$short_version' in $PLIST_PATH."
+            failed=1
+          fi
+
+          if [[ ! "$version" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
+            echo "::error::Tag version '$version' is not a plain dotted number."
+            failed=1
+          fi
+
+          if [[ ! "$build_number" =~ ^[0-9]+$ ]]; then
+            echo "::error::CFBundleVersion '$build_number' is not an integer."
+            failed=1
+          fi
+
+          # Most recent reachable tag, excluding the tag being released.
+          previous_tag=""
+          while IFS= read -r candidate; do
+            [[ -z "$candidate" || "$candidate" == "$tag" ]] && continue
+            if git merge-base --is-ancestor "$candidate" HEAD; then
+              previous_tag="$candidate"
+              break
+            fi
+          done < <(git tag --list 'v*' --sort=-v:refname)
+
+          if [[ -n "$previous_tag" ]]; then
+            previous_plist="$RUNNER_TEMP/previous-Info-Release.plist"
+            if ! git show "$previous_tag:$PLIST_PATH" > "$previous_plist" 2>/dev/null; then
+              echo "::error::Cannot read $PLIST_PATH at tag '$previous_tag'."
+              failed=1
+            else
+              previous_build="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$previous_plist")"
+              echo "Previous tag:               $previous_tag"
+              echo "Previous CFBundleVersion:   $previous_build"
+              if [[ ! "$previous_build" =~ ^[0-9]+$ ]]; then
+                echo "::error::CFBundleVersion '$previous_build' at tag '$previous_tag' is not an integer."
+                failed=1
+              elif ! (( 10#$build_number > 10#$previous_build )); then
+                echo "::error::CFBundleVersion '$build_number' must be greater than $previous_build (build at tag '$previous_tag'). Bump the build in $PLIST_PATH."
+                failed=1
+              fi
+            fi
+          else
+            echo "Previous tag:               none (first release)"
+          fi
+
+          if (( failed != 0 )); then
+            exit 1
+          fi
+
+          {
+            echo "version=$version"
+            echo "build_number=$build_number"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Run ADPCore tests
+        run: |
+          set -euo pipefail
+          cd native-app/ADPCore
+          swift test
+
+      - name: Build Release app (ad-hoc signed, arm64)
+        run: |
+          set -euo pipefail
+          cd native-app
+          xcodebuild -project ADPMaster.xcodeproj -scheme ADPMaster -configuration Release \
+            -destination 'generic/platform=macOS' -derivedDataPath build/DerivedData \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGN_IDENTITY="-" -quiet build
+
+      - name: Stage DMG
+        run: |
+          set -euo pipefail
+
+          version="${{ steps.version.outputs.version }}"
+          rm -rf dist
+          mkdir -p dist/stage
+
+          cp -R "$APP_PATH" "dist/stage/ADP Master.app"
+          ln -s /Applications "dist/stage/Applications"
+
+          cat > "dist/stage/First launch.txt" <<'EOF'
+          ADP Master — first launch
+
+            xattr -dr com.apple.quarantine "/Applications/ADP Master.app"
+
+          macOS 14+, Apple Silicon. Unofficial client, not affiliated with ADP.
+          EOF
+
+          hdiutil create -volname "ADP Master" -srcfolder dist/stage -ov -format UDZO \
+            "dist/ADP-Master-$version.dmg"
+
+      # The Sparkle private key is exported by `generate_keys` and passed to
+      # sign_update through stdin ('-' key file), so it never lands on disk.
+      - name: Sign DMG with Sparkle EdDSA key
+        env:
+          SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+
+          version="${{ steps.version.outputs.version }}"
+          dmg="dist/ADP-Master-$version.dmg"
+
+          mkdir -p "$RUNNER_TEMP/sparkle"
+          curl -sSL -o "$RUNNER_TEMP/sparkle.tar.xz" \
+            "https://github.com/sparkle-project/Sparkle/releases/download/2.10.1/Sparkle-2.10.1.tar.xz"
+          tar -xJf "$RUNNER_TEMP/sparkle.tar.xz" -C "$RUNNER_TEMP/sparkle"
+
+          if [[ -z "${SPARKLE_ED_PRIVATE_KEY:-}" ]]; then
+            echo "::error::Secret SPARKLE_ED_PRIVATE_KEY is missing or empty."
+            exit 1
+          fi
+
+          if ! signature_line="$(
+            printf '%s\n' "$SPARKLE_ED_PRIVATE_KEY" \
+              | "$RUNNER_TEMP/sparkle/bin/sign_update" --ed-key-file - "$dmg"
+          )"; then
+            echo "::error::Sparkle sign_update failed; check the SPARKLE_ED_PRIVATE_KEY secret."
+            exit 1
+          fi
+
+          if [[ "$signature_line" != *'sparkle:edSignature='* || "$signature_line" != *'length='* ]]; then
+            echo "::error::sign_update did not return an EdDSA signature."
+            exit 1
+          fi
+
+          printf '%s\n' "$signature_line" > dist/signature.txt
+          echo "DMG signed."
+
+      - name: Generate appcast.xml
+        run: |
+          set -euo pipefail
+
+          version="${{ steps.version.outputs.version }}"
+          build_number="${{ steps.version.outputs.build_number }}"
+          signature_line="$(cat dist/signature.txt)"
+          pub_date="$(date -u "+%a, %d %b %Y %H:%M:%S +0000")"
+
+          cat > dist/appcast.xml <<EOF
+          <?xml version="1.0" encoding="utf-8"?>
+          <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" xmlns:dc="http://purl.org/dc/elements/1.1/">
+            <channel>
+              <title>ADP Master</title>
+              <link>https://github.com/ComteHerrapait/ADP_master/releases/latest/download/appcast.xml</link>
+              <description>ADP Master release feed</description>
+              <language>en</language>
+              <item>
+                <title>ADP Master $version</title>
+                <pubDate>$pub_date</pubDate>
+                <sparkle:version>$build_number</sparkle:version>
+                <sparkle:shortVersionString>$version</sparkle:shortVersionString>
+                <sparkle:minimumSystemVersion>14.0.0</sparkle:minimumSystemVersion>
+                <enclosure
+                  url="https://github.com/ComteHerrapait/ADP_master/releases/download/v$version/ADP-Master-$version.dmg"
+                  type="application/octet-stream"
+                  $signature_line />
+              </item>
+            </channel>
+          </rss>
+          EOF
+
+          python3 -c "import xml.etree.ElementTree as ET, sys; ET.parse(sys.argv[1])" dist/appcast.xml
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          version="${{ steps.version.outputs.version }}"
+          gh release create "v$version" \
+            "dist/ADP-Master-$version.dmg" \
+            "dist/appcast.xml" \
+            --title "ADP Master $version" \
+            --generate-notes
