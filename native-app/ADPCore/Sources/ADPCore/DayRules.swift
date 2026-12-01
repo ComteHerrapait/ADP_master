@@ -73,23 +73,13 @@ extension DayCore {
 
     // MARK: - Notifications
 
-    /// Which notifications are due (background.js `evaluateNotifications`); the
-    /// caller keeps the once-per-day gates and the posting.
-    ///   • target: clocked in and the target is reached;
-    ///   • lunch: clocked in since before the window, no break detected, and
-    ///     now ≥ window end + 30 min (a clocked-out worker is at lunch already).
-    public static func dueNotifications(
-        day: DayResult,
-        nowMinutes: Int,
-        notifyEnabled: Bool,
-        lunchReminderEnabled: Bool,
-        lunchWindowEnd: String
-    ) -> (target: Bool, lunch: Bool) {
-        guard !day.today.isEmpty else { return (false, false) }
-        let target = notifyEnabled && day.open && day.remaining <= 0
-        let lunch = lunchReminderEnabled && day.open && day.lunchDetected == nil && day.startedBeforeLunch
-            && nowMinutes >= parseHHMM(lunchWindowEnd) + 30
-        return (target, lunch)
+    /// Whether the end-of-day notification is due (background.js
+    /// `evaluateNotifications`); the caller keeps the once-per-day gate and the
+    /// posting. Due when notifications are enabled, the worker is still clocked
+    /// in (`day.open`) and the target is reached (`remaining <= 0`).
+    public static func dueNotifications(day: DayResult, notifyEnabled: Bool) -> Bool {
+        guard !day.today.isEmpty else { return false }
+        return notifyEnabled && day.open && day.remaining <= 0
     }
 
     // MARK: - Strict "HH:MM" (settings and editors)

@@ -37,12 +37,11 @@ A menu-bar app for **mon.adp.com** that makes punching the clock fast and keeps 
 - If a punch response is lost (timeout), the app checks with ADP whether it actually landed before telling you anything — **no accidental double-punches**.
 
 ### Notifications
-- 🎯 **Target reached** — a banner reminding you to punch out; clicking it opens ADP.
-- 🍽️ **Lunch reminder** — 30 min after the lunch window ends, if you're still clocked in and haven't punched a break.
-- Each fires at most once per day.
+- 🎯 **End-of-day reminder (target reached)** — a banner reminding you to punch out, on by default; clicking it opens ADP. Toggle it in the settings.
+- It fires at most once per day.
 
 ### Settings
-- Live in the popover (Réglages section): daily target (default **7h24**), minimum lunch (**45 min**), lunch window (**11:30–14:15**), language (**FR/EN**, FR default), notifications, launch at login, and the saved-credential controls (*Connexion automatique*, *Sans fenêtre (headless)*, *Oublier les identifiants*, *Enregistrer le mot de passe maintenant*, *Se déconnecter*).
+- Live in the popover (Réglages section): daily target (default **7h24**), minimum lunch (**45 min**), lunch window (**11:30–14:15**), language (**FR/EN**, FR default), end-of-day reminder, launch at login, and the saved-credential controls (*Connexion automatique*, *Sans fenêtre (headless)*, *Oublier les identifiants*, *Enregistrer le mot de passe maintenant*, *Se déconnecter*).
 - The app version (`Version 1.0 (build)`) is shown at the end of the settings section.
 - Changes apply live.
 

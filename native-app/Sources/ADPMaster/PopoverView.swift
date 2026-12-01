@@ -799,8 +799,6 @@ struct PopoverView: View {
 
                     toggleRow(state.strings.notifyLabel,
                               isOn: $state.settings.notifyEnabled)
-                    toggleRow(state.strings.lunchReminderLabel,
-                              isOn: $state.settings.lunchReminderEnabled)
 
                     launchAtLoginRow
                     associateOIDRow

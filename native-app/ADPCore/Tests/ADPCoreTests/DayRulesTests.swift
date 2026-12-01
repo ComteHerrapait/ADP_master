@@ -100,16 +100,8 @@ final class DayRulesTests: XCTestCase {
 
     // MARK: - Notifications
 
-    private func due(
-        _ day: DayResult,
-        now: Int = 900,
-        notify: Bool = true,
-        lunch: Bool = true
-    ) -> (target: Bool, lunch: Bool) {
-        DayCore.dueNotifications(
-            day: day, nowMinutes: now, notifyEnabled: notify,
-            lunchReminderEnabled: lunch, lunchWindowEnd: "14:15"
-        )
+    private func due(_ day: DayResult, notify: Bool = true) -> Bool {
+        DayCore.dueNotifications(day: day, notifyEnabled: notify)
     }
 
     /// Clocked in since 08:00 with a 45 min lunch, past the target at 17:00.
@@ -123,11 +115,11 @@ final class DayRulesTests: XCTestCase {
     func testTargetNotificationDue() {
         XCTAssertTrue(openDoneDay.open)
         XCTAssertEqual(openDoneDay.remaining, 0)
-        XCTAssertTrue(due(openDoneDay).target)
+        XCTAssertTrue(due(openDoneDay))
     }
 
     func testTargetNotificationDisabled() {
-        XCTAssertFalse(due(openDoneDay, notify: false).target)
+        XCTAssertFalse(due(openDoneDay, notify: false))
     }
 
     func testTargetNotificationNotOpen() {
@@ -137,43 +129,19 @@ final class DayRulesTests: XCTestCase {
             now: "2026-11-02T17:00:00+01:00"
         )
         XCTAssertEqual(closed.remaining, 0)
-        XCTAssertFalse(due(closed).target)
+        XCTAssertFalse(due(closed))
     }
 
-    /// Clocked in since 09:00, no break punched.
-    private var noBreakDay: DayResult {
-        Fixtures.day(["2026-11-02T09:00:00+01:00"], now: "2026-11-02T15:00:00+01:00")
-    }
-
-    func testLunchReminderAtWindowEndPlus30() {
-        XCTAssertTrue(due(noBreakDay, now: 885).lunch)  // 14:45
-        XCTAssertFalse(due(noBreakDay, now: 884).lunch) // 14:44
-    }
-
-    func testLunchReminderDisabled() {
-        XCTAssertFalse(due(noBreakDay, now: 885, lunch: false).lunch)
-    }
-
-    func testLunchReminderNotWhenLunchDetected() {
-        XCTAssertNotNil(openDoneDay.lunchDetected)
-        XCTAssertFalse(due(openDoneDay, now: 1000).lunch)
-    }
-
-    func testLunchReminderNotWhenStartedAfterWindow() {
-        let day = Fixtures.day(["2026-11-02T14:00:00+01:00"], now: "2026-11-02T15:00:00+01:00")
-        XCTAssertFalse(day.startedBeforeLunch)
-        XCTAssertFalse(due(day, now: 1000).lunch)
+    func testTargetNotificationNotBeforeTarget() {
+        let early = Fixtures.day(["2026-11-02T09:00:00+01:00"], now: "2026-11-02T10:00:00+01:00")
+        XCTAssertGreaterThan(early.remaining, 0)
+        XCTAssertFalse(due(early))
     }
 
     func testNoNotificationWhenTodayEmpty() {
-        let empty = day(worked: 500, remaining: 0, today: "")
-        let result = due(empty, now: 1000)
-        XCTAssertFalse(result.target)
-        XCTAssertFalse(result.lunch)
-        // Same day with a key: both due (proves the empty key is the only gate).
-        let keyed = due(day(worked: 500, remaining: 0), now: 1000)
-        XCTAssertTrue(keyed.target)
-        XCTAssertTrue(keyed.lunch)
+        XCTAssertFalse(due(day(worked: 500, remaining: 0, today: "")))
+        // Same day with a key: due (proves the empty key is the only gate).
+        XCTAssertTrue(due(day(worked: 500, remaining: 0)))
     }
 
     // MARK: - Strict "HH:MM"

@@ -128,8 +128,7 @@ public struct Strings: Equatable {
     public var debitCreditLabel: String { pick("Débit crédit", "Debit credit") }
     public var windowLabel: String { pick("Fenêtre déjeuner", "Lunch window") }
     public var langLabel: String { pick("Langue", "Language") }
-    public var notifyLabel: String { pick("Notifications", "Notifications") }
-    public var lunchReminderLabel: String { pick("Rappel pause déjeuner", "Lunch reminder") }
+    public var notifyLabel: String { pick("Rappel de fin de journée", "End-of-day reminder") }
     public var invalidWindow: String { pick("Fenêtre déjeuner invalide", "Invalid lunch window") }
     public var minutesShort: String { pick("min", "min") }
     public var launchAtLoginLabel: String { pick("Lancer au démarrage", "Launch at login") }
@@ -222,12 +221,6 @@ public struct Strings: Equatable {
     public func notifTargetBody(_ target: String) -> String {
         pick("\(target) travaillées — pointez pour sortir.",
              "\(target) worked — punch out now.")
-    }
-
-    public var notifLunchTitle: String { pick("🍽️ Pause déjeuner", "🍽️ Lunch break") }
-    public var notifLunchBody: String {
-        pick("Toujours pointé(e) en entrée — pensez à pointer la pause.",
-             "Still clocked in — don't forget to punch your lunch break.")
     }
 
     // MARK: - Login window

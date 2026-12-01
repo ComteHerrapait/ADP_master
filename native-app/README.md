@@ -104,12 +104,6 @@ macOS shows the notification permission prompt on first launch (logs:
   `[app] punch → ok: true`. The notification is not repeated that day (key
   `notify.target.<YYYY-MM-DD>`, delete it with
   `defaults delete dev.delcroix.adpmaster "notify.target.<date>"` to retest).
-- **Lunch reminder (🍽️)** — fires only 30 min after the lunch window end
-  (default 14:15 → 14:45), and only if the day is still clocked in with *no*
-  detected break, having started before the window. Fastest check: set the lunch
-  window to a range that ended more than 30 min ago (e.g. `08:00–08:30` while
-  clocked in since before 08:00) and wait for a tick; gate key
-  `notify.lunch.<YYYY-MM-DD>`.
 - **Launch at login** — run from the bundle, Settings → "Lancer au démarrage".
   First activation may require approval in Réglages Système → Général →
   Ouverture à la connexion; Settings shows a red line until it is granted.
@@ -216,14 +210,13 @@ a fixed white-on-blue raster cannot do.
   Stored as one JSON blob in `UserDefaults` and applied live (a blob written by an
   older version still loads: `launchAtLogin` defaults to `false`).
 - **Notifications** (UserNotifications, permission asked once at launch; denied =
-  silent no-op). Same rules as the validated extension v1 (`docs/BUSINESS-RULES.md` §4),
-  evaluated after every successful refresh, **max once per day** per kind
-  (`notify.target.<date>` / `notify.lunch.<date>` in `UserDefaults`):
+  silent no-op). Same rule as the validated extension v1 (`docs/BUSINESS-RULES.md` §4),
+  evaluated after every successful refresh, **max once per day**
+  (`notify.target.<date>` in `UserDefaults`):
 
   | Kind | Condition | Content | Actions |
   |---|---|---|---|
-  | Target reached | `notifyEnabled` && clocked in (`day.open`) && `remaining <= 0` | 🎯 Objectif atteint — `7h 24m travaillées — pointez pour sortir.` | — |
-  | Lunch reminder | `lunchReminderEnabled` && no break detected (`lunchDetected == nil`) && clocked in since before the window (`startedBeforeLunch`) && now ≥ window end + 30 min | 🍽️ Pause déjeuner — `Toujours pointé(e) en entrée — pensez à pointer la pause.` | — |
+  | End-of-day reminder (target reached) | `notifyEnabled` && clocked in (`day.open`) && `remaining <= 0` | 🎯 Objectif atteint — `7h 24m travaillées — pointez pour sortir.` | — |
 
   Notifications have no action buttons and never punch: clicking the banner
   opens `mon.adp.com` in the default browser.

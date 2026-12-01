@@ -10,7 +10,7 @@ The exact spec the Swift port (`native-app/ADPCore/Sources/ADPCore/DayCore.swift
 | Minimum lunch | 45 min | 0–600 |
 | Lunch window | 11:30–14:15 ("HH:MM") | end must be > start |
 | Language | `fr` (FR default, EN) | — |
-| Notifications / lunch reminder | on | — |
+| Notifications / end-of-day reminder | on | — |
 
 Stored in `UserDefaults` (JSON blob `adpMaster.settings.v1`, legacy-compatible decode). Applied live.
 
@@ -58,8 +58,7 @@ Notes: overnight shifts unsupported (day filter splits them). `targetMinutes = 0
 
 | Kind | Condition (ALL must hold) | Content | Actions | Gate |
 |---|---|---|---|---|
-| 🎯 Target reached | session valid + **clocked in** (`day.open`) + `remaining ≤ 0` + notifyEnabled | `{target} travaillées — pointez pour sortir.` | — | once/day: `notify.target.<YYYY-MM-DD>` |
-| 🍽️ Lunch reminder | **clocked in** (`day.open`) + no lunch detected + started before window + now ≥ windowEnd + 30 min + lunchReminderEnabled | `Toujours pointé(e) en entrée — pensez à pointer la pause.` | — | once/day: `notify.lunch.<YYYY-MM-DD>` |
+| 🎯 End-of-day reminder (target reached) | session valid + **clocked in** (`day.open`) + `remaining ≤ 0` + notifyEnabled | `{target} travaillées — pointez pour sortir.` | — | once/day: `notify.target.<YYYY-MM-DD>` |
 
 - Gates reset automatically each local day; the gate is written even if delivery fails.
 - Permission asked once at launch; denied → silent no-op. Bundle-only (no notifications under `swift run`).

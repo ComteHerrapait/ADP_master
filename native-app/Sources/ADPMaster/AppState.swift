@@ -446,32 +446,23 @@ final class AppState: ObservableObject {
     /// Once-per-day UserDefaults keys (existence is all that is checked, like
     /// the extension's `chrome.storage.local` flags).
     private static let targetNotifyPrefix = "notify.target."
-    private static let lunchNotifyPrefix = "notify.lunch."
 
     /// Verbatim port of `evaluateNotifications` (poc-extension/background.js
     /// ~427-468), called after every successful refresh.
     ///
-    /// Two independent notifications, each gated to once per local day:
-    ///   • target reached (`day.open && remaining <= 0`) → 🎯;
-    ///   • lunch reminder (no break detected, clocked in since before the
-    ///     window, now ≥ window end + 30 min) → 🍽️.
+    /// One notification: the end-of-day reminder, gated to once per local day.
+    ///   • target reached (`day.open && remaining <= 0`) → 🎯.
     /// Delivery failures are silent: a denied permission simply no-ops.
-    func evaluateNotifications(day: DayResult, now: Date = Date()) {
+    func evaluateNotifications(day: DayResult) {
         guard PunchNotification.isAvailable else { return }
         guard status?.valid == true else { return }
 
         let strings = self.strings
         let defaults = UserDefaults.standard
-        let due = DayCore.dueNotifications(
-            day: day,
-            nowMinutes: DayCore.minutesSinceMidnight(now),
-            notifyEnabled: settings.notifyEnabled,
-            lunchReminderEnabled: settings.lunchReminderEnabled,
-            lunchWindowEnd: settings.lunchWindowEnd
-        )
+        let due = DayCore.dueNotifications(day: day, notifyEnabled: settings.notifyEnabled)
 
         // Target reached: remind to punch out (background.js "Objectif atteint").
-        if due.target {
+        if due {
             let key = Self.targetNotifyPrefix + day.today
             if defaults.object(forKey: key) == nil {
                 let content = UNMutableNotificationContent()
@@ -480,25 +471,6 @@ final class AppState: ObservableObject {
                 content.sound = .default
                 post(
                     identifier: "punchOut." + day.today,
-                    content: content,
-                    gateKey: key,
-                    defaults: defaults
-                )
-            }
-        }
-
-        // Lunch reminder: 30 min after the lunch window end, still clocked in.
-        // `day.open` required: the extension's outer guard skips everything when
-        // the worker is not clocked in (a clocked-out worker is at lunch already).
-        if due.lunch {
-            let key = Self.lunchNotifyPrefix + day.today
-            if defaults.object(forKey: key) == nil {
-                let content = UNMutableNotificationContent()
-                content.title = strings.notifLunchTitle
-                content.body = strings.notifLunchBody
-                content.sound = .default
-                post(
-                    identifier: "lunchReminder." + day.today,
                     content: content,
                     gateKey: key,
                     defaults: defaults

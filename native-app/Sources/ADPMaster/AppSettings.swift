@@ -23,7 +23,6 @@ struct AppSettings: Codable, Equatable {
     /// "fr" (default) or "en".
     var lang: String
     var notifyEnabled: Bool
-    var lunchReminderEnabled: Bool
     /// Auto-fill the real ADP sign-in form with the saved Keychain credential.
     /// Off until the user stores a password (the save offer turns it on).
     var autoLoginEnabled: Bool
@@ -40,7 +39,6 @@ struct AppSettings: Codable, Equatable {
         lunchWindowEnd: "14:15",
         lang: "fr",
         notifyEnabled: true,
-        lunchReminderEnabled: true,
         autoLoginEnabled: false,
         headlessLogin: false
     )
@@ -50,7 +48,7 @@ struct AppSettings: Codable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case targetHours, targetMinutes, lunchMinutes
         case lunchWindowStart, lunchWindowEnd
-        case lang, notifyEnabled, lunchReminderEnabled
+        case lang, notifyEnabled
         case autoLoginEnabled, headlessLogin
     }
 
@@ -67,7 +65,6 @@ struct AppSettings: Codable, Equatable {
         lunchWindowEnd = try container.decode(String.self, forKey: .lunchWindowEnd)
         lang = try container.decode(String.self, forKey: .lang)
         notifyEnabled = try container.decode(Bool.self, forKey: .notifyEnabled)
-        lunchReminderEnabled = try container.decode(Bool.self, forKey: .lunchReminderEnabled)
         autoLoginEnabled = try container.decodeIfPresent(Bool.self, forKey: .autoLoginEnabled)
             ?? fallback.autoLoginEnabled
         headlessLogin = try container.decodeIfPresent(Bool.self, forKey: .headlessLogin)
@@ -83,7 +80,6 @@ struct AppSettings: Codable, Equatable {
         lunchWindowEnd: String,
         lang: String,
         notifyEnabled: Bool,
-        lunchReminderEnabled: Bool,
         autoLoginEnabled: Bool = false,
         headlessLogin: Bool = false
     ) {
@@ -94,7 +90,6 @@ struct AppSettings: Codable, Equatable {
         self.lunchWindowEnd = lunchWindowEnd
         self.lang = lang
         self.notifyEnabled = notifyEnabled
-        self.lunchReminderEnabled = lunchReminderEnabled
         self.autoLoginEnabled = autoLoginEnabled
         self.headlessLogin = headlessLogin
     }
