@@ -1,6 +1,6 @@
 # AGENTS.md — ADP Master
 
-Project: punch helper for mon.adp.com, in `/Users/l_delcroix/playground/adp_master`.
+Project: punch helper for mon.adp.com (GitHub: `ComteHerrapait/ADP_master`).
 **Read order:** `README.md` (layout + status) → `docs/PROTOCOL.md` (ADP API, source of truth) → `docs/BUSINESS-RULES.md` (time + notification rules, source of truth) → `native-app/README.md` (app architecture + milestones).
 
 ## Delegation policy (important — user directive)
@@ -11,7 +11,7 @@ Project: punch helper for mon.adp.com, in `/Users/l_delcroix/playground/adp_mast
 
 ## Hard rules
 
-- Write **only** inside this directory. `../adp_extension`, `../adp_front`, `../ReverseEngineerAnything` are read-only references.
+- Write **only** inside this directory.
 - **Never log or print the ADP password or cookie values** — names only. The password may be **stored only** in a standard macOS **login-keychain** generic-password item (`kSecClassGenericPassword`, service `ADPMaster.ADP`, account = the ADP login, `kSecAttrSynchronizable = false` so it is never iCloud-synced, no `kSecAttrAccessControl`), read **only** at auto-login injection time. Zero-input design: no biometric prompt, no LocalAuthentication — the **macOS Login Keychain ACL** is the access control (no entitlements, no access group, no provisioning profile). Because local ad-hoc signing changes the signature on every rebuild, macOS may show its standard *"… wants to use your confidential information"* prompt once after a rebuild — click **Always Allow**.
 - **Signing is local ad-hoc** ("Sign to Run Locally"): `CODE_SIGN_IDENTITY = "-"`, `CODE_SIGN_STYLE = Manual`, **no** `DEVELOPMENT_TEAM`, no Apple ID, no provisioning profile and no 7-day expiry. The app must run from `/Applications/ADP Master.app` for UserNotifications and `SMAppService` (launch at login) to work.
 - **Always bump the app version with any app change** (code, UI, project or behavior; docs-only commits excluded). In `native-app/App/Info-Release.plist`, increment `CFBundleVersion` (build) by 1 in the same commit, and bump `CFBundleShortVersionString` for a user-visible fix/feature (`1.0` → `1.0.1`, feature → `1.1`). Rebuild and deploy so the Settings footer (`Version <short> (<build>)`) identifies the running build.
@@ -26,5 +26,4 @@ Project: punch helper for mon.adp.com, in `/Users/l_delcroix/playground/adp_mast
 - `README.md` — entry point: file map, commands, status, security.
 - `docs/PROTOCOL.md` — reverse-engineered ADP API (source of truth).
 - `docs/BUSINESS-RULES.md` — time computation + notification rules (source of truth).
-- `docs/01-tooling-review.md`, `docs/03-design.md` — archival history.
 - `native-app/` — the native macOS app (Xcode project `ADPMaster.xcodeproj` + local `ADPCore` Swift package in `native-app/ADPCore/` (`cd native-app/ADPCore && swift test`, or ⌘U on scheme `ADPMaster`); build/run in `native-app/README.md`).

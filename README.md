@@ -4,7 +4,22 @@ A menu-bar app for **mon.adp.com** that makes punching the clock fast and keeps 
 
 ---
 
-## 1. What it does
+## 1. Install
+
+- **Requirements**: macOS 14 or later, Apple Silicon.
+- Download the `.dmg` from the **latest GitHub release**, open it, and drag **ADP Master.app** to `/Applications`.
+- First launch only — the app is **ad-hoc signed and not notarized**, so clear the quarantine flag once:
+
+  ```bash
+  xattr -dr com.apple.quarantine "/Applications/ADP Master.app"
+  ```
+
+- The app checks for updates daily and can update itself from the *Check for updates* row in its settings.
+- **Unofficial client**: not affiliated with or endorsed by ADP — use at your own risk.
+
+---
+
+## 2. What it does
 
 ### Menu bar
 - Always shows your **remaining time** (`3h12`, `45m`, `OK` when the target is reached, `!` when logged out), with a status glyph that follows your progress (clock while grinding → checkmark within ±15 min of the target → overtime clock once you're past it), next to a `Synchro HH:MM` stamp telling you when ADP was last contacted.
@@ -39,7 +54,7 @@ A menu-bar app for **mon.adp.com** that makes punching the clock fast and keeps 
 
 ---
 
-## 2. Usage
+## 3. Usage
 
 ### Build & test
 
@@ -51,7 +66,7 @@ xcodebuild -project ADPMaster.xcodeproj -scheme ADPMaster -configuration Release
 # or: ./deploy.sh   (same Release build, then installs to /Applications and relaunches)
 ```
 
-### Install (first time)
+### Install from source (first time)
 
 ```bash
 cd native-app
@@ -76,7 +91,7 @@ Quit the app from the popover footer (⏻).
 
 ---
 
-## 3. Technical
+## 4. Technical
 
 ### Stack
 - **Swift + SwiftUI + AppKit**, built as an **Xcode project** (`native-app/ADPMaster.xcodeproj`): one app target `ADPMaster`, with `ADPCore` as a **local Swift package** in `native-app/ADPCore/` (owns the unit tests: `cd native-app/ADPCore && swift test`, or ⌘U on scheme `ADPMaster`).

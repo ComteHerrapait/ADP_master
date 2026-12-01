@@ -103,7 +103,7 @@ macOS shows the notification permission prompt on first launch (logs:
   on the following tick, and the log shows `[notif] action: PUNCH` then
   `[app] punch → ok: true`. The notification is not repeated that day (key
   `notify.target.<YYYY-MM-DD>`, delete it with
-  `defaults delete com.legallais.adpmaster "notify.target.<date>"` to retest).
+  `defaults delete dev.delcroix.adpmaster "notify.target.<date>"` to retest).
 - **Lunch reminder (🍽️)** — fires only 30 min after the lunch window end
   (default 14:15 → 14:45), and only if the day is still clocked in with *no*
   detected break, having started before the window. Fastest check: set the lunch

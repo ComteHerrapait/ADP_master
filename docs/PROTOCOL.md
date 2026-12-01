@@ -6,11 +6,11 @@ Last verified: 2026-11-02 (live session). French/EMEA stack: sign-in host `onlin
 
 | Constant | Value |
 |---|---|
-| Username / associateOID | `ldelcroix-hwx` |
-| Organization | `4faa15c7-85d2-4556-9f88-871ef8ef2c1a` (Legallais) |
+| Username / associateOID | `abc123xyz` |
+| Organization | `<ORG_UUID>` (ADP organization UUID, discovered at runtime) |
 | Product | `2e5003de-7304-43fa-b452-8bf3b24c8cb0` |
 | Auth | `PASSWORD_ONLY`, realm `ESI`, apps `["LSPRH","RDBX"]` |
-| Sign-in URL | `https://online.emea.adp.com/signin/v1?APPID=MonADP&productId=2e5003de-7304-43fa-b452-8bf3b24c8cb0&returnURL=https://mon.adp.com/static/redbox/&callingAppId=MonADP&organizationId=4faa15c7-85d2-4556-9f88-871ef8ef2c1a&TARGET=-SM-https://mon.adp.com/static/redbox/` |
+| Sign-in URL | `https://online.emea.adp.com/signin/v1?APPID=MonADP&productId=2e5003de-7304-43fa-b452-8bf3b24c8cb0&returnURL=https://mon.adp.com/static/redbox/&callingAppId=MonADP&organizationId=<ORG_UUID>&TARGET=-SM-https://mon.adp.com/static/redbox/` |
 
 ## 2. Sign-in (in a real browser engine only)
 
@@ -59,7 +59,7 @@ POST https://mon.adp.com/events/time/v1/clock.punch
   "originator":{"deviceID":"MyADP"},
   "data":{
     "transform":{"clockEntry":{"entryDateTime":"2026-11-02T12:00:00+01:00"}},
-    "eventContext":{"associateOID":"ldelcroix-hwx"}},
+    "eventContext":{"associateOID":"abc123xyz"}},
   "serviceCategoryCode":{"codeValue":"time"},
   "eventNameCode":{"codeValue":"clock.punch,clockOffline.punch,crewClock.punch"}}]}
 ```
@@ -72,13 +72,13 @@ POST https://mon.adp.com/events/time/v1/clock.punch
 
 | Endpoint | Returns |
 |---|---|
-| `GET /time/v2/workers/ldelcroix-hwx/clock-entries` | `{"clockEntries":[{"entryDateTime":"…","actionCode":{…}}]}` chronological. **Session check = any JSON 200.** |
-| `GET /redboxapi/identity/v1/self?isFuse=true` | `associateoid` (fallback `ldelcroix-hwx`) |
+| `GET /time/v2/workers/abc123xyz/clock-entries` | `{"clockEntries":[{"entryDateTime":"…","actionCode":{…}}]}` chronological. **Session check = any JSON 200.** |
+| `GET /redboxapi/identity/v1/self?isFuse=true` | `associateoid` |
 | `GET /redboxapi/core/v1/version` | `{"ui":{"version":"2026.02.2.2"}}` |
 | `GET /core/v1/user-profile` | entitlement graph (session check: resp.ok) |
-| `GET /time/v2/workers/ldelcroix-hwx/time-cards` | time cards — not yet captured |
-| `GET /time/v3/workers/ldelcroix-hwx/time-off-balances` | Leave/time-off balances (used since 2026-11). `timeOffBalances[].timeOffPolicyBalances[].{timeOffPolicyCode{codeValue,longName,shortName}, policyBalances[].{totalQuantity{quantityValue,unitTimeCode.codeValue} \| totalTime{timeValue,nameCode.codeValue}, balanceTypeCode.codeValue}}` (`available`/`earned`/`taken`). "Débit crédit" = policy `MOB120`, `totalTime` e.g. `"08:04"` `hour` (may be negative); the client matches it by name (case/diacritic-insensitive "debit"/"credit", fallback `MOB120`), takes the `available` balance and shows it signed ("+08:04" / "-03:15") in the popover. Policy names are logged for diagnostics — names only, never cookies/tokens. |
-| `GET /time/v3/workers/ldelcroix-hwx/time-off-requests` | leave requests — out of scope |
+| `GET /time/v2/workers/abc123xyz/time-cards` | time cards — not yet captured |
+| `GET /time/v3/workers/abc123xyz/time-off-balances` | Leave/time-off balances (used since 2026-11). `timeOffBalances[].timeOffPolicyBalances[].{timeOffPolicyCode{codeValue,longName,shortName}, policyBalances[].{totalQuantity{quantityValue,unitTimeCode.codeValue} \| totalTime{timeValue,nameCode.codeValue}, balanceTypeCode.codeValue}}` (`available`/`earned`/`taken`). "Débit crédit" = policy `MOB120`, `totalTime` e.g. `"08:04"` `hour` (may be negative); the client matches it by name (case/diacritic-insensitive "debit"/"credit", fallback `MOB120`), takes the `available` balance and shows it signed ("+08:04" / "-03:15") in the popover. Policy names are logged for diagnostics — names only, never cookies/tokens. |
+| `GET /time/v3/workers/abc123xyz/time-off-requests` | leave requests — out of scope |
 
 ## 6. Observed data rules
 

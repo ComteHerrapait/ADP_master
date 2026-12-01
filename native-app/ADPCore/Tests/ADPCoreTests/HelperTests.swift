@@ -100,7 +100,7 @@ final class HelperTests: XCTestCase {
     }
 
     func testLocalISOConvertsInstantToLocalDigits() {
-        // Bug fixed in adp_front: local digits + local offset, never UTC digits.
+        // Regression: local digits + local offset, never UTC digits.
         let date = Fixtures.date("2026-11-02T00:30:00Z")
         XCTAssertEqual(
             DayCore.localISO(date: date, calendar: Fixtures.calendar, timeZone: Fixtures.paris),

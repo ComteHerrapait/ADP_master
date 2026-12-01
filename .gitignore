@@ -14,3 +14,9 @@ native-app/build/
 .air/**
 # Xcode per-user state
 xcuserdata/
+
+# Local agent config (never commit)
+opencode.jsonc
+
+# Release images
+*.dmg

@@ -324,7 +324,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.legallais.adpmaster;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.delcroix.adpmaster;
 				PRODUCT_MODULE_NAME = ADPMaster;
 				PRODUCT_NAME = "ADP Master";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -349,7 +349,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.legallais.adpmaster;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.delcroix.adpmaster;
 				PRODUCT_MODULE_NAME = ADPMaster;
 				PRODUCT_NAME = "ADP Master";
 				PROVISIONING_PROFILE_SPECIFIER = "";
