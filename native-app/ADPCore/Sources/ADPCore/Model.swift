@@ -6,33 +6,24 @@
 import Foundation
 
 /// User-tunable day settings. Defaults are the validated extension values
-/// (`core.js` DEFAULTS: 7h24 target, 45 min lunch, window 11:30–14:15).
+/// (`core.js` DEFAULTS: 7h24 target, 45 min lunch). The lunch window is no
+/// longer tunable: it is a fixed constant in `DayCore` (11:30–14:15).
 public struct DaySettings: Equatable, Sendable {
     public var targetMinutes: Int
     public var lunchMinutes: Int
-    /// "HH:MM" local time.
-    public var lunchWindowStart: String
-    /// "HH:MM" local time.
-    public var lunchWindowEnd: String
 
     public init(
         targetMinutes: Int,
-        lunchMinutes: Int,
-        lunchWindowStart: String,
-        lunchWindowEnd: String
+        lunchMinutes: Int
     ) {
         self.targetMinutes = targetMinutes
         self.lunchMinutes = lunchMinutes
-        self.lunchWindowStart = lunchWindowStart
-        self.lunchWindowEnd = lunchWindowEnd
     }
 
-    /// 444 min (7h24), 45 min lunch, 11:30–14:15.
+    /// 444 min (7h24), 45 min lunch.
     public static let defaults = DaySettings(
         targetMinutes: 444,
-        lunchMinutes: 45,
-        lunchWindowStart: "11:30",
-        lunchWindowEnd: "14:15"
+        lunchMinutes: 45
     )
 }
 

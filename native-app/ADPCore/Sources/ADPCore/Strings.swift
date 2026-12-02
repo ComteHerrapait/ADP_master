@@ -126,10 +126,8 @@ public struct Strings: Equatable {
     public var virtualLunch: String { pick("Pause auto", "Auto break") }
     /// Balance row label in the popover ("débit/crédit" in ADP's own wording).
     public var debitCreditLabel: String { pick("Débit crédit", "Debit credit") }
-    public var windowLabel: String { pick("Fenêtre déjeuner", "Lunch window") }
     public var langLabel: String { pick("Langue", "Language") }
     public var notifyLabel: String { pick("Rappel de fin de journée", "End-of-day reminder") }
-    public var invalidWindow: String { pick("Fenêtre déjeuner invalide", "Invalid lunch window") }
     public var minutesShort: String { pick("min", "min") }
     public var launchAtLoginLabel: String { pick("Lancer au démarrage", "Launch at login") }
     /// Shown instead of the toggle's help when the executable is not bundled:

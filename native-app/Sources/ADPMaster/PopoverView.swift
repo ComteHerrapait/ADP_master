@@ -44,12 +44,6 @@ struct PopoverView: View {
 
     // MARK: - Inline settings state (absorbed from the former SettingsView)
 
-    /// Window bounds are edited as text (validated) so an invalid range is
-    /// rejected instead of silently clamped.
-    @State private var windowStart = ""
-    @State private var windowEnd = ""
-    @State private var showsWindowError = false
-
     /// Mirror of `SMAppService.mainApp.status` (the system is the source of
     /// truth; nothing is persisted). Refreshed by `syncLaunchAtLogin()`.
     @State private var launchAtLogin = false
@@ -437,8 +431,8 @@ struct PopoverView: View {
         guard day.lunchDetected == nil, state.settings.lunchMinutes > 0 else { return nil }
 
         let now = DayCore.minutesSinceMidnight(Date())
-        let windowEnd = DayCore.parseHHMM(state.settings.lunchWindowEnd)
-        let anticipation = day.open && day.startedBeforeLunch && now < windowEnd
+        let anticipation = day.open && day.startedBeforeLunch
+            && now < DayCore.lunchEndMinutes
         guard day.lunchAdjust > 0 || anticipation else { return nil }
 
         let blockStart = 12 * 60
@@ -787,14 +781,6 @@ struct PopoverView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     targetRow
                     lunchMinutesRow
-                    windowRow
-
-                    if showsWindowError {
-                        Text(state.strings.invalidWindow)
-                            .font(.caption)
-                            .foregroundStyle(Palette.danger)
-                    }
-
                     langRow
 
                     toggleRow(state.strings.notifyLabel,
@@ -812,13 +798,8 @@ struct PopoverView: View {
             }
         }
         .onAppear {
-            syncWindowFields()
             syncLaunchAtLogin()
         }
-        .onChange(of: windowStart) { _, _ in validateWindow(showError: false) }
-        .onChange(of: windowEnd) { _, _ in validateWindow(showError: false) }
-        .onChange(of: state.settings.lunchWindowStart) { _, _ in syncWindowFields() }
-        .onChange(of: state.settings.lunchWindowEnd) { _, _ in syncWindowFields() }
     }
 
     /// System Settings-style row: caption label pinned to the leading edge,
@@ -885,36 +866,6 @@ struct PopoverView: View {
             }
         }
         .controlSize(.small)
-    }
-
-    private var windowRow: some View {
-        HStack(spacing: 6) {
-            Text(state.strings.windowLabel)
-                .font(.caption)
-                .foregroundStyle(Palette.textSecondary)
-
-            Spacer(minLength: 4)
-
-            TextField("", text: $windowStart)
-                .textFieldStyle(.roundedBorder)
-                .font(.system(.caption, design: .monospaced))
-                .multilineTextAlignment(.center)
-                .foregroundStyle(Palette.textPrimary)
-                .frame(width: 52)
-                .onSubmit { validateWindow(showError: true) }
-
-            Text("–")
-                .font(.caption)
-                .foregroundStyle(Palette.textSecondary)
-
-            TextField("", text: $windowEnd)
-                .textFieldStyle(.roundedBorder)
-                .font(.system(.caption, design: .monospaced))
-                .multilineTextAlignment(.center)
-                .foregroundStyle(Palette.textPrimary)
-                .frame(width: 52)
-                .onSubmit { validateWindow(showError: true) }
-        }
     }
 
     private var langRow: some View {
@@ -1246,27 +1197,6 @@ struct PopoverView: View {
         if status == .requiresApproval {
             launchAtLoginError = state.strings.launchAtLoginError
         }
-    }
-
-    // MARK: - Window validation
-
-    private func syncWindowFields() {
-        windowStart = state.settings.lunchWindowStart
-        windowEnd = state.settings.lunchWindowEnd
-    }
-
-    /// Persists only a valid, strictly increasing window. `showError` is true on
-    /// submit (explicit rejection); typing stays silent until the text parses.
-    private func validateWindow(showError: Bool) {
-        guard let window = DayCore.lunchWindow(start: windowStart, end: windowEnd) else {
-            if showError { showsWindowError = true }
-            return
-        }
-
-        showsWindowError = false
-        // `AppState.settings.didSet` already skips unchanged values.
-        state.settings.lunchWindowStart = window.start
-        state.settings.lunchWindowEnd = window.end
     }
 
     // MARK: - Footer

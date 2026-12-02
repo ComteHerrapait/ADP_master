@@ -12,6 +12,13 @@ import Foundation
 
 public enum DayCore {
 
+    // MARK: - Lunch window (fixed, no longer user-tunable)
+
+    /// 690 min = 11:30 — start of the lunch window.
+    public static let lunchStartMinutes = 690
+    /// 855 min = 14:15 — end of the lunch window.
+    public static let lunchEndMinutes = 855
+
     // MARK: - Small helpers
 
     /// `pad(n)` in core.js — two digits, no truncation.
@@ -166,8 +173,8 @@ public enum DayCore {
             worked += wrapMinutes(nowMinutes - start)
         }
 
-        let ls = parseHHMM(settings.lunchWindowStart)
-        let le = parseHHMM(settings.lunchWindowEnd)
+        let ls = lunchStartMinutes
+        let le = lunchEndMinutes
         func inWindow(_ t: Int) -> Bool { t >= ls && t <= le }
 
         // Lunch = longest out→in gap touching the window. Scans out indices

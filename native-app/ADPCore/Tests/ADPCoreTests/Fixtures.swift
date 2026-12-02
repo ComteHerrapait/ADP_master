@@ -27,7 +27,7 @@ enum Fixtures {
         isos.map { ClockEntry(entryDateTime: $0) }
     }
 
-    /// Runs `computeDay` with the validated defaults (444 / 45 / 11:30–14:15).
+    /// Runs `computeDay` with the validated defaults (444 / 45; window is fixed).
     static func day(_ isos: [String], now: String, settings: DaySettings = .defaults) -> DayResult {
         DayCore.computeDay(
             entries: entries(isos),

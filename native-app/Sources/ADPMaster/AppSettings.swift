@@ -1,8 +1,8 @@
 // AppSettings.swift — user-tunable settings, persisted as one JSON blob in UserDefaults.
 //
 // Defaults mirror poc-extension/core.js DEFAULTS (7h24 target, 45 min lunch,
-// window 11:30–14:15, French UI), which in turn mirror the validated business
-// rules in HANDOFF.md §3.
+// French UI), which in turn mirror the validated business rules in HANDOFF.md §3.
+// The lunch window is not a setting: it is fixed at 11:30–14:15 in `DayCore`.
 //
 // Persistence is funnelled through `SettingsStore` only: views never touch
 // UserDefaults directly, so load/save stays in one place.
@@ -16,10 +16,6 @@ struct AppSettings: Codable, Equatable {
     var targetHours: Int
     var targetMinutes: Int
     var lunchMinutes: Int
-    /// "HH:MM" local time.
-    var lunchWindowStart: String
-    /// "HH:MM" local time.
-    var lunchWindowEnd: String
     /// "fr" (default) or "en".
     var lang: String
     var notifyEnabled: Bool
@@ -35,8 +31,6 @@ struct AppSettings: Codable, Equatable {
         targetHours: 7,
         targetMinutes: 24,
         lunchMinutes: 45,
-        lunchWindowStart: "11:30",
-        lunchWindowEnd: "14:15",
         lang: "fr",
         notifyEnabled: true,
         autoLoginEnabled: false,
@@ -45,9 +39,10 @@ struct AppSettings: Codable, Equatable {
 
     // MARK: - Coding (legacy-compatible)
 
+    /// Blobs written by older versions still carry the two lunch-window keys:
+    /// `Codable` ignores unknown keys, so they decode fine and are dropped.
     private enum CodingKeys: String, CodingKey {
         case targetHours, targetMinutes, lunchMinutes
-        case lunchWindowStart, lunchWindowEnd
         case lang, notifyEnabled
         case autoLoginEnabled, headlessLogin
     }
@@ -61,8 +56,6 @@ struct AppSettings: Codable, Equatable {
         targetHours = try container.decode(Int.self, forKey: .targetHours)
         targetMinutes = try container.decode(Int.self, forKey: .targetMinutes)
         lunchMinutes = try container.decode(Int.self, forKey: .lunchMinutes)
-        lunchWindowStart = try container.decode(String.self, forKey: .lunchWindowStart)
-        lunchWindowEnd = try container.decode(String.self, forKey: .lunchWindowEnd)
         lang = try container.decode(String.self, forKey: .lang)
         notifyEnabled = try container.decode(Bool.self, forKey: .notifyEnabled)
         autoLoginEnabled = try container.decodeIfPresent(Bool.self, forKey: .autoLoginEnabled)
@@ -76,8 +69,6 @@ struct AppSettings: Codable, Equatable {
         targetHours: Int,
         targetMinutes: Int,
         lunchMinutes: Int,
-        lunchWindowStart: String,
-        lunchWindowEnd: String,
         lang: String,
         notifyEnabled: Bool,
         autoLoginEnabled: Bool = false,
@@ -86,8 +77,6 @@ struct AppSettings: Codable, Equatable {
         self.targetHours = targetHours
         self.targetMinutes = targetMinutes
         self.lunchMinutes = lunchMinutes
-        self.lunchWindowStart = lunchWindowStart
-        self.lunchWindowEnd = lunchWindowEnd
         self.lang = lang
         self.notifyEnabled = notifyEnabled
         self.autoLoginEnabled = autoLoginEnabled
@@ -98,9 +87,7 @@ struct AppSettings: Codable, Equatable {
     var daySettings: DaySettings {
         DaySettings(
             targetMinutes: targetHours * 60 + targetMinutes,
-            lunchMinutes: lunchMinutes,
-            lunchWindowStart: lunchWindowStart,
-            lunchWindowEnd: lunchWindowEnd
+            lunchMinutes: lunchMinutes
         )
     }
 
@@ -112,14 +99,6 @@ struct AppSettings: Codable, Equatable {
         copy.targetMinutes = min(max(targetMinutes, 0), 59)
         copy.lunchMinutes = min(max(lunchMinutes, 0), 600)
         copy.lang = (lang == "en") ? "en" : "fr"
-
-        if let window = DayCore.lunchWindow(start: lunchWindowStart, end: lunchWindowEnd) {
-            copy.lunchWindowStart = window.start
-            copy.lunchWindowEnd = window.end
-        } else {
-            copy.lunchWindowStart = AppSettings.default.lunchWindowStart
-            copy.lunchWindowEnd = AppSettings.default.lunchWindowEnd
-        }
         return copy
     }
 }

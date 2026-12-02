@@ -214,9 +214,7 @@ final class DayCoreTests: XCTestCase {
     func testZeroTargetAndZeroLunch() {
         let settings = DaySettings(
             targetMinutes: 0,
-            lunchMinutes: 0,
-            lunchWindowStart: "11:30",
-            lunchWindowEnd: "14:15"
+            lunchMinutes: 0
         )
         let day = Fixtures.day(
             ["2026-11-02T09:00:00+01:00", "2026-11-02T10:00:00+01:00"],

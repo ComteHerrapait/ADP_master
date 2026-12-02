@@ -8,9 +8,10 @@ The exact spec the Swift port (`native-app/ADPCore/Sources/ADPCore/DayCore.swift
 |---|---|---|
 | Daily target | 7h24 = 444 min (stored h + min) | h 0–23, min 0–59 |
 | Minimum lunch | 45 min | 0–600 |
-| Lunch window | 11:30–14:15 ("HH:MM") | end must be > start |
 | Language | `fr` (FR default, EN) | — |
 | Notifications / end-of-day reminder | on | — |
+
+The lunch window is **not** a setting: it is fixed at **11:30–14:15** in `DayCore` (`lunchStartMinutes` / `lunchEndMinutes`).
 
 Stored in `UserDefaults` (JSON blob `adpMaster.settings.v1`, legacy-compatible decode). Applied live.
 
@@ -23,18 +24,18 @@ Inputs: `entries` = chronological ISO strings from `clock-entries`; `now`; setti
 | Filter | keep entries whose local date key == today (from `now`); sort by ISO string |
 | Pairs | i = 0, 2, 4… : duration = t[i+1] − t[i], **if negative add 1440** (24h wrap); sum → worked |
 | Open period | odd count → open, last punch → now (with wrap) added to worked |
-| Lunch detect | only if count ≥ 3: scan gaps at indices **1, 3, 5, … < count−1** (out → next in); gap counts if its start **or** end is in [windowStart, windowEnd] (inclusive); `lunchDetected` = longest such gap |
+| Lunch detect | only if count ≥ 3: scan gaps at indices **1, 3, 5, … < count−1** (out → next in); gap counts if its start **or** end is in the fixed window [690, 855] = [11:30, 14:15] (inclusive); `lunchDetected` = longest such gap |
 | Short lunch | if `lunchDetected < lunchMinutes` → `lunchAdjust = lunchMinutes − lunchDetected` |
-| No lunch | if none detected AND day started before window (`t[0] < windowStart`): closed day (even count) with last ≥ windowEnd → adjust += lunchMinutes; open day with now ≥ windowEnd → adjust += lunchMinutes |
+| No lunch | if none detected AND day started before 11:30 (`t[0] < 690`): closed day (even count) with last ≥ 14:15 (855) → adjust += lunchMinutes; open day with now ≥ 855 → adjust += lunchMinutes |
 | Worked | `max(0, worked − lunchAdjust)` |
 | Remaining | `max(0, target − worked)` |
 | Next action | count even → `"in"`, odd → `"out"` |
-| Anticipated lunch | open + no lunch + started before window + now < windowEnd → suggestion adds lunchMinutes |
+| Anticipated lunch | open + no lunch + started before 11:30 + now < 14:15 (855) → suggestion adds lunchMinutes |
 | Suggested punch-out | open + remaining > 0 → `now + remaining + anticipatedLunch` (minutes since midnight, may exceed 1440 — render wrapped) |
 
-Scenarios pinned by tests: normal day, short lunch, no-lunch full day, open morning (anticipates lunch), open afternoon with lunch done, half-day, afternoon-only, target reached, multi-day filter, open no-lunch past window end, 24h wrap arithmetic, zero target. The end-of-day suggestion is pinned separately in `native-app/ADPCore/Tests/ADPCoreTests/EndOfDayTests.swift`: open morning no lunch (anticipates +45), open no-lunch past window end (deduction already in worked — no double count), open short lunch before/after the window end, open normal lunch, afternoon-only. All six passed against the port unchanged.
+Scenarios pinned by tests: normal day, short lunch, no-lunch full day, open morning (anticipates lunch), open afternoon with lunch done, half-day, afternoon-only, target reached, multi-day filter, open no-lunch past 14:15, 24h wrap arithmetic, zero target. The end-of-day suggestion is pinned separately in `native-app/ADPCore/Tests/ADPCoreTests/EndOfDayTests.swift`: open morning no lunch (anticipates +45), open no-lunch past 14:15 (deduction already in worked — no double count), open short lunch before/after 14:15, open normal lunch, afternoon-only. All six passed against the port unchanged.
 
-Notes: overnight shifts unsupported (day filter splits them). `targetMinutes = 0` allowed (remaining = 0 immediately when worked ≥ 0). `suggestedClockOut` adds the lunch **exactly once**: either as `anticipatedLunch` (morning, before the window end) or already inside `lunchAdjust` (past the window end) — never both.
+Notes: overnight shifts unsupported (day filter splits them). `targetMinutes = 0` allowed (remaining = 0 immediately when worked ≥ 0). `suggestedClockOut` adds the lunch **exactly once**: either as `anticipatedLunch` (morning, before 14:15) or already inside `lunchAdjust` (past 14:15) — never both.
 
 ## 3. Punch rules
 

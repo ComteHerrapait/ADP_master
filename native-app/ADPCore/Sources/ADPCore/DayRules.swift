@@ -101,8 +101,8 @@ extension DayCore {
         return hours * 60 + minutes
     }
 
-    /// A valid, strictly increasing lunch window reformatted "HH:MM", else nil.
-    public static func lunchWindow(start: String, end: String) -> (start: String, end: String)? {
+    /// A valid, strictly increasing HH:MM range reformatted "HH:MM", else nil.
+    public static func strictRange(start: String, end: String) -> (start: String, end: String)? {
         guard let s = parseStrictHHMM(start),
               let e = parseStrictHHMM(end),
               e > s

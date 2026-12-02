@@ -198,8 +198,7 @@ a fixed white-on-blue raster cannot do.
   values) on every click/Enter to diagnose matching failures live.
 - **Settings** now live **inline in the popover** (collapsed "Réglages"
   disclosure above the footer — there is no separate Settings window): daily
-  target (h + min, shows `7h 24m`), minimum lunch, lunch window (`HH:MM`,
-  rejected when the end is not after the start), language FR/EN, notifications
+  target (h + min, shows `7h 24m`), minimum lunch, language FR/EN, notifications
   (both live since M4), launch at login, and the saved-credential controls:
   *Connexion automatique* (enabled only while a password is stored), *Sans
   fenêtre (headless)*, *Oublier les identifiants*, *Enregistrer le mot de passe
