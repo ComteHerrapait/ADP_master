@@ -1,13 +1,12 @@
 // Model.swift — value types shared by the day computation and the API client.
 //
-// Mirrors the shapes used by poc-extension/core.js so the Swift port can stay
-// literally equivalent to the unit-tested JavaScript behaviour.
+// No behaviour and no dependencies: the day computation and the network client
+// exchange only these types.
 
 import Foundation
 
-/// User-tunable day settings. Defaults are the validated extension values
-/// (`core.js` DEFAULTS: 7h24 target, 45 min lunch). The lunch window is no
-/// longer tunable: it is a fixed constant in `DayCore` (11:30–14:15).
+/// User-tunable day settings. Defaults: 7h24 target, 45 min lunch. The lunch
+/// window is not tunable: it is a fixed constant in `DayCore` (11:30–14:15).
 public struct DaySettings: Equatable, Sendable {
     public var targetMinutes: Int
     public var lunchMinutes: Int
@@ -28,7 +27,7 @@ public struct DaySettings: Equatable, Sendable {
 }
 
 /// One punch as returned by `GET /time/v2/workers/{aoid}/clock-entries`.
-/// The raw ISO string is kept verbatim because core.js sorts and filters on it.
+/// The raw ISO string is kept verbatim: entries are sorted and filtered on it.
 public struct ClockEntry: Equatable, Sendable, Codable {
     public let entryDateTime: String
 
@@ -48,7 +47,7 @@ public struct DayEntry: Equatable, Sendable {
     }
 }
 
-/// Result of `computeDay` — field-for-field the object returned by core.js.
+/// Result of `computeDay`: every value the UI needs for one day.
 public struct DayResult: Equatable, Sendable {
     /// Local date key of `now`, "YYYY-MM-DD".
     public let today: String

@@ -10,8 +10,8 @@ whole UI is a popover opened from the menu bar (settings live inline in it).
 M1 (login PoC) and M2 (`ADPCore`: port of the validated day-computation logic — see `docs/BUSINESS-RULES.md` — + API client) are
 done; M3 added the real UX: menu-bar remaining time, one-click punch, today's
 punches, lunch info, FR/EN settings (FR default). M4 adds the two UserNotifications
-alerts (same rules as the Chrome extension; no action buttons, a banner click
-only dismisses it) and launch at login. Punching goes through the popover's inline editor with
+alerts (no action buttons, a banner click only dismisses it) and launch at
+login. Punching goes through the popover's inline editor with
 an editable HH:MM, so a forgotten/early/late punch can be corrected. P1 adds the
 popover visualizations (progress bar + day timeline) and refresh tuning (30 s
 while clocked in, refresh on wake from sleep).
@@ -65,7 +65,7 @@ never expires — rebuilds keep working indefinitely. `./deploy.sh` just builds
 Release and installs the product to `/Applications/ADP Master.app`.
 
 This is enough because the app carries **no restricted entitlements** (no App
-Group, no keychain access group, no extension target): the menu bar item,
+Group, no keychain access group): the menu bar item,
 `WKWebView` login, UserNotifications and `SMAppService` all work from an ad-hoc
 signed bundle in `/Applications`.
 
@@ -139,8 +139,8 @@ a fixed white-on-blue raster cannot do.
 
 ## What it does
 
-- **Menu bar label** mirrors the Chrome extension badge next to a small
-  status glyph (first-text-baseline aligned): `clock.fill` while grinding,
+- **Menu bar label** shows the day state next to a small status glyph
+  (first-text-baseline aligned): `clock.fill` while grinding,
   `checkmark.circle.fill` within ±15 min of the target, `clock.badge.exclamationmark`
   once the target is overrun by ≥ 15 min, `clock.fill` with `!` when the session is
   invalid; the text is `3h12` / `45m` while time remains, `OK` when the target is reached.
@@ -174,8 +174,7 @@ a fixed white-on-blue raster cannot do.
   via the inline editor; notifications never punch). Success shows a
   transient `Pointage OK — Entrée à 09:01` then refreshes. On a lost response
   (timeout) it reconciles against `clock-entries` before reporting anything, so a
-  punch that landed anyway is not retried (double-punch protection, same rule as
-  `background.js`).
+  punch that landed anyway is not retried (double-punch protection).
 - **Login window is transient.** A `WKWebView` loads the real ADP sign-in page
   (Akamai BMP runs in real WebKit); on landing at `mon.adp.com/static/redbox`
   with `EMEASMSESSION` present, the window closes and the web view is destroyed —
@@ -209,8 +208,8 @@ a fixed white-on-blue raster cannot do.
   Stored as one JSON blob in `UserDefaults` and applied live (a blob written by an
   older version still loads: `launchAtLogin` defaults to `false`).
 - **Notifications** (UserNotifications, permission asked once at launch; denied =
-  silent no-op). Same rule as the validated extension v1 (`docs/BUSINESS-RULES.md` §4),
-  evaluated after every successful refresh, **max once per day**
+  silent no-op). Rules in `docs/BUSINESS-RULES.md` §4, evaluated after every
+  successful refresh, **max once per day**
   (`notify.target.<date>` in `UserDefaults`):
 
   | Kind | Condition | Content | Actions |
@@ -266,9 +265,9 @@ a fixed white-on-blue raster cannot do.
 |---|---|
 | `ADPMaster.xcodeproj` | Xcode project: one app target `ADPMaster` consuming the local package `ADPCore/`, shared scheme `ADPMaster` (its Test action runs the package's `ADPCoreTests`, so ⌘U runs the suite), **local ad-hoc signing** (`CODE_SIGN_IDENTITY = "-"`, manual style — no team, no provisioning profile), Debug/Release build configurations. |
 | `App/` | `Info-Release.plist` (`LSUIElement` true, used by Debug and Release). No entitlements file: the app is not sandboxed and needs none. |
-| `ADPCore/` | Local Swift package (`Package.swift`, `Sources/ADPCore/`, `Tests/ADPCoreTests/` — 121 unit tests). Library: `DayCore` (port of `core.js`), `AdpClient` (URLSession + cookie store), models; plus what the app shares: `Strings` (all FR/EN text), `Theme` (`Palette` + `Ring`). |
+| `ADPCore/` | Local Swift package (`Package.swift`, `Sources/ADPCore/`, `Tests/ADPCoreTests/` — 120 unit tests). Library: `DayCore` (day computation), `AdpClient` (URLSession + cookie store), models; plus what the app shares: `Strings` (all FR/EN text), `Theme` (`Palette` + `Ring`). |
 | `Sources/ADPMaster/ADPMasterApp.swift` | `@main` SwiftUI app: `MenuBarExtra` menu-bar scene (settings live inline, no separate Settings scene), accessory activation policy, notification permission and banner-click dismissal (a click only dismisses; nothing opens). |
-| `Sources/ADPMaster/AppState.swift` | `@MainActor ObservableObject`: status/day/settings, adaptive tick (30 s clocked in, 60 s idle) + wake-from-sleep refresh, punch + timeout reconciliation, login presentation, `evaluateNotifications` (port of `background.js`). |
+| `Sources/ADPMaster/AppState.swift` | `@MainActor ObservableObject`: status/day/settings, adaptive tick (30 s clocked in, 60 s idle) + wake-from-sleep refresh, punch + timeout reconciliation, login presentation, `evaluateNotifications` (once-per-day notification rules). |
 | `Sources/ADPMaster/LoginFlow.swift` | Transient login window (`WKWebView`, 900×680), detection, cookie check, web-view destruction, zero-input auto-fill (two-screen and remember-me password-only flows), manual credential capture + `[login][diag]` diagnostics. |
 | `Sources/ADPMaster/PopoverView.swift` | Popover UI: fixed dark palette (docs/designs/punch-assist-revised-popover.html), 112 pt signed ring + worked hero, day timeline, punch list, punch button + inline time editor, inline settings. |
 | `Sources/ADPMaster/AppSettings.swift` | Codable settings (legacy-compatible decode) + `SettingsStore` (UserDefaults). |

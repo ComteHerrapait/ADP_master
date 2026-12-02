@@ -1,4 +1,4 @@
-// HelperTests — the small pure functions ported from core.js.
+// HelperTests — the small pure formatting helpers.
 
 import XCTest
 @testable import ADPCore

@@ -9,9 +9,9 @@ final class AdpClientPureTests: XCTestCase {
     private let associateOID = "abc123xyz"
     private let entryDateTime = "2026-11-02T12:00:00+01:00"
 
-    // MARK: - Payload (background.js `punchPayload`)
+    // MARK: - Punch payload
 
-    func testPunchPayloadMatchesExtensionShape() {
+    func testPunchPayloadShape() {
         let payload = AdpClient.punchPayload(associateOID: associateOID, entryDateTime: entryDateTime)
 
         let expected: [String: Any] = [
@@ -73,7 +73,7 @@ final class AdpClientPureTests: XCTestCase {
         XCTAssertEqual((decoded["events"] as? [Any])?.count, 1)
     }
 
-    // MARK: - Punch interpretation (background.js `interpretPunch`)
+    // MARK: - Punch interpretation
 
     private func response(codeValue: String) -> [String: Any] {
         ["events": [["eventStatusCode": ["codeValue": codeValue]]]]
@@ -153,7 +153,7 @@ final class AdpClientPureTests: XCTestCase {
         XCTAssertNil(AdpClient.deriveAssociateOID(fromSelfJSON: ["associateoid": 42]))
     }
 
-    // MARK: - Paths / constants (byte-compat with the extension)
+    // MARK: - Paths / constants
 
     func testConstants() {
         XCTAssertEqual(AdpClient.baseURLString, "https://mon.adp.com")

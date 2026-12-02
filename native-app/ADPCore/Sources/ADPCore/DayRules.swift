@@ -1,7 +1,7 @@
 // DayRules.swift — display and notification rules derived from a `DayResult`.
 //
-// Kept apart from DayCore.swift (verbatim port of core.js): these are the
-// app's own rules, moved out of the views so they are unit-tested. Pure
+// Kept apart from DayCore.swift: formatting, display and notification rules
+// rather than arithmetic, moved out of the views so they are unit-tested. Pure
 // functions only: views and `AppState` just call them.
 
 import Foundation
@@ -48,7 +48,7 @@ extension DayCore {
         return .okay
     }
 
-    /// Mirrors the extension badge: "!" invalid, "3h12"/"45m" remaining, "OK" done.
+    /// Menu bar label content: "!" invalid, "3h12"/"45m" remaining, "OK" done.
     /// "…" until the very first probe answers (`valid` nil: unknown is not "invalid").
     public static func menuBarLabel(valid: Bool?, day: DayResult?) -> String {
         guard let valid else { return "…" }
@@ -73,10 +73,10 @@ extension DayCore {
 
     // MARK: - Notifications
 
-    /// Whether the end-of-day notification is due (background.js
-    /// `evaluateNotifications`); the caller keeps the once-per-day gate and the
-    /// posting. Due when notifications are enabled, the worker is still clocked
-    /// in (`day.open`) and the target is reached (`remaining <= 0`).
+    /// Whether the end-of-day notification is due; the caller keeps the
+    /// once-per-day gate and the posting. Due when notifications are enabled,
+    /// the worker is still clocked in (`day.open`) and the target is reached
+    /// (`remaining <= 0`).
     public static func dueNotifications(day: DayResult, notifyEnabled: Bool) -> Bool {
         guard !day.today.isEmpty else { return false }
         return notifyEnabled && day.open && day.remaining <= 0
@@ -99,15 +99,6 @@ extension DayCore {
               (0...59).contains(minutes)
         else { return nil }
         return hours * 60 + minutes
-    }
-
-    /// A valid, strictly increasing HH:MM range reformatted "HH:MM", else nil.
-    public static func strictRange(start: String, end: String) -> (start: String, end: String)? {
-        guard let s = parseStrictHHMM(start),
-              let e = parseStrictHHMM(end),
-              e > s
-        else { return nil }
-        return (formatTime(s), formatTime(e))
     }
 
     // MARK: - Punch date

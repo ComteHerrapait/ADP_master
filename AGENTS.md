@@ -19,7 +19,7 @@ Project: punch helper for mon.adp.com (GitHub: `ComteHerrapait/ADP_master`).
 - Verify before claiming success: run the build/tests, show the output.
 - Code and comments in English; UI strings in FR + EN (toggle, FR default).
 - When something fails: step back and diagnose before editing. Add logging instead of guessing.
-- Keep the punch logic identical to the unit-tested `ADPCore/DayCore` semantics (spec in `docs/BUSINESS-RULES.md`; ported, not reinvented).
+- Keep the punch logic identical to the unit-tested `ADPCore/DayCore` semantics (spec in `docs/BUSINESS-RULES.md`).
 
 ## Layout
 

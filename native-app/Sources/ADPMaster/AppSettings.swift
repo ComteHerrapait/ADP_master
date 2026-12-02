@@ -1,7 +1,7 @@
 // AppSettings.swift — user-tunable settings, persisted as one JSON blob in UserDefaults.
 //
-// Defaults mirror poc-extension/core.js DEFAULTS (7h24 target, 45 min lunch,
-// French UI), which in turn mirror the validated business rules in HANDOFF.md §3.
+// Defaults follow `docs/BUSINESS-RULES.md` §1 (7h24 target, 45 min lunch,
+// French UI).
 // The lunch window is not a setting: it is fixed at 11:30–14:15 in `DayCore`.
 //
 // Persistence is funnelled through `SettingsStore` only: views never touch
@@ -11,8 +11,8 @@ import ADPCore
 import Foundation
 
 struct AppSettings: Codable, Equatable {
-    /// Target is stored the way the extension stores it (hours + minutes);
-    /// total = `targetHours * 60 + targetMinutes` (background.js buildStatus).
+    /// Target is stored as hours + minutes; the effective total is
+    /// `targetHours * 60 + targetMinutes`.
     var targetHours: Int
     var targetMinutes: Int
     var lunchMinutes: Int

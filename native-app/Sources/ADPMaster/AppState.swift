@@ -5,7 +5,7 @@
 // properties, and all network work is awaited from main (URLSession does the
 // work off-main).
 //
-// Refresh policy (HANDOFF.md §4 + M3 spec, tuned in P1):
+// Refresh policy (tuned in P1):
 //   • every 30 s while the last known day is open (session valid), 60 s otherwise
 //     — the loop re-reads that state after each cycle,
 //   • when the popover opens, after a login, after a successful punch,
@@ -155,7 +155,7 @@ final class AppState: ObservableObject {
         status?.valid == true
     }
 
-    /// Mirrors the extension badge: "!" invalid, "3h12"/"45m" remaining, "OK" done.
+    /// Menu bar label content: "!" invalid, "3h12"/"45m" remaining, "OK" done.
     /// "…" until the very first probe answers (unknown is not "invalid").
     var menuBarLabel: String {
         DayCore.menuBarLabel(valid: status?.valid, day: day)
@@ -419,7 +419,7 @@ final class AppState: ObservableObject {
         presentLogin()
     }
 
-    /// Double-punch-safe timeout recovery (background.js `doPunch`): if the sent
+    /// Double-punch-safe timeout recovery: if the sent
     /// timestamp shows up in clock-entries, the punch landed despite the timeout.
     private func reconcileUncertainPunch(_ result: PunchResult, nextAction: String) async {
         let check = await client.status()
@@ -443,12 +443,11 @@ final class AppState: ObservableObject {
 
     // MARK: - Notifications
 
-    /// Once-per-day UserDefaults keys (existence is all that is checked, like
-    /// the extension's `chrome.storage.local` flags).
+    /// Once-per-day UserDefaults keys (existence is all that is checked).
     private static let targetNotifyPrefix = "notify.target."
 
-    /// Verbatim port of `evaluateNotifications` (poc-extension/background.js
-    /// ~427-468), called after every successful refresh.
+    /// Applies the notification rules (`docs/BUSINESS-RULES.md` §4) after every
+    /// successful refresh.
     ///
     /// One notification: the end-of-day reminder, gated to once per local day.
     ///   • target reached (`day.open && remaining <= 0`) → 🎯.
@@ -461,7 +460,7 @@ final class AppState: ObservableObject {
         let defaults = UserDefaults.standard
         let due = DayCore.dueNotifications(day: day, notifyEnabled: settings.notifyEnabled)
 
-        // Target reached: remind to punch out (background.js "Objectif atteint").
+        // Target reached: remind to punch out.
         if due {
             let key = Self.targetNotifyPrefix + day.today
             if defaults.object(forKey: key) == nil {
@@ -481,8 +480,7 @@ final class AppState: ObservableObject {
     }
 
     /// Delivers immediately (1 s trigger is the reliable "now" form) and records
-    /// the day gate. The gate is written even if delivery fails, exactly like
-    /// the extension records its flag after `chrome.notifications.create`.
+    /// the day gate. The gate is written even if delivery fails.
     private func post(
         identifier: String,
         content: UNMutableNotificationContent,

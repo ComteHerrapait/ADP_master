@@ -1,12 +1,13 @@
-// DayCore.swift — verbatim Swift port of poc-extension/core.js.
+// DayCore.swift — the time arithmetic behind every number the app shows.
 //
-// Every function below is a 1:1 translation of the unit-tested JavaScript.
-// Do not "improve" the arithmetic: the extension's behaviour is the contract.
-// Ambiguities that had to be resolved are documented inline.
+// The rules it implements are pinned by the unit tests in `ADPCoreTests`;
+// `docs/BUSINESS-RULES.md` is the prose spec. Do not "improve" the arithmetic:
+// the tests are the contract. Ambiguities that had to be resolved are
+// documented inline.
 //
-// Time-zone injection: core.js reads the machine-local hour (`Date#getHours`),
-// so every function here takes an explicit `calendar` + `timeZone` defaulting
-// to the current ones. Tests pin Europe/Paris for determinism.
+// Injectable time zone: nothing reads the machine clock implicitly; every
+// function takes an explicit `calendar` + `timeZone` defaulting to the current
+// ones. Tests pin Europe/Paris for determinism.
 
 import Foundation
 
@@ -21,7 +22,7 @@ public enum DayCore {
 
     // MARK: - Small helpers
 
-    /// `pad(n)` in core.js — two digits, no truncation.
+    /// Two digits, no truncation.
     @inline(__always)
     public static func pad(_ n: Int) -> String {
         n < 10 ? "0\(n)" : "\(n)"
@@ -40,9 +41,9 @@ public enum DayCore {
 
     /// `toMinutes` — "2026-11-02T09:01:00+01:00" → 541 (local hour * 60 + minute).
     ///
-    /// Unparseable input yields 0 instead of JS `NaN`. core.js would produce NaN
-    /// and poison the whole day; returning 0 keeps the UI usable. No test feeds
-    /// invalid input.
+    /// Unparseable input yields 0 rather than a poison value: a bad string
+    /// would otherwise contaminate the whole day's arithmetic, while 0 keeps
+    /// the UI usable. No test feeds invalid input.
     public static func toMinutes(
         iso: String,
         calendar: Calendar = .current,
@@ -116,7 +117,7 @@ public enum DayCore {
     }
 
     /// `formatDuration` — 444 → "7h 24m" (`max(0, minutes)`; inputs are whole
-    /// minutes, so core.js's `Math.round` is a no-op here).
+    /// minutes, so no rounding is needed).
     public static func formatDuration(_ minutes: Int) -> String {
         let m = max(0, minutes)
         return "\(m / 60)h \(pad(m % 60))m"
@@ -136,7 +137,7 @@ public enum DayCore {
 
     // MARK: - computeDay
 
-    /// Port of `computeDay(entries, now, targetMinutes, lunchMinutes, lunchStart, lunchEnd)`.
+    /// `computeDay(entries, now, targetMinutes, lunchMinutes, lunchStart, lunchEnd)`.
     public static func computeDay(
         entries: [ClockEntry],
         now: Date,
@@ -146,7 +147,7 @@ public enum DayCore {
     ) -> DayResult {
         let today = localDateKey(now, calendar: calendar, timeZone: timeZone)
 
-        // core.js: filter on local date key, then sort on the raw ISO strings
+        // Filter on the local date key, then sort on the raw ISO strings
         // (they are reliably sortable because they always carry the same offset).
         let todays = entries
             .filter { localDateKey(iso: $0.entryDateTime, calendar: calendar, timeZone: timeZone) == today }

@@ -159,20 +159,6 @@ final class DayRulesTests: XCTestCase {
         XCTAssertNil(DayCore.parseStrictHHMM(""))
     }
 
-    // The strict range validator survived the lunch-window setting: it is a
-    // generic "HH:MM" range check, still used by the input-editor pattern.
-    func testStrictRange() {
-        let valid = DayCore.strictRange(start: "11:30", end: "14:15")
-        XCTAssertEqual(valid?.start, "11:30")
-        XCTAssertEqual(valid?.end, "14:15")
-        let reformatted = DayCore.strictRange(start: "9:30", end: "14:15")
-        XCTAssertEqual(reformatted?.start, "09:30")
-        XCTAssertEqual(reformatted?.end, "14:15")
-        XCTAssertNil(DayCore.strictRange(start: "12:00", end: "12:00"))
-        XCTAssertNil(DayCore.strictRange(start: "14:15", end: "11:30"))
-        XCTAssertNil(DayCore.strictRange(start: "abc", end: "14:15"))
-    }
-
     // MARK: - Punch date
 
     func testComposeDateZeroesSeconds() {

@@ -1,7 +1,7 @@
 // AdpClient.swift — URLSession client for mon.adp.com.
 //
-// Port of the transport used by poc-extension/background.js (`fetchRaw`,
-// `getAppOid`, `getAoid`, `buildStatus`, `punchPayload`, `interpretPunch`).
+// Transport for the endpoints the app needs: cookie check, identity/version
+// discovery, clock-entries and punch.
 //
 // Security rules (non-negotiable):
 //   • Never read, store, log or persist a password — authentication is the
@@ -16,11 +16,11 @@ import Foundation
 
 // MARK: - Transport result types
 
-/// Result of one HTTP call, shaped like background.js `fetchRaw`.
+/// Result of one HTTP call.
 public struct AdpHTTPResult {
     /// 0 when the request never produced a response (network error / timeout).
     public let status: Int
-    /// Mirrors `Response.ok` in the extension (HTTP 2xx).
+    /// True for HTTP 2xx.
     public let ok: Bool
     public let json: Any?
     /// "timeout" or a description; nil on a received response.
@@ -44,7 +44,7 @@ public struct StatusResult {
 }
 
 /// Full outcome of `punch()`, including the timestamp that was sent so a caller
-/// can reconcile after a timeout (double-punch protection, extension parity).
+/// can reconcile after a timeout (double-punch protection).
 public struct PunchResult: Equatable {
     public let ok: Bool
     public let status: Int?
@@ -80,7 +80,7 @@ public final class AdpClient: @unchecked Sendable {
     public static let xsrfCookieName = "XSRF-TOKEN"
     public static let defaultTimeout: TimeInterval = 10
 
-    /// UserDefaults keys mirroring the extension's `chrome.storage.local` keys.
+    /// UserDefaults keys for the cached discovery values.
     public static let appOidDefaultsKey = "appOid"
     public static let associateOIDDefaultsKey = "aoid"
 
@@ -105,7 +105,7 @@ public final class AdpClient: @unchecked Sendable {
 
     /// `XSRF-TOKEN` value for the `x-xsrf-token` header (never logged/persisted).
     /// First tries the exact origin, then falls back to a domain-wide sweep of
-    /// `.adp.com` — same two-step strategy as background.js `getCookies`.
+    /// `.adp.com`.
     public func xsrfToken() -> String? {
         let xsrf = (cookieStorage.cookies(for: baseURL) ?? []).first { $0.name == AdpClient.xsrfCookieName }?.value
             ?? (cookieStorage.cookies ?? []).first { $0.name == AdpClient.xsrfCookieName }?.value
@@ -114,8 +114,8 @@ public final class AdpClient: @unchecked Sendable {
 
     // MARK: - Transport
 
-    /// `fetchRaw` — one request, no identity resolution (avoids the
-    /// `fetchJson → getAppOid → fetchJson` recursion the extension guards against).
+    /// One request, no identity resolution (guards against the
+    /// `fetch → appOid → fetch` recursion).
     public func fetch(
         path: String,
         method: String = "GET",
@@ -192,7 +192,7 @@ public final class AdpClient: @unchecked Sendable {
     // MARK: - Identity / version discovery
 
     /// GET /redboxapi/core/v1/version → `ui.version` "2026.02.2.2" → "RDBX:2026.02".
-    /// Cached in UserDefaults under "appOid" (extension: chrome.storage.local).
+    /// Cached in UserDefaults under "appOid".
     public func appOid() async -> String {
         if let stored = defaults.string(forKey: AdpClient.appOidDefaultsKey), !stored.isEmpty {
             return stored
@@ -262,8 +262,7 @@ public final class AdpClient: @unchecked Sendable {
 
     // MARK: - Status
 
-    /// GET clock-entries. `valid` = 2xx + JSON containing a `clockEntries` array
-    /// (`Response.ok && json` in the extension; identical in practice).
+    /// GET clock-entries. `valid` = 2xx + JSON containing a `clockEntries` array.
     public func status() async -> StatusResult {
         let aoid = await associateOID()
         let result = await fetch(path: "/time/v2/workers/\(aoid)/clock-entries")
@@ -334,13 +333,13 @@ public final class AdpClient: @unchecked Sendable {
         }
     }
 
-    /// Failed punch → error code. Extension maps 401/302/0 to "session expired"
-    /// for the user-facing message; anything else is "not_complete".
+    /// Failed punch → error code. 401/302/0 map to "session expired" for the
+    /// user-facing message; anything else is "not_complete".
     public static func punchError(status: Int) -> String {
         status == 401 || status == 302 || status == 0 ? "session_expired" : "not_complete"
     }
 
-    /// background.js `punchPayload(aoid)` — same keys, same nesting, same values.
+    /// Punch payload for `aoid`: the exact keys, nesting and values ADP expects.
     public static func punchPayload(associateOID: String, entryDateTime: String) -> [String: Any] {
         [
             "events": [
@@ -357,7 +356,7 @@ public final class AdpClient: @unchecked Sendable {
         ]
     }
 
-    /// background.js `interpretPunch`: success = response `ok` (2xx) **and**
+    /// Punch success = response `ok` (2xx) **and**
     /// `events[0].eventStatusCode.codeValue == "complete"`. On failure the caller
     /// reports "not_complete" (or the session-expired mapping).
     public static func interpretPunch(status: Int?, json: Any?) -> Bool {
@@ -382,7 +381,7 @@ public final class AdpClient: @unchecked Sendable {
         return "RDBX:\(parts[0]).\(parts[1])"
     }
 
-    /// `associateoid` from the identity payload (top level, as background.js reads it).
+    /// `associateoid` from the identity payload (top level).
     public static func deriveAssociateOID(fromSelfJSON json: Any?) -> String? {
         guard let root = json as? [String: Any],
               let aoid = root["associateoid"] as? String,

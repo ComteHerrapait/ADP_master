@@ -1,6 +1,6 @@
-// DayCoreTests — every business-rule scenario the extension was validated
-// against, replayed against the Swift port. Defaults: target 444 min,
-// lunch 45 min, window 11:30–14:15, time zone Europe/Paris.
+// DayCoreTests — the business rules and their edge cases, one scenario per
+// test. Defaults: target 444 min, lunch 45 min, window 11:30–14:15, time zone
+// Europe/Paris.
 
 import XCTest
 @testable import ADPCore
@@ -171,12 +171,13 @@ final class DayCoreTests: XCTestCase {
 
     // 11a. Overnight pair — documented limitation, NOT a bug.
     //
-    // core.js filters entries on the LOCAL DATE KEY before pairing, so a pair
+    // Entries are filtered on the LOCAL DATE KEY before pairing, so a pair
     // spanning midnight (23:00 on D, 01:00 on D+1) can never survive the filter:
     // at now = D+1 02:00 only the 01:00 entry remains (the 23:00 one belongs to
     // D). The spec's "23:00 in / 01:00 out → worked 120, count 2" is therefore
-    // unreachable through computeDay; core.js wins and overnight is unsupported
-    // (HANDOFF §3). The wrap arithmetic itself is proven in 11b / 11c.
+    // unreachable through computeDay: overnight is unsupported
+    // (`docs/BUSINESS-RULES.md` §3). The wrap arithmetic itself is proven in
+    // 11b / 11c.
     func testOvernightEntriesAreSplitByTheDayFilter() {
         let day = Fixtures.day(
             ["2026-11-02T23:00:00+01:00", "2026-11-03T01:00:00+01:00"],

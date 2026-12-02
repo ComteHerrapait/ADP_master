@@ -85,8 +85,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     /// Notifications carry no actions: they never punch and they never open
-    /// anything. A plain click on the banner only dismisses it (deliberate
-    /// change from the extension, whose click opened ADP).
+    /// anything. A plain click on the banner only dismisses it; a click never
+    /// opens ADP.
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse,
@@ -107,7 +107,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 }
 
-/// Mirrors the extension badge text.
+/// Menu bar label text: `3h12` / `45m` / `OK` / `!`.
 ///
 /// The clock glyph is the same motif as the app icon (artwork/AppIcon.icns), but
 /// it is the SF Symbol and deliberately not a bitmap: a menu bar item must stay

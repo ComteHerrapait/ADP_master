@@ -1,8 +1,8 @@
 // Strings.swift — the app's only source of user-facing text (FR default, EN secondary).
 //
-// Wording is reused from poc-extension/core.js `STR` wherever the key exists, so
-// the extension and the native app speak the same language. Views must never
-// contain a literal user-facing string: they read `state.strings.<key>`.
+// Wording is defined here so the popover and the notifications speak the same
+// language. Views must never contain a literal user-facing string: they read
+// `state.strings.<key>`.
 // Lives in ADPCore so the app's views share the same table.
 
 import Foundation
@@ -211,7 +211,7 @@ public struct Strings: Equatable {
         pick("Dernière vérification \(time)", "Last checked \(time)")
     }
 
-    // MARK: - Notifications (wording reused from core.js STR)
+    // MARK: - Notifications
 
     public var notifTargetTitle: String { pick("🎯 Objectif atteint", "🎯 Target reached") }
 

@@ -1227,7 +1227,7 @@ struct PopoverView: View {
         }
     }
 
-    /// Same landing page the extension uses (mon.adp.com redbox).
+    /// Opens the ADP landing page (mon.adp.com redbox).
     private func openADP() {
         guard let url = URL(string: AdpClient.referer) else { return }
         NSWorkspace.shared.open(url)
