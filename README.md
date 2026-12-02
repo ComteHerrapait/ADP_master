@@ -37,7 +37,7 @@ A menu-bar app for **mon.adp.com** that makes punching the clock fast and keeps 
 - If a punch response is lost (timeout), the app checks with ADP whether it actually landed before telling you anything — **no accidental double-punches**.
 
 ### Notifications
-- 🎯 **End-of-day reminder (target reached)** — a banner reminding you to punch out, on by default; clicking it opens ADP. Toggle it in the settings.
+- 🎯 **End-of-day reminder (target reached)** — a banner reminding you to punch out, on by default; clicking it only dismisses it (nothing opens). Toggle it in the settings.
 - It fires at most once per day.
 
 ### Settings

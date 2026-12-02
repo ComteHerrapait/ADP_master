@@ -468,7 +468,8 @@ final class AppState: ObservableObject {
                 let content = UNMutableNotificationContent()
                 content.title = strings.notifTargetTitle
                 content.body = strings.notifTargetBody(DayCore.formatDuration(day.target))
-                content.sound = .default
+                // Custom chime: EndOfDayChime.caf is bundled in Resources.
+                content.sound = UNNotificationSound(named: UNNotificationSoundName("EndOfDayChime.caf"))
                 post(
                     identifier: "punchOut." + day.today,
                     content: content,

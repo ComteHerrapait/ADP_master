@@ -50,7 +50,7 @@ enum PunchNotification {
 /// so the activation policy is set in code too.
 ///
 /// M4: also the `UNUserNotificationCenter` delegate, so a click on a
-/// notification banner opens ADP.
+/// notification banner is logged and dismissed (nothing opens).
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -84,24 +84,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
     }
 
-    /// Notifications carry no actions (nothing punches from a notification):
-    /// a plain click on the banner opens ADP, like the extension's
-    /// `chrome.notifications.onClicked`. Dismissal does nothing.
+    /// Notifications carry no actions: they never punch and they never open
+    /// anything. A plain click on the banner only dismisses it (deliberate
+    /// change from the extension, whose click opened ADP).
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
-        let action = response.actionIdentifier
-        logLine("[notif] action: \(action)")
-
-        if action == UNNotificationDefaultActionIdentifier {
-            Task { @MainActor in
-                if let url = URL(string: AdpClient.referer) {
-                    NSWorkspace.shared.open(url)
-                }
-            }
-        }
+        logLine("[notif] action: \(response.actionIdentifier)")
         completionHandler()
     }
 

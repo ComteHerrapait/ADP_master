@@ -62,7 +62,7 @@ Notes: overnight shifts unsupported (day filter splits them). `targetMinutes = 0
 
 - Gates reset automatically each local day; the gate is written even if delivery fails.
 - Permission asked once at launch; denied → silent no-op. Bundle-only (no notifications under `swift run`).
-- Notifications carry no action buttons and never punch; clicking a banner opens ADP (`mon.adp.com`) in the default browser.
+- Notifications carry no action buttons and never punch; clicking a banner only dismisses it (nothing opens, nothing punches — the reminder plays the bundled `EndOfDayChime.caf`).
 
 ## 5. Menu-bar label
 

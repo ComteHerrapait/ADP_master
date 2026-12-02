@@ -15,6 +15,7 @@
 		A60000000000000000000008 /* PopoverView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000008 /* PopoverView.swift */; };
 		A6000000000000000000000C /* UpdateController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000017 /* UpdateController.swift */; };
 		A6000000000000000000000B /* AppIcon.icns in Resources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000015 /* AppIcon.icns */; };
+		A6000000000000000000000F /* EndOfDayChime.caf in Resources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000018 /* EndOfDayChime.caf */; };
 		A6000000000000000000000D /* ADPCore in Frameworks */ = {isa = PBXBuildFile; productRef = A70000000000000000000002 /* ADPCore */; };
 		A6000000000000000000000E /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = A70000000000000000000004 /* Sparkle */; };
 /* End PBXBuildFile section */
@@ -30,6 +31,7 @@
 		A50000000000000000000015 /* AppIcon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = AppIcon.icns; sourceTree = "<group>"; };
 		A50000000000000000000016 /* Info-Release.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Info-Release.plist"; sourceTree = "<group>"; };
 		A50000000000000000000017 /* UpdateController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateController.swift; sourceTree = "<group>"; };
+		A50000000000000000000018 /* EndOfDayChime.caf */ = {isa = PBXFileReference; lastKnownFileType = file; path = EndOfDayChime.caf; sourceTree = "<group>"; };
 		A5000000000000000000002A /* ADPCore */ = {isa = PBXFileReference; lastKnownFileType = wrapper; path = ADPCore; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -52,6 +54,7 @@
 				A5000000000000000000002A /* ADPCore */,
 				A10000000000000000000005 /* Sources/ADPMaster */,
 				A10000000000000000000007 /* App */,
+				A1000000000000000000000A /* Resources */,
 				A10000000000000000000009 /* artwork */,
 				A10000000000000000000004 /* Frameworks */,
 				A10000000000000000000003 /* Products */,
@@ -101,6 +104,14 @@
 				A50000000000000000000015 /* AppIcon.icns */,
 			);
 			path = artwork;
+			sourceTree = "<group>";
+		};
+		A1000000000000000000000A /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				A50000000000000000000018 /* EndOfDayChime.caf */,
+			);
+			path = Resources;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -171,6 +182,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A6000000000000000000000B /* AppIcon.icns in Resources */,
+				A6000000000000000000000F /* EndOfDayChime.caf in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

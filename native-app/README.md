@@ -11,7 +11,7 @@ M1 (login PoC) and M2 (`ADPCore`: port of the validated day-computation logic �
 done; M3 added the real UX: menu-bar remaining time, one-click punch, today's
 punches, lunch info, FR/EN settings (FR default). M4 adds the two UserNotifications
 alerts (same rules as the Chrome extension; no action buttons, a banner click
-opens ADP) and launch at login. Punching goes through the popover's inline editor with
+only dismisses it) and launch at login. Punching goes through the popover's inline editor with
 an editable HH:MM, so a forgotten/early/late punch can be corrected. P1 adds the
 popover visualizations (progress bar + day timeline) and refresh tuning (30 s
 while clocked in, refresh on wake from sleep).
@@ -267,8 +267,8 @@ a fixed white-on-blue raster cannot do.
 |---|---|
 | `ADPMaster.xcodeproj` | Xcode project: one app target `ADPMaster` consuming the local package `ADPCore/`, shared scheme `ADPMaster` (its Test action runs the package's `ADPCoreTests`, so ⌘U runs the suite), **local ad-hoc signing** (`CODE_SIGN_IDENTITY = "-"`, manual style — no team, no provisioning profile), Debug/Release build configurations. |
 | `App/` | `Info-Release.plist` (`LSUIElement` true, used by Debug and Release). No entitlements file: the app is not sandboxed and needs none. |
-| `ADPCore/` | Local Swift package (`Package.swift`, `Sources/ADPCore/`, `Tests/ADPCoreTests/` — 113 unit tests). Library: `DayCore` (port of `core.js`), `AdpClient` (URLSession + cookie store), models; plus what the app shares: `Strings` (all FR/EN text), `Theme` (`Palette` + `Ring`). |
-| `Sources/ADPMaster/ADPMasterApp.swift` | `@main` SwiftUI app: `MenuBarExtra` menu-bar scene (settings live inline, no separate Settings scene), accessory activation policy, notification permission and banner-click handling (opens ADP). |
+| `ADPCore/` | Local Swift package (`Package.swift`, `Sources/ADPCore/`, `Tests/ADPCoreTests/` — 121 unit tests). Library: `DayCore` (port of `core.js`), `AdpClient` (URLSession + cookie store), models; plus what the app shares: `Strings` (all FR/EN text), `Theme` (`Palette` + `Ring`). |
+| `Sources/ADPMaster/ADPMasterApp.swift` | `@main` SwiftUI app: `MenuBarExtra` menu-bar scene (settings live inline, no separate Settings scene), accessory activation policy, notification permission and banner-click dismissal (a click only dismisses; nothing opens). |
 | `Sources/ADPMaster/AppState.swift` | `@MainActor ObservableObject`: status/day/settings, adaptive tick (30 s clocked in, 60 s idle) + wake-from-sleep refresh, punch + timeout reconciliation, login presentation, `evaluateNotifications` (port of `background.js`). |
 | `Sources/ADPMaster/LoginFlow.swift` | Transient login window (`WKWebView`, 900×680), detection, cookie check, web-view destruction, zero-input auto-fill (two-screen and remember-me password-only flows), manual credential capture + `[login][diag]` diagnostics. |
 | `Sources/ADPMaster/PopoverView.swift` | Popover UI: fixed dark palette (docs/designs/punch-assist-revised-popover.html), 112 pt signed ring + worked hero, day timeline, punch list, punch button + inline time editor, inline settings. |
