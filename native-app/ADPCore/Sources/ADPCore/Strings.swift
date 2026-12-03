@@ -206,6 +206,37 @@ public struct Strings: Equatable {
     }
     public var langLabel: String { pick("Langue", "Language") }
     public var notifyLabel: String { pick("Rappel de fin de journée", "End-of-day reminder") }
+
+    // MARK: - Lunch return
+
+    /// Lunch return row: the computed return time is still in the future.
+    public func lunchReturnAt(_ time: String) -> String {
+        pick("Retour possible à \(time)", "You can clock in at \(time)")
+    }
+    /// Lunch return row: the computed return time has passed.
+    public func lunchReturnPast(_ time: String) -> String {
+        pick("Retour possible depuis \(time)", "You can clock in since \(time)")
+    }
+    /// Trailing button of the lunch return row.
+    public var remindMe: String { pick("Me rappeler", "Remind me") }
+    /// Trailing label once the reminder is scheduled.
+    public func reminderScheduled(_ time: String) -> String {
+        pick("Rappel à \(time)", "Reminder at \(time)")
+    }
+    /// Tooltip of the small button that cancels the scheduled reminder.
+    public var reminderCancel: String { pick("Annuler le rappel", "Cancel reminder") }
+    /// Feedback when the user denied the notification permission.
+    public var reminderDenied: String {
+        pick("Notifications désactivées", "Notifications are off")
+    }
+    /// Settings toggle: schedule the lunch return reminder automatically.
+    public var lunchReminderSetting: String { pick("Rappel de reprise", "Lunch return reminder") }
+    /// One line under the lunch reminder toggle.
+    public func lunchReminderSettingHint(_ minutes: Int) -> String {
+        pick("Prévient \(minutes) min après la sortie déjeuner.",
+             "Alerts \(minutes) min after the lunch clock-out.")
+    }
+
     public var minutesShort: String { pick("min", "min") }
     public var launchAtLoginLabel: String { pick("Lancer au démarrage", "Launch at login") }
     /// Shown in place of the toggle help when the executable is not bundled:
@@ -297,6 +328,13 @@ public struct Strings: Equatable {
     public func notifTargetBody(_ target: String) -> String {
         pick("\(target) travaillées — pointez pour sortir.",
              "\(target) worked — punch out now.")
+    }
+
+    /// Lunch return reminder: the lunch break is over.
+    public var notifLunchTitle: String { pick("Pause déjeuner terminée", "Lunch break over") }
+    /// Lunch return reminder body. The notification never punches.
+    public var notifLunchBody: String {
+        pick("Vous pouvez pointer votre retour.", "You can clock back in now.")
     }
 
     // MARK: - Login window

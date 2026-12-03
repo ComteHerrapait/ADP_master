@@ -167,6 +167,7 @@ struct PopoverView: View {
             VStack(spacing: 6) {
                 punchSection(day)
                 punchStateLine(day)
+                lunchReturnRow(day)
 
                 if let feedback = state.punchFeedback {
                     Text(feedback)
@@ -570,6 +571,77 @@ struct PopoverView: View {
         return state.strings.clockedInFor(DayCore.formatDuration(elapsed))
     }
 
+    // MARK: - Lunch return
+
+    /// Hint shown after a lunch clock-out. The rule lives in `ADPCore`.
+    /// The row keeps one line, so the popover width stays stable.
+    @ViewBuilder
+    private func lunchReturnRow(_ day: DayResult) -> some View {
+        if let returnMinute = DayCore.lunchReturnMinutes(
+            day,
+            lunchMinutes: state.settings.lunchMinutes
+        ) {
+            let time = DayCore.formatTime(returnMinute)
+            let isFuture = returnMinute > DayCore.minutesSinceMidnight(Date())
+
+            HStack(spacing: 6) {
+                Image(systemName: "fork.knife")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Palette.orange)
+
+                Text(isFuture
+                     ? state.strings.lunchReturnAt(time)
+                     : state.strings.lunchReturnPast(time))
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.textSecondary)
+                    .lineLimit(1)
+
+                Spacer(minLength: 4)
+
+                if isFuture {
+                    lunchReminderControl(returnMinute: returnMinute, dayKey: day.today)
+                }
+            }
+        }
+    }
+
+    /// Trailing control of the lunch return row: schedule the reminder, or show
+    /// the scheduled time with a small cancel button.
+    @ViewBuilder
+    private func lunchReminderControl(returnMinute: Int, dayKey: String) -> some View {
+        if state.lunchReminderAt == returnMinute {
+            HStack(spacing: 4) {
+                Text(state.strings.reminderScheduled(DayCore.formatTime(returnMinute)))
+                    .font(.system(size: 12))
+                    .monospacedDigit()
+                    .foregroundStyle(Palette.textSecondary)
+                    .lineLimit(1)
+
+                Button {
+                    state.dismissLunchReminder()
+                } label: {
+                    Image(systemName: "xmark.circle")
+                        .font(.system(size: 11))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Palette.textSecondary)
+                .help(state.strings.reminderCancel)
+            }
+        } else {
+            Button {
+                Task { await state.scheduleLunchReminder(at: returnMinute, dayKey: dayKey) }
+            } label: {
+                Label(state.strings.remindMe, systemImage: "bell")
+                    .font(.system(size: 12))
+                    .lineLimit(1)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.mini)
+            .tint(Palette.buttonBlue)
+            .fixedSize()
+        }
+    }
+
     /// ADP "débit/crédit" balance, only after a valid refresh reports one.
     /// The right side shows the days left in the pay period.
     @ViewBuilder
@@ -746,6 +818,16 @@ struct PopoverView: View {
 
                     toggleRow(state.strings.notifyLabel,
                               isOn: $state.settings.notifyEnabled)
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        toggleRow(state.strings.lunchReminderSetting,
+                                  isOn: $state.settings.lunchReminderEnabled)
+
+                        Text(state.strings.lunchReminderSettingHint(state.settings.lunchMinutes))
+                            .font(.caption2)
+                            .foregroundStyle(Palette.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
 
                     launchAtLoginRow
                     associateOIDRow

@@ -1,7 +1,9 @@
 // DayTimelineView.swift — the day timeline.
 //
-// The axis runs from the first punch to now while the day is open. It runs from
-// the first punch to the last punch once the day is closed.
+// The axis runs from the first punch to the advertised "Fin de journée" while the
+// day is open. That end is the suggested clock-out until the target is reached.
+// Once the target is reached, the axis ends at now. The axis runs from the first
+// punch to the last punch once the day is closed.
 //
 // The file holds the track geometry, the segment types and the fixed-clock
 // previews. `PopoverView.dayTimeline(_:)` is the only caller. It passes the live
@@ -18,9 +20,14 @@ import SwiftUI
 
 /// The day timeline, self-contained for previews without an `AppState`.
 ///
-/// The axis runs from the first punch to now while the day is open. It runs to
-/// the last punch once the day is closed. `now` is injected in minutes since
-/// midnight, so previews stay deterministic.
+/// The axis start is the first punch. The axis end comes from
+/// `DayCore.timelineEndMinutes`: the suggested clock-out while the day is open
+/// and short of target, now once the target is reached, the last punch once the
+/// day is closed. `now` is injected in minutes since midnight, so previews stay
+/// deterministic.
+///
+/// While open and short of target, the work done runs solid blue to now. The
+/// remaining span to the axis end shows as a faded blue projection.
 ///
 /// The view renders only when punches exist. It skips degenerate axes
 /// (`end <= start`). Times are rebuilt from `day.entries` with
@@ -52,7 +59,9 @@ struct DayTimelineView: View {
         let times = day.entries.map { DayCore.toMinutes(iso: $0.iso) }
         if let start = times.first {
             let last = times.last ?? start
-            let end = day.open ? max(last, now) : last
+            // The advertised end of day. It falls back to the last punch when
+            // `timelineEndMinutes` has no answer.
+            let end = DayCore.timelineEndMinutes(day, nowMinutes: now) ?? last
             if end > start {
                 timelineTrack(times: times, start: start, end: end)
             }
@@ -269,9 +278,10 @@ struct DayTimelineView: View {
     /// Colored spans of the timeline, as fractions of the whole axis.
     ///
     /// The spans mirror `computeDay`: the same pair parity, the same out→in gap
-    /// scan and the same open period (last punch → now). Overnight spans
-    /// (end < start) are skipped, not wrapped. DayCore splits the day at
-    /// midnight, so the UI has the same limitation.
+    /// scan and the same open period. The open period runs solid to now. It then
+    /// continues as a faded projection to the axis end while the target is not
+    /// reached. Overnight spans (end < start) are skipped, not wrapped. DayCore
+    /// splits the day at midnight, so the UI has the same limitation.
     private func timelineSegments(
         times: [Int],
         start: Int,
@@ -314,16 +324,31 @@ struct DayTimelineView: View {
             ))
         }
 
-        // Open period (odd count): last punch → now.
-        if day.open, let last = times.last, end > last {
-            segments.append(TimelineSegment(
-                id: segments.count,
-                from: fraction(last),
-                to: fraction(end),
-                color: Palette.blue,
-                tooltip: "\(strings.subIn) \(DayCore.formatTime(last)) · "
-                    + DayCore.formatDuration(DayCore.wrapMinutes(end - last))
-            ))
+        // Open period (odd count): the last punch → now is solid. The rest of the
+        // axis shows as a faded projection to the advertised end of day. The end
+        // equals now once the target is reached, so no projection is drawn then.
+        if day.open, let last = times.last {
+            let workedEnd = min(max(now, last), end)
+            if workedEnd > last {
+                segments.append(TimelineSegment(
+                    id: segments.count,
+                    from: fraction(last),
+                    to: fraction(workedEnd),
+                    color: Palette.blue,
+                    tooltip: "\(strings.subIn) \(DayCore.formatTime(last)) · "
+                        + DayCore.formatDuration(DayCore.wrapMinutes(workedEnd - last))
+                ))
+            }
+            if end > workedEnd {
+                segments.append(TimelineSegment(
+                    id: segments.count,
+                    from: fraction(workedEnd),
+                    to: fraction(end),
+                    color: Palette.blue.opacity(0.35),
+                    tooltip: "\(strings.subIn) \(DayCore.formatTime(last)) · Projection · "
+                        + DayCore.formatDuration(DayCore.wrapMinutes(end - workedEnd))
+                ))
+            }
         }
 
         return segments
@@ -500,8 +525,8 @@ private let previewTimelineCalendar: Calendar = {
     )
 }
 
-/// `now` feeds both `DayCore.computeDay` and the view's axis (first punch → now
-/// while open).
+/// `now` feeds both `DayCore.computeDay` and the view's axis (first punch →
+/// advertised end of day while open).
 @MainActor private func previewTimeline(_ punches: [(Int, Int)], now: (Int, Int)) -> some View {
     DayTimelineView(
         day: previewDay(punches, now: now),
@@ -519,8 +544,15 @@ private let previewTimelineCalendar: Calendar = {
     previewTimeline([(9, 2), (12, 30), (13, 15), (17, 48)], now: (18, 5))
 }
 
-#Preview("Timeline – open, ends at now") {
+#Preview("Timeline – open, axis to suggested clock-out") {
+    // The axis now reaches the suggested clock-out (17:09) instead of now.
     previewTimeline([(9, 0), (12, 30), (13, 15)], now: (15, 0))
+}
+
+#Preview("Timeline – open, target reached") {
+    // Worked exceeds the target, so the axis ends at now and the projection
+    // band is not drawn.
+    previewTimeline([(8, 0), (12, 0), (12, 45)], now: (17, 0))
 }
 
 #Preview("Timeline – open, auto lunch") {

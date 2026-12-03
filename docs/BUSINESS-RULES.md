@@ -11,6 +11,7 @@ The unit tests in `ADPCoreTests` pin these rules (141 today). Any divergence is 
 | Minimum lunch | 45 min | 0–600 |
 | Language | `fr` (FR default, EN) | — |
 | Notifications / end-of-day reminder | on | — |
+| Lunch return reminder | off | — |
 
 - Lunch window is fixed, not a setting: **11:30–14:15** (`lunchStartMinutes` / `lunchEndMinutes` in `DayCore`).
 - Stored in `UserDefaults` as JSON blob `adpMaster.settings.v1`, legacy-compatible decode. Applied live.
@@ -83,12 +84,15 @@ Punch button — the popover's only manual punch path, split in two segments:
 |---|---|---|
 | 🎯 End-of-day reminder | session valid, clocked in (`day.open`), `remaining ≤ 0`, notifyEnabled | `{target} travaillées — pointez pour sortir.` |
 | ⚠️ ADP outage | probe fails as `unavailable` (5xx/timeout/unexpected body), once per outage | ADP indisponible + code, retries are automatic |
+| 🍽️ Lunch return (optional) | clocked out in the lunch window, reminder requested by the button or `lunchReminderEnabled` | `Vous pouvez pointer votre retour.` at clock-out + `lunchMinutes` |
 
 - Trigger: target reached. Gate: once/day, `notify.target.<YYYY-MM-DD>`.
 - Gates reset each local day; the gate is written even if delivery fails.
 - Permission asked once at launch; denied → silent no-op. Bundle-only (no notifications under `swift run`).
 - No action buttons, never punch: clicking a banner only dismisses it.
 - The reminder plays the bundled `EndOfDayChime.caf`.
+- The lunch return reminder plays `LunchChime.caf` and fires once, at clock-out + `lunchMinutes`.
+  A successful punch, or a new open day, cancels it.
 - Outage flag: set on the first `unavailable` probe, cleared by the next successful probe.
   No repeat notification until a probe succeeds.
 - Outage never opens the login window; only auth failures (401/403/302) do.
@@ -113,7 +117,12 @@ Both are **views of the same `DayResult`**; they never recompute `worked`, `rema
   caption is "Atteint". Same `formatDuration` as everywhere (`7h24`, `45m`).
 - Hero right column: "Fin de journée" + end-of-day time as the 22 pt headline,
   worked figure + "sur 7h24 de cible" underneath. `--:--` when unknown.
-- Timeline span: first punch → `max(last punch, now)` while open, first punch → last punch once closed. §2 pairs and the open period blue, lunch gap orange, other breaks gray.
+- Timeline span: first punch → EOD ("Fin de journée"). While open, the axis ends at
+  `max(now, suggestedClockOut)`. A reached target has no suggestion and ends the axis at now.
+  Once closed, it ends at the last punch. §2 pairs and the open period blue, lunch gap orange,
+  other breaks gray.
+- Timeline projection: while open, last punch → now is solid blue. Now → axis end is blue at
+  35 % opacity. The projected part has no end label; the hero shows the EOD time.
 - Timeline labels: times above the track (clock-in leading, every break start at its x, last punch at its position while open — not at the right edge — and trailing once closed);
   durations below, each at its break's start x (lunch duration in orange, other breaks neutral gray).
 - Timeline hover tooltips: hovering a segment or a top-row time shows the punch direction,
@@ -124,6 +133,12 @@ Both are **views of the same `DayResult`**; they never recompute `worked`, `rema
     `lunchMinutes` (lunch deducted automatically or anticipated).
   - A detected lunch shorter than `lunchMinutes` shows the missing minutes hatched right after
     the punched gap (`times[lunchGapIndex + 1]` → `+ lunchAdjust`), clipped at the axis end. No caption.
+- Lunch return row: shown while clocked out after a lunch clock-out (last punch in 11:30–14:15,
+  day started before 14:15). `Retour possible à HH:MM` until the return time, then
+  `Retour possible depuis HH:MM` with no reminder button.
+  - `Me rappeler` schedules one sound notification at last punch + `lunchMinutes`.
+  - The `Rappel de reprise` setting schedules it automatically on every lunch clock-out.
+  - A successful punch, or a new open day, cancels the reminder.
 - Duplicated arithmetic (display only): timeline lunch-gap identification mirrors §2's
   "longest out→in gap touching the window", cross-checked against `lunchDetected`.
 - Punch-list row durations: pair length after a clock-out, break length before a clock-in, same wrap.

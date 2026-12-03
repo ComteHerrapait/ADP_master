@@ -71,6 +71,9 @@ final class AppState: ObservableObject {
     /// disk so the popover has something to show before the first fetch; nil
     /// until the first successful load. Kept stale on a transient failure.
     @Published var debitCredit: DebitCredit?
+    /// Return minute of the scheduled lunch reminder, in minutes since midnight.
+    /// nil when no reminder is pending.
+    @Published private(set) var lunchReminderAt: Int?
 
     // MARK: - Saved credentials (zero-input auto sign-in)
 
@@ -110,6 +113,12 @@ final class AppState: ObservableObject {
     /// Set on the transition into an outage so the notification is posted once;
     /// cleared by the next successful probe.
     private var outageNotified = false
+    /// Identifier of the pending lunch reminder. Cancel needs the exact id of
+    /// the last schedule, because it carries the day key.
+    private var lunchReminderIdentifier: String?
+    /// Return minute the user dismissed for the current lunch. The automatic
+    /// setting must not re-schedule it on the next refresh.
+    private var lunchReminderSuppressedAt: Int?
 
     // MARK: - Init
 
@@ -489,6 +498,10 @@ final class AppState: ObservableObject {
 
     private func reportSuccess(_ result: PunchResult, nextAction: String) async {
         setFeedback(successMessage(result, nextAction: nextAction), isError: false)
+        // A new punch starts a new break; an earlier dismissal no longer applies.
+        lunchReminderSuppressedAt = nil
+        // Any successful punch ends the lunch break.
+        cancelLunchReminder()
         // The 60 s tick may be in flight; its result predates the punch, so wait
         // for it to land and fetch once more instead of showing stale times.
         await refreshStatusEventually()
@@ -530,6 +543,8 @@ final class AppState: ObservableObject {
         if check.entries.contains(where: { $0.entryDateTime == result.entryDateTime }) {
             let confirmed = successMessage(result, nextAction: nextAction)
             setFeedback("\(strings.punchConfirmedTimeout) \(confirmed)", isError: false)
+            // The punch landed, so the lunch break is over.
+            cancelLunchReminder()
         } else {
             setFeedback(strings.punchUnconfirmed, isError: true)
         }
@@ -539,6 +554,8 @@ final class AppState: ObservableObject {
 
     /// Once-per-day UserDefaults keys (existence is all that is checked).
     private static let targetNotifyPrefix = "notify.target."
+    /// Identifier prefix of the lunch reminder. The suffix is the local day key.
+    private static let lunchReminderPrefix = "lunchReturn."
 
     /// One notification per outage, posted on the transition into
     /// `.unavailable`. `outageNotified` is only cleared by a successful probe,
@@ -565,6 +582,8 @@ final class AppState: ObservableObject {
         guard PunchNotification.isAvailable else { return }
         guard status?.valid == true else { return }
 
+        evaluateLunchReminder(day: day)
+
         let strings = self.strings
         let defaults = UserDefaults.standard
         let due = DayCore.dueNotifications(day: day, notifyEnabled: settings.notifyEnabled)
@@ -585,6 +604,110 @@ final class AppState: ObservableObject {
                     defaults: defaults
                 )
             }
+        }
+    }
+
+    // MARK: - Lunch return reminder
+
+    /// Schedules the lunch return reminder at `minutes`, for the local day
+    /// `dayKey`. The user starts the schedule, or the setting starts it.
+    /// The reminder never punches.
+    func scheduleLunchReminder(at minutes: Int, dayKey: String) async {
+        guard PunchNotification.isAvailable else { return }
+        guard let date = DayCore.composeDate(minutes: minutes) else { return }
+        let interval = date.timeIntervalSinceNow
+        guard interval > 0 else { return }
+
+        let notificationSettings = await UNUserNotificationCenter.current().notificationSettings()
+        guard notificationSettings.authorizationStatus != .denied else {
+            setFeedback(strings.reminderDenied, isError: true)
+            return
+        }
+
+        let strings = self.strings
+        let identifier = Self.lunchReminderPrefix + dayKey
+        let content = UNMutableNotificationContent()
+        content.title = strings.notifLunchTitle
+        content.body = strings.notifLunchBody
+        // Custom chime: LunchChime.caf is bundled in Resources.
+        content.sound = UNNotificationSound(named: UNNotificationSoundName("LunchChime.caf"))
+
+        let trigger = UNTimeIntervalNotificationTrigger(
+            timeInterval: max(1, interval),
+            repeats: false
+        )
+        let request = UNNotificationRequest(
+            identifier: identifier,
+            content: content,
+            trigger: trigger
+        )
+
+        do {
+            try await UNUserNotificationCenter.current().add(request)
+        } catch {
+            logLine("[notif] lunch reminder failed: \(error.localizedDescription)")
+            return
+        }
+
+        lunchReminderIdentifier = identifier
+        lunchReminderAt = minutes
+        logLine("[notif] lunch reminder scheduled at \(DayCore.formatTime(minutes))")
+    }
+
+    /// Removes the pending lunch reminder and its delivered banner.
+    /// The automatic setting may schedule it again on the next refresh.
+    func cancelLunchReminder() {
+        let identifier = lunchReminderIdentifier
+            ?? day.map { Self.lunchReminderPrefix + $0.today }
+        let hadReminder = lunchReminderAt != nil
+        lunchReminderAt = nil
+        lunchReminderIdentifier = nil
+
+        guard PunchNotification.isAvailable, let identifier else { return }
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: [identifier])
+        center.removeDeliveredNotifications(withIdentifiers: [identifier])
+        if hadReminder {
+            logLine("[notif] lunch reminder cancelled")
+        }
+    }
+
+    /// Cancels the reminder on the user's request. The automatic setting must
+    /// not re-schedule it for the same lunch.
+    func dismissLunchReminder() {
+        lunchReminderSuppressedAt = lunchReminderAt
+        cancelLunchReminder()
+    }
+
+    /// Applies the lunch return rule after a successful refresh.
+    /// A clock-in cancels the reminder. A closed day that matches the rule
+    /// schedules it when the setting is on.
+    private func evaluateLunchReminder(day: DayResult) {
+        if day.open {
+            lunchReminderSuppressedAt = nil
+            cancelLunchReminder()
+            return
+        }
+
+        // A reminder from an earlier day is stale.
+        if lunchReminderAt != nil,
+           let identifier = lunchReminderIdentifier,
+           identifier != Self.lunchReminderPrefix + day.today {
+            cancelLunchReminder()
+        }
+
+        guard settings.lunchReminderEnabled else { return }
+        guard let returnMinute = DayCore.lunchReturnMinutes(
+            day,
+            lunchMinutes: settings.lunchMinutes
+        ) else { return }
+        guard returnMinute > DayCore.minutesSinceMidnight(Date()) else { return }
+        guard lunchReminderSuppressedAt != returnMinute else { return }
+        guard lunchReminderAt != returnMinute else { return }
+
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.scheduleLunchReminder(at: returnMinute, dayKey: day.today)
         }
     }
 
