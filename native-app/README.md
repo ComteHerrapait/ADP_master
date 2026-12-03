@@ -16,7 +16,7 @@ macOS 14+. Install: root `README.md`.
 |---|---|
 | `ADPMaster.xcodeproj` | One target `ADPMaster`, shared scheme (⌘U runs `ADPCoreTests`), Debug/Release, ad-hoc signing. |
 | `App/Info-Release.plist` | `LSUIElement`, version, Sparkle keys. Used by Debug and Release. No entitlements file, no sandbox. |
-| `ADPCore/` | `Sources/ADPCore/`: `DayCore`, `AdpClient`, models, `Strings`, `Theme`. `Tests/ADPCoreTests/`: 120 unit tests. |
+| `ADPCore/` | `Sources/ADPCore/`: `DayCore`, `AdpClient`, models, `Strings`, `Theme`. `Tests/ADPCoreTests/`: 131 unit tests. |
 | `Sources/ADPMaster/ADPMasterApp.swift` | `@main` app, `MenuBarExtra` scene, accessory activation policy, notification delegate, menu-bar label. |
 | `Sources/ADPMaster/AppState.swift` | `@MainActor` state: status, day, settings, 30/60 s tick, wake refresh, punch + reconcile, notification rules. |
 | `Sources/ADPMaster/LoginFlow.swift` | Transient login window (900×680), cookie hand-off, web-view teardown, auto-fill, manual capture, `[login][diag]` logs. |
@@ -79,7 +79,7 @@ All day math lives in `ADPCore/DayCore` and is unit-tested. Rules, defaults and 
 
 ## Menu bar and popover
 
-- Label: `3h12` or `45m` while time remains, `OK` at target.
+- Label: `3h12` or `45m` while time remains, `OK` at target. Debug builds prefix it with `DEV`.
 - Glyphs: `clock.fill` while working. `checkmark.circle.fill` within ±15 min of target. `clock.badge.exclamationmark` when overrun by ≥ 15 min. `clock.fill` with `!` on an invalid session.
 - Refresh: 30 s while clocked in, 60 s otherwise, plus on popover open and on wake from sleep.
 - Popover: fixed 340 pt, always dark. Palette from `docs/designs/punch-assist-revised-popover.html`: card `#1d1d20`, text `#f2f2f4` and `#a9a9b2`, blue `#4f9bff`, green `#34c759`, orange `#f5a524`.
@@ -116,8 +116,8 @@ All day math lives in `ADPCore/DayCore` and is unit-tested. Rules, defaults and 
 cd native-app
 open ADPMaster.xcodeproj       # scheme ADPMaster, destination My Mac, ⌘R
 ./deploy.sh                    # Release → /Applications/ADP Master.app, relaunched
-(cd ADPCore && swift build && swift test)   # 0 warnings, 120 / 120 green
-xcodebuild -project ADPMaster.xcodeproj -scheme ADPMaster -destination 'platform=macOS' test   # same 120, or ⌘U
+(cd ADPCore && swift build && swift test)   # 0 warnings, 131 / 131 green
+xcodebuild -project ADPMaster.xcodeproj -scheme ADPMaster -destination 'platform=macOS' test   # same 131, or ⌘U
 ```
 
 - `deploy.sh` builds with DerivedData in `build/DerivedData`.
@@ -135,3 +135,5 @@ xcodebuild -project ADPMaster.xcodeproj -scheme ADPMaster -destination 'platform
 - Keychain prompt after a rebuild: the ad-hoc signature changed. Click **Always Allow** once; the ACL records the new signature.
 - Notification not reposted: once-per-day gate. Delete `notify.target.<date>` in `dev.delcroix.adpmaster` defaults.
 - App does not start: deployment target is macOS 14.0. Built and tested on arm64.
+- `Menu bar icon without a popover`: it is Xcode's SwiftUI previews host, not a Run; the app no longer inserts a menu bar item in previews. Use ⌘R.
+- `Kill a stuck dev instance`: `pkill -f "DerivedData.*Debug/ADP Master.app"` (the installed Release app is not matched).

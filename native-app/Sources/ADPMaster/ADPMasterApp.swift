@@ -6,8 +6,18 @@
 
 import ADPCore
 import AppKit
+import Foundation
 import SwiftUI
 import UserNotifications
+
+/// Runtime environment of this process.
+enum AppEnvironment {
+    /// Xcode runs the whole app in a "preview host" to feed the SwiftUI canvas.
+    /// That host must not install the real menu bar item: its popover cannot
+    /// render and it would probe ADP / open a login window as a side effect.
+    static let isPreviewHost =
+        ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
+}
 
 @main
 struct ADPMasterApp: App {
@@ -16,8 +26,10 @@ struct ADPMasterApp: App {
 
     @StateObject private var state = AppState()
 
+    @State private var menuBarInserted = !AppEnvironment.isPreviewHost
+
     var body: some Scene {
-        MenuBarExtra {
+        MenuBarExtra(isInserted: $menuBarInserted) {
             PopoverView()
                 .environmentObject(state)
                 .onAppear {
@@ -55,6 +67,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+
+        if AppEnvironment.isPreviewHost {
+            logLine("[app] previews host: menu bar item disabled")
+            return
+        }
+
         configureNotifications()
         // Starts Sparkle now, not on the first popover open: the daily
         // `SUScheduledCheckInterval` check must run for a login item the user
@@ -124,6 +142,10 @@ struct MenuBarLabelView: View {
         HStack(alignment: .center, spacing: 4) {
             Image(systemName: glyphName)
                 .font(.system(size: 12))
+            #if DEBUG
+            Text("DEV")
+                .font(.system(size: 9, weight: .semibold))
+            #endif
             Text(state.menuBarLabel)
                 .monospacedDigit()
         }

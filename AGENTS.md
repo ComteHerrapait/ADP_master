@@ -17,6 +17,9 @@ Project: punch helper for mon.adp.com. GitHub: `ComteHerrapait/ADP_master`.
 ## Hard rules
 
 - Write **only** inside this directory.
+- **Never start the app yourself, ever.** No `open`, no direct binary, no
+  `xcodebuild`-then-run, no launch "just to check". Only the user starts it from
+  Xcode (⌘R). Agents may build and test; they never launch.
 - **Never log or print the ADP password or cookie values.** Names only.
 - Store the password **only** in a macOS **login-keychain** generic-password item:
   `kSecClassGenericPassword`, service `ADPMaster.ADP`, account = the ADP login.
