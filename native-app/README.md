@@ -71,6 +71,7 @@ All day math lives in `ADPCore/DayCore` and is unit-tested. Rules, defaults and 
 ## Updates
 
 - Sparkle 2 reads `SUFeedURL`: `https://github.com/ComteHerrapait/ADP_master/releases/latest/download/appcast.xml`.
+- "Latest" drives that feed. `release.yml` marks a release Latest only when its version is the highest published one, so an out-of-order tag cannot take the feed backwards. A feed that serves an older build reads as "up to date".
 - `SUPublicEDKey` verifies the appcast and the download. Automatic checks are on, every 86400 s.
 - Installing is always user-confirmed. `SUAutomaticallyUpdate` and `SUAllowsAutomaticUpdates` are deliberately absent.
 - The standard Sparkle user driver is used. As `LSUIElement` has no Dock badge, a scheduled check surfaces through Sparkle's own alert.
