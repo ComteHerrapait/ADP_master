@@ -551,6 +551,16 @@ public final class AdpClient: @unchecked Sendable {
         guard let value = (balance["totalTime"] as? [String: Any])?["timeValue"] as? String,
               !value.isEmpty
         else { return (nil, names) }
-        return (value.hasPrefix("-") || value.hasPrefix("+") ? value : "+" + value, names)
+        return (AdpClient.formatDebitCredit(value), names)
+    }
+
+    /// Signed ADP "HH:MM" balance → signed display string in the global
+    /// duration format: "08:04" → "+8h04", "-03:15" → "-3h15", "00:45" → "+45m".
+    /// A value without a colon is kept as is, behind its sign.
+    public static func formatDebitCredit(_ value: String) -> String {
+        let negative = value.hasPrefix("-")
+        let digits = negative || value.hasPrefix("+") ? String(value.dropFirst()) : value
+        guard digits.contains(":") else { return (negative ? "-" : "+") + digits }
+        return (negative ? "-" : "+") + DayCore.formatDuration(DayCore.parseHHMM(digits))
     }
 }

@@ -118,7 +118,7 @@ timeOffBalances[].timeOffPolicyBalances[].{timeOffPolicyCode{codeValue,longName,
 
 - "Débit crédit" = policy `MOB120`, `totalTime` e.g. `"08:04"` `hour` (may be negative).
 - The client matches it by name (case/diacritic-insensitive "debit"/"credit"), fallback `MOB120`.
-- It takes the `available` balance and shows it signed in the popover ("+08:04" / "-03:15").
+- It takes the `available` balance and shows it signed in the popover, in the global duration format ("+8h04" / "-3h15").
 - Policy names are logged for diagnostics — names only, never cookies/tokens.
 
 ## 6. Observed data rules

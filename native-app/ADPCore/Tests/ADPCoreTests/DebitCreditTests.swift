@@ -10,7 +10,7 @@ final class DebitCreditTests: XCTestCase {
     func testExtractsDebitCreditFromRealPayload() {
         let parsed = AdpClient.extractDebitCredit(fromJSON: Fixtures.timeOffBalances())
 
-        XCTAssertEqual(parsed.debitCredit, "+08:04")
+        XCTAssertEqual(parsed.debitCredit, "+8h04")
         XCTAssertEqual(parsed.names, [
             "CP acquis (31/05/2027)",
             "CP en cours (31/05/2027)",
@@ -18,9 +18,21 @@ final class DebitCreditTests: XCTestCase {
             "Débit crédit (08/11/2026)",
         ])
 
-        // A negative balance passes through unchanged.
+        // A negative balance keeps its sign and uses the same format.
         let negative = Fixtures.timeOffBalancesJSON.replacingOccurrences(of: "\"08:04\"", with: "\"-03:15\"")
-        XCTAssertEqual(AdpClient.extractDebitCredit(fromJSON: Fixtures.timeOffBalances(negative)).debitCredit, "-03:15")
+        XCTAssertEqual(AdpClient.extractDebitCredit(fromJSON: Fixtures.timeOffBalances(negative)).debitCredit, "-3h15")
+    }
+
+    func testFormatsBalanceWithTheGlobalDurationFormatter() {
+        // Exact hours drop the leading zero: "08:04" → "+8h04".
+        XCTAssertEqual(AdpClient.formatDebitCredit("08:04"), "+8h04")
+        XCTAssertEqual(AdpClient.formatDebitCredit("+08:04"), "+8h04")
+        XCTAssertEqual(AdpClient.formatDebitCredit("-03:15"), "-3h15")
+        // Under an hour, the formatter switches to minutes: "00:45" → "+45m".
+        XCTAssertEqual(AdpClient.formatDebitCredit("00:45"), "+45m")
+        XCTAssertEqual(AdpClient.formatDebitCredit("00:00"), "+0m")
+        // A value without a colon is not a duration: keep it, behind its sign.
+        XCTAssertEqual(AdpClient.formatDebitCredit("-8"), "-8")
     }
 
     func testMissingPolicyOrUnparseableReturnsNil() {

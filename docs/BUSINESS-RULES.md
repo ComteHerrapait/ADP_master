@@ -1,7 +1,7 @@
 # Business rules — source of truth
 
 Spec the Swift implementation (`native-app/ADPCore/Sources/ADPCore/DayCore.swift`) must match.
-The unit tests in `ADPCoreTests` pin these rules (139 today). Any divergence is a bug.
+The unit tests in `ADPCoreTests` pin these rules (140 today). Any divergence is a bug.
 
 ## 1. Settings (defaults)
 
