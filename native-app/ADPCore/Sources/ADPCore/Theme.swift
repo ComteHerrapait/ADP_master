@@ -1,22 +1,21 @@
-// Theme.swift — the always-dark palette and progress ring shared by the popover
-// views. Values come from the mockup
-// (docs/designs/punch-assist-revised-popover.html).
+// Theme.swift — the always-dark palette and progress ring used by the popover.
+// Values come from docs/designs/punch-assist-revised-popover.html.
 
 import SwiftUI
 
-/// The mockup's colors, independent of the system appearance: the popover is
-/// always dark, so nothing here reads a semantic system color.
+/// The mockup colors. The popover is always dark, so no value reads a semantic
+/// system color.
 public enum Palette {
-    /// Card surface: popover background, container background.
+    /// Card surface: popover background and container background.
     public static let background = Color(hex: 0x1D1D20)
-    /// Raised inner surface: banners and cards that sit on the background.
+    /// Raised inner surface: banners and cards on the background.
     public static let surfaceRaised = Color(hex: 0x252528)
-    /// Dividers, row separators, timeline track, ring track, chip fill.
+    /// Dividers, row separators, timeline track, ring track and chip fill.
     public static let border = Color(hex: 0x2C2C30)
-    /// Hairline edge on raised surfaces, tuned to read on the dark card.
+    /// Hairline edge on raised surfaces.
     public static let hairline = Color.white.opacity(0.08)
     public static let textPrimary = Color.white
-    /// Secondary text: white at reduced alpha (never a hardcoded grey).
+    /// Secondary text: white at reduced alpha, never a hardcoded grey.
     public static let textSecondary = Color.white.opacity(0.56)
     /// Ring arc and worked segments.
     public static let blue = Color(hex: 0x4F9BFF)
@@ -24,18 +23,18 @@ public enum Palette {
     public static let buttonBlue = Color(hex: 0x2F6FED)
     /// Footer link.
     public static let link = Color(hex: 0x6EA8FF)
-    /// Done state: arc, signed "+" figure, punch button.
+    /// Done state: arc and figure.
     public static let green = Color(hex: 0x34C759)
     public static let orange = Color(hex: 0xF5A524)
-    /// Clock-out arrow, error text, expired dot.
+    /// Clock-out arrow, error text and expired dot.
     public static let danger = Color(hex: 0xFF8A7A)
     /// Non-lunch break segment in the timeline.
     public static let breakGrey = Color(hex: 0x35353A)
 }
 
-/// Continuous-curve radii ("squarcles") for the surfaces the app draws itself.
-/// The popover panel is system-drawn: only cards,
-/// controls and chips use these values.
+/// Continuous-curve radii ("squarcles") for surfaces the app draws itself.
+/// The popover panel is system-drawn. Only cards, controls and chips use these
+/// values.
 public enum Radius {
     /// Banners and raised cards.
     public static let card: CGFloat = 12
@@ -56,11 +55,12 @@ private extension Color {
     }
 }
 
-/// Circular worked/target ring with the signed figure centred inside:
-/// `Palette.blue` while time remains, `Palette.green` once the target is reached
-/// (figure and arc share that state). The arc starts at 12 o'clock and runs
-/// clockwise; rounded caps keep small sizes from looking clipped. The centre
-/// text scales down instead of truncating.
+/// Circular worked/target ring.
+///
+/// The main figure sits in the center. An optional caption sits under it.
+/// The arc starts at 12 o'clock and runs clockwise. It is blue while time
+/// remains and green once the target is reached. Rounded caps prevent clipping
+/// at small sizes. Both lines scale down. They do not truncate.
 public struct Ring: View {
     let fraction: Double
     let done: Bool
@@ -69,6 +69,7 @@ public struct Ring: View {
     let label: String
     let font: Font
     let labelPadding: CGFloat
+    let subtitle: String?
 
     public init(
         fraction: Double,
@@ -77,7 +78,8 @@ public struct Ring: View {
         lineWidth: CGFloat,
         label: String,
         font: Font,
-        labelPadding: CGFloat
+        labelPadding: CGFloat,
+        subtitle: String? = nil
     ) {
         self.fraction = fraction
         self.done = done
@@ -86,29 +88,7 @@ public struct Ring: View {
         self.label = label
         self.font = font
         self.labelPadding = labelPadding
-    }
-
-    /// Worked/target ring: fraction, done state and signed figure from
-    /// `DayCore.ringProgress`.
-    public init(
-        worked: Int,
-        target: Int,
-        remaining: Int,
-        diameter: CGFloat,
-        lineWidth: CGFloat,
-        font: Font,
-        labelPadding: CGFloat
-    ) {
-        let progress = DayCore.ringProgress(worked: worked, target: target, remaining: remaining)
-        self.init(
-            fraction: progress.fraction,
-            done: progress.done,
-            diameter: diameter,
-            lineWidth: lineWidth,
-            label: progress.label,
-            font: font,
-            labelPadding: labelPadding
-        )
+        self.subtitle = subtitle
     }
 
     public var body: some View {
@@ -124,13 +104,24 @@ public struct Ring: View {
                 )
                 .rotationEffect(.degrees(-90))
 
-            Text(label)
-                .font(font)
-                .monospacedDigit()
-                .foregroundStyle(done ? Palette.green : Palette.textPrimary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-                .padding(.horizontal, labelPadding)
+            VStack(spacing: 0) {
+                Text(label)
+                    .font(font)
+                    .monospacedDigit()
+                    .foregroundStyle(done ? Palette.green : Palette.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.system(size: 10, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(done ? Palette.green : Palette.textSecondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                }
+            }
+            .padding(.horizontal, labelPadding)
         }
         .frame(width: diameter, height: diameter)
     }

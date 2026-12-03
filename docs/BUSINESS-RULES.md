@@ -67,14 +67,15 @@ Notes:
 - 5xx/timeout/408/429 → `server_unavailable` (uncertain path above), never "session expired".
 - Never write to ADP without an explicit user click.
 
-Custom punch time — popover **Pointer** button, the only manual punch path:
-- Inline editor with an editable `HH:MM` field (default: now, local).
-- Confirming punches the chosen instant. Date locked to **today**, seconds zeroed, no guessing.
+Punch button — the popover's only manual punch path, split in two segments:
+- Main segment punches at **now** immediately (no extra click).
+- Main segment label: `Pointer · Entrée` or `Pointer · Sortie`, from `nextAction`; `Pointage en cours…` while punching.
+- Clock segment opens an inline editor with an editable `HH:MM` field (default: now, local).
+- Confirming the editor punches the chosen instant. Date locked to **today**, seconds zeroed, no guessing.
 - Invalid input keeps the confirm button disabled.
 - Orange non-blocking warning when the chosen time precedes the last punch of the day.
 - The server truncates to the minute and stores whatever `entryDateTime` is sent.
 - The editor closes before the punch runs. Cancelling (✕ / Esc) writes nothing.
-- Punching happens only from this editor.
 
 ## 4. Notifications (evaluated after every successful refresh)
 
@@ -107,16 +108,26 @@ Invalid session (auth) → `!` · ADP unavailable (5xx/timeout) → `ADP` · rem
 
 Both are **views of the same `DayResult`**; they never recompute `worked`, `remaining`, `lunchDetected` or the suggestion.
 - Ring gauge: `worked / target` clamped 0–1, green once `remaining == 0`, full when `target == 0`.
-- Ring center: signed figure `-7h 24m` while work remains, `+0h 10m` once done, beside the hero
-  "7h 34m — sur 7h 24m de cible".
-- Timeline span: first punch → `max(last punch, now)`. §2 pairs and open period blue, lunch gap orange, other breaks gray.
-- Timeline labels: first punch, lunch duration at the gap start ("Pause 1h 18m"), "HH:MM · maintenant" at the right.
-- Automatic lunch: hatched indigo block at 12:00 spanning `lunchMinutes`, caption "Pause auto".
-  - Shown when `lunchDetected == nil` and (`lunchAdjust > 0` or morning anticipation holds).
+- Ring center: duration figure + caption — `3h45` + "Restant" while work remains,
+  `10m` + "Supplémentaire" once done (green). Within ±10 min of the target, the
+  caption is "Atteint". Same `formatDuration` as everywhere (`7h24`, `45m`).
+- Hero right column: "Fin de journée" + end-of-day time as the 22 pt headline,
+  worked figure + "sur 7h24 de cible" underneath. `--:--` when unknown.
+- Timeline span: first punch → `max(last punch, now)` while open, first punch → last punch once closed. §2 pairs and the open period blue, lunch gap orange, other breaks gray.
+- Timeline labels: times above the track (clock-in leading, every break start at its x, last punch at its position while open — not at the right edge — and trailing once closed);
+  durations below, each at its break's start x (lunch duration in orange, other breaks neutral gray).
+- Timeline hover tooltips: hovering a segment or a top-row time shows the punch direction,
+  its times and the segment / automatic-break duration.
+- Automatic lunch: hatched orange block; the "Pause auto" caption is shown only when no lunch was punched.
+  - Shown when `lunchDetected == nil` and (`lunchAdjust > 0` or the morning-anticipation case
+    holds: `open`, `startedBeforeLunch`, `now < lunchEndMinutes`): block at 12:00 spanning
+    `lunchMinutes` (lunch deducted automatically or anticipated).
+  - A detected lunch shorter than `lunchMinutes` shows the missing minutes hatched right after
+    the punched gap (`times[lunchGapIndex + 1]` → `+ lunchAdjust`), clipped at the axis end. No caption.
 - Duplicated arithmetic (display only): timeline lunch-gap identification mirrors §2's
   "longest out→in gap touching the window", cross-checked against `lunchDetected`.
 - Punch-list row durations: pair length after a clock-out, break length before a clock-in, same wrap.
-- "Fin de journée" (hero column): `suggestedClockOut` while open and short of target, else the last punch.
+- "Fin de journée" (hero headline): `suggestedClockOut` while open and short of target, else the last punch.
 - Overnight spans not drawn (same limitation as §2).
 - Palette is **always dark**, from `docs/designs/punch-assist-revised-popover.html`, whatever the system appearance:
   card `#1d1d20`, text `#f2f2f4` / `#a9a9b2`, blue `#4f9bff`, green `#34c759`, orange `#f5a524`.

@@ -5,18 +5,18 @@ import XCTest
 
 final class HelperTests: XCTestCase {
 
-    // MARK: - formatDuration ("7h 24m")
+    // MARK: - formatDuration ("7h24")
 
     func testFormatDurationDefaultsTarget() {
-        XCTAssertEqual(DayCore.formatDuration(444), "7h 24m")
+        XCTAssertEqual(DayCore.formatDuration(444), "7h24")
     }
 
     func testFormatDurationPaddingAndClamp() {
-        XCTAssertEqual(DayCore.formatDuration(0), "0h 00m")
-        XCTAssertEqual(DayCore.formatDuration(5), "0h 05m")
-        XCTAssertEqual(DayCore.formatDuration(60), "1h 00m")
-        XCTAssertEqual(DayCore.formatDuration(-30), "0h 00m")
-        XCTAssertEqual(DayCore.formatDuration(435), "7h 15m")
+        XCTAssertEqual(DayCore.formatDuration(0), "0m")
+        XCTAssertEqual(DayCore.formatDuration(5), "5m")
+        XCTAssertEqual(DayCore.formatDuration(60), "1h00")
+        XCTAssertEqual(DayCore.formatDuration(-30), "0m")
+        XCTAssertEqual(DayCore.formatDuration(435), "7h15")
     }
 
     // MARK: - parseHHMM

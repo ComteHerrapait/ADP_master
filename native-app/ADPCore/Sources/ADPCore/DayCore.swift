@@ -116,11 +116,14 @@ public enum DayCore {
         return hours * 60 + minutes
     }
 
-    /// `formatDuration` — 444 → "7h 24m" (`max(0, minutes)`; inputs are whole
-    /// minutes, so no rounding is needed).
+    /// `formatDuration` — the single duration formatter. Under an hour: 45 → "45m"
+    /// (0 → "0m"). An hour or more, no space and two-digit minutes: 444 → "7h24",
+    /// 60 → "1h00", 605 → "10h05". Negative input clamps to "0m". Inputs are whole
+    /// minutes, so no rounding is needed.
     public static func formatDuration(_ minutes: Int) -> String {
         let m = max(0, minutes)
-        return "\(m / 60)h \(pad(m % 60))m"
+        if m < 60 { return "\(m)m" }
+        return "\(m / 60)h\(pad(m % 60))"
     }
 
     /// `formatTime` — minutes since midnight → "HH:MM", wrapping ±24h.

@@ -1,25 +1,24 @@
 // PopoverView.swift — the menu-bar popover (fixed 340 pt wide).
 //
-// Visual language comes from docs/designs/punch-assist-revised-popover.html
-// ("Punch Assist – revised popover"): an always-dark card on the fixed palette
-// `Palette` (ADPCore/Theme.swift), a 112 pt ring hero, a thin day timeline, the
-// day's punches (open by default), a full-width primary punch button with the next direction under it,
-// the lunch/balance lines, and an inline settings section (there is no separate
-// Settings window any more).
+// The visual language comes from docs/designs/punch-assist-revised-popover.html.
+// The card is always dark on the fixed `Palette` (ADPCore/Theme.swift). It holds
+// a 112 pt ring hero, a thin day timeline, the day's punches (open by default),
+// a split punch button with the live state under it, the lunch and balance
+// lines, and the settings inline. There is no separate Settings window.
 //
-// Order: status line, ring hero, day timeline, punches, punch button + next
-// direction, divider, debit/credit balance, settings (collapsed), footer.
+// Order: status line, ring hero, day timeline, punches, punch button and state
+// line, divider, debit/credit balance, settings (collapsed), footer.
 //
-// The view is forced dark on purpose: the design has one appearance, so system
-// light mode must not recolor it.
+// The view is forced dark. The design has one appearance, so system light mode
+// must not recolor it.
 //
 // All text comes from `state.strings` (FR default, EN toggle in the settings
 // section).
 //
-// The visualizations are pure derived views of the same `DayResult`: no rule is
-// recomputed here beyond the per-row durations the timeline needs (those helpers
-// mirror `DayCore.computeDay` arithmetic, they do not replace it). The lunch gap
-// comes straight from `DayResult.lunchGapIndex`.
+// The visualizations are pure derived views of the same `DayResult`. They
+// recompute no rule. The per-row durations only feed the timeline labels; they
+// mirror `DayCore.computeDay` arithmetic and do not replace it. The lunch gap
+// comes from `DayResult.lunchGapIndex`.
 
 import ADPCore
 import AppKit
@@ -30,36 +29,36 @@ struct PopoverView: View {
 
     @EnvironmentObject private var state: AppState
 
-    /// Inline punch-time editor, shown in place of the Pointer button — the
-    /// popover is the app's only manual punch path.
+    /// Inline punch-time editor. It replaces the Pointer button. The popover is
+    /// the app's only manual punch path.
     @State private var isEditingPunchTime = false
     @State private var punchTimeText = "HH:MM"
     @FocusState private var timeFieldFocused: Bool
 
-    /// Text buffer for the account-id row: edited freely, committed on submit or
-    /// when the field loses focus (never on every keystroke — each commit
-    /// triggers a status refresh).
+    /// Text buffer for the account-id row. The user edits it freely. It commits
+    /// on submit or when the field loses focus, never on every keystroke, because
+    /// each commit refreshes the status.
     @State private var associateOIDText = ""
     @FocusState private var associateOIDFocused: Bool
 
     // MARK: - Inline settings state (absorbed from the former SettingsView)
 
-    /// Mirror of `SMAppService.mainApp.status` (the system is the source of
-    /// truth; nothing is persisted). Refreshed by `syncLaunchAtLogin()`.
+    /// Mirror of `SMAppService.mainApp.status`. The system is the source of
+    /// truth; nothing is persisted. `syncLaunchAtLogin()` refreshes it.
     @State private var launchAtLogin = false
     /// Set when `SMAppService.mainApp.register()` throws or needs approval.
     @State private var launchAtLoginError: String?
 
-    /// Punches are open by default (the design shows the day's punches), while
-    /// the settings stay collapsed: the popover only grows for the detail the
-    /// user asks for.
+    /// Punches are open by default, because the design shows the day's punches.
+    /// Settings stay collapsed, so the popover only grows for the detail the user
+    /// asks for.
     @State private var showsPunches = true
     @State private var showsSettings = false
 
-    /// Sparkle-backed updater. Inert in a DEBUG build (no feed, no key), so
-    /// previews and dev runs never hit the network. `@ObservedObject`, not
-    /// `@StateObject`: the app delegate owns the single instance, the view only
-    /// observes it.
+    /// Sparkle-backed updater. It is inert in a DEBUG build (no feed, no key), so
+    /// previews and dev runs never hit the network. This is `@ObservedObject`,
+    /// not `@StateObject`: the app delegate owns the single instance and the view
+    /// only observes it.
     @ObservedObject private var updates = UpdateController.shared
 
     var body: some View {
@@ -86,7 +85,7 @@ struct PopoverView: View {
         .preferredColorScheme(.dark)
     }
 
-    /// The design's single separator color, used for every rule in the card.
+    /// The design's single separator color. Every rule in the card uses it.
     private var divider: some View {
         Rectangle()
             .fill(Palette.border)
@@ -188,27 +187,35 @@ struct PopoverView: View {
         }
     }
 
-    /// Ring on the left, worked figure + target + end of day on the right. The
-    /// direction chip that used to live here now sits under the punch button.
+    /// Ring on the left. On the right, the end-of-day time is the headline with
+    /// the worked/target line underneath. The direction chip now sits under the
+    /// punch button.
     private func heroRow(_ day: DayResult) -> some View {
         HStack(alignment: .center, spacing: 16) {
             ringGauge(day)
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text(DayCore.formatDuration(day.worked))
-                    .font(.system(size: 22, weight: .bold))
-                    .monospacedDigit()
-                    .foregroundStyle(Palette.textPrimary)
-                    .lineLimit(1)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(state.strings.endOfDayLabel)
+                        .font(.system(size: 11))
+                        .foregroundStyle(Palette.textSecondary)
+                        .lineLimit(1)
 
-                Text(state.strings.workedOverTarget(DayCore.formatDuration(day.target)))
-                    .font(.system(size: 13))
-                    .monospacedDigit()
-                    .foregroundStyle(Palette.textSecondary)
-                    .lineLimit(1)
+                    Text(endOfDayText(day))
+                        .font(.system(size: 22, weight: .bold))
+                        .monospacedDigit()
+                        .foregroundStyle(Palette.textPrimary)
+                        .lineLimit(1)
+                }
 
-                if let minutes = DayCore.endOfDayMinutes(day) {
-                    Text(state.strings.endOfDay(DayCore.formatTime(minutes)))
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text(DayCore.formatDuration(day.worked))
+                        .font(.system(size: 13, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(Palette.textPrimary)
+                        .lineLimit(1)
+
+                    Text(state.strings.workedOverTarget(DayCore.formatDuration(day.target)))
                         .font(.system(size: 13))
                         .monospacedDigit()
                         .foregroundStyle(Palette.textSecondary)
@@ -220,259 +227,78 @@ struct PopoverView: View {
         }
     }
 
+    /// Suggested clock-out (or last punch) as "HH:MM". "--:--" until there is one.
+    private func endOfDayText(_ day: DayResult) -> String {
+        DayCore.endOfDayMinutes(day).map(DayCore.formatTime) ?? state.strings.endOfDayUnknown
+    }
+
     // MARK: - Ring gauge (worked vs target)
 
     private static let ringDiameter: CGFloat = 112
     private static let ringStroke: CGFloat = 7
 
     /// Worked/target ratio as a 112 pt ring, starting at 12 o'clock. `target == 0`
-    /// means `remaining` is always 0 (DayCore), so the ring reads as full —
-    /// "target reached" from the start.
+    /// means `remaining` is always 0 (DayCore), so the ring reads as full and the
+    /// target counts as reached from the start.
     ///
-    /// The center uses signs instead of captions: "-7h 24m" (still to work) or
-    /// "+0h 10m" (over-time, green). No "restant"/"d'avance" label.
+    /// The center pairs a duration figure with its caption. Within 10 min of the
+    /// target, the caption is "Atteint". Otherwise it is "Restant" while work
+    /// remains, and "Supplémentaire" (green) once done.
+    /// `day.remaining` is never negative while work remains. `max(0,)` covers the
+    /// exact-target edge, so both branches feed `formatDuration` a non-negative
+    /// value.
     private func ringGauge(_ day: DayResult) -> some View {
-        let fraction = DayCore.ringProgress(worked: day.worked, target: day.target, remaining: day.remaining).fraction
+        let progress = DayCore.ringProgress(
+            worked: day.worked,
+            target: day.target,
+            remaining: day.remaining
+        )
+        let value = progress.done
+            ? DayCore.formatDuration(max(0, day.worked - day.target))
+            : DayCore.formatDuration(day.remaining)
+        let nearTarget = abs(day.worked - day.target) <= 10
+        let caption = nearTarget
+            ? state.strings.reached
+            : progress.done ? state.strings.overtime : state.strings.remaining
         let detail = "\(state.strings.worked) \(DayCore.formatDuration(day.worked)) / "
             + "\(state.strings.target) \(DayCore.formatDuration(day.target))"
 
         return Ring(
-            worked: day.worked,
-            target: day.target,
-            remaining: day.remaining,
+            fraction: progress.fraction,
+            done: progress.done,
             diameter: Self.ringDiameter,
             lineWidth: Self.ringStroke,
+            label: value,
             font: .system(size: 18, weight: .bold),
-            labelPadding: 8
+            labelPadding: 8,
+            subtitle: caption
         )
-        // Recomputed `fraction` on each refresh drives the animation.
-        .animation(.easeInOut(duration: 0.4), value: fraction)
+        // A new `fraction` on each refresh drives the animation.
+        .animation(.easeInOut(duration: 0.4), value: progress.fraction)
         .help(detail)
         .accessibilityLabel(detail)
     }
 
-    // MARK: - Day timeline (first punch → now)
+    // MARK: - Day timeline (first punch → now while open)
 
-    private static let timelineTrackHeight: CGFloat = 8
-    private static let timelineLabelHeight: CGFloat = 14
-    /// Reserved width for the lunch / auto-break label so its leading edge can
-    /// be clamped without measuring text at runtime.
-    private static let timelineLabelWidth: CGFloat = 80
-
-    /// Renders only when punches exist; skips degenerate axes (`end <= start`).
-    /// Times are rebuilt from `day.entries` with `DayCore.toMinutes`, so ADPCore
-    /// stays untouched.
-    @ViewBuilder
+    /// Thin wrapper. The timeline lives in `DayTimelineView`, a self-contained
+    /// view derived from the `DayResult` plus the injected clock minute.
     private func dayTimeline(_ day: DayResult) -> some View {
-        let times = day.entries.map { DayCore.toMinutes(iso: $0.iso) }
-        if let start = times.first {
-            let now = DayCore.minutesSinceMidnight(Date())
-            let last = times.last ?? start
-            let end = max(last, now)
-            if end > start {
-                timelineTrack(day, times: times, start: start, end: end, now: now)
-            }
-        }
-    }
-
-    private func timelineTrack(
-        _ day: DayResult,
-        times: [Int],
-        start: Int,
-        end: Int,
-        now: Int
-    ) -> some View {
-        let segments = timelineSegments(day, times: times, start: start, end: end, now: now)
-        let lunchGap = day.lunchGapIndex
-        let virtualBreak = virtualBreakRange(day, start: start, end: end)
-        let span = Double(max(end - start, 1))
-
-        func fraction(_ t: Int) -> Double {
-            min(max(Double(t - start) / span, 0), 1)
-        }
-
-        return VStack(alignment: .leading, spacing: 6) {
-            GeometryReader { geo in
-                let width = geo.size.width
-                ZStack(alignment: .topLeading) {
-                    // Fills the band so the offsets below are stable.
-                    Color.clear
-
-                    RoundedRectangle(cornerRadius: 4)
-                        .fill(Palette.border)
-                        .frame(width: width, height: Self.timelineTrackHeight)
-
-                    ForEach(segments) { segment in
-                        if segment.to > segment.from {
-                            RoundedRectangle(cornerRadius: 4)
-                                .fill(segment.color)
-                                .frame(
-                                    width: width * CGFloat(segment.to - segment.from),
-                                    height: Self.timelineTrackHeight
-                                )
-                                .offset(x: width * CGFloat(segment.from))
-                        }
-                    }
-
-                    // Automatic (not punched) lunch break: hatched, so it can
-                    // never be mistaken for the orange detected gap.
-                    if let virtualBreak {
-                        HatchedBlock(color: .indigo)
-                            .frame(
-                                width: width * CGFloat(virtualBreak.to - virtualBreak.from),
-                                height: Self.timelineTrackHeight
-                            )
-                            .offset(x: width * CGFloat(virtualBreak.from))
-                            .help(state.strings.virtualLunch)
-                    }
-                }
-                .frame(width: width, height: Self.timelineTrackHeight, alignment: .topLeading)
-            }
-            .frame(height: Self.timelineTrackHeight)
-
-            GeometryReader { geo in
-                let width = geo.size.width
-                ZStack(alignment: .topLeading) {
-                    Color.clear
-
-                    Text(DayCore.formatTime(start))
-
-                    if let lunchGap {
-                        timelineCaption(
-                            DayCore.formatDuration(
-                                DayCore.wrapMinutes(times[lunchGap + 1] - times[lunchGap])
-                            ),
-                            color: Palette.orange
-                        )
-                        .offset(x: clampedLabelX(width * CGFloat(fraction(times[lunchGap])), width: width))
-                    }
-
-                    if let virtualBreak {
-                        timelineCaption(
-                            state.strings.virtualLunch,
-                            color: .indigo
-                        )
-                        .offset(x: clampedLabelX(
-                            width * CGFloat((virtualBreak.from + virtualBreak.to) / 2),
-                            width: width
-                        ))
-                    }
-
-                    Text(DayCore.formatTime(now) + " · " + state.strings.nowMarker)
-                        .frame(width: width, alignment: .trailing)
-                }
-                .font(.system(size: 11))
-                .monospacedDigit()
-                .foregroundStyle(Palette.textSecondary)
-                .frame(width: width, height: Self.timelineLabelHeight, alignment: .topLeading)
-            }
-            .frame(height: Self.timelineLabelHeight)
-            .accessibilityLabel(state.strings.punches)
-        }
-    }
-
-    /// One label under the bar: leading-aligned in a fixed slot so its x can be
-    /// clamped without measuring it.
-    private func timelineCaption(_ text: String, color: Color) -> some View {
-        Text(text)
-            .lineLimit(1)
-            .foregroundStyle(color)
-            .frame(width: Self.timelineLabelWidth, alignment: .leading)
-    }
-
-    /// Keeps a caption inside the track: its leading edge sits on `x` unless
-    /// that would push the label past the right edge.
-    private func clampedLabelX(_ x: CGFloat, width: CGFloat) -> CGFloat {
-        min(max(x, 0), max(0, width - Self.timelineLabelWidth))
-    }
-
-    /// Colored spans of the timeline, as fractions of the whole axis.
-    ///
-    /// Mirrors `computeDay`: same pair parity, same out→in gap scan, same open
-    /// period. Overnight spans (end < start) are skipped, not wrapped — DayCore
-    /// splits the day at midnight, so the UI has the same limitation.
-    private func timelineSegments(
-        _ day: DayResult,
-        times: [Int],
-        start: Int,
-        end: Int,
-        now: Int
-    ) -> [TimelineSegment] {
-        let lunchGap = day.lunchGapIndex
-        let span = Double(max(end - start, 1))
-        func fraction(_ t: Int) -> Double {
-            min(max(Double(t - start) / span, 0), 1)
-        }
-
-        var segments: [TimelineSegment] = []
-
-        // Completed in→out pairs (i = 0, 2, 4…): solid blue, i.e. work done.
-        for i in stride(from: 0, to: times.count - 1, by: 2) {
-            segments.append(TimelineSegment(
-                id: segments.count,
-                from: fraction(times[i]),
-                to: fraction(times[i + 1]),
-                color: Palette.blue
-            ))
-        }
-
-        // Out→in gaps (i = 1, 3, 5…): orange for the detected lunch, neutral
-        // gray for any other break.
-        for g in stride(from: 1, to: times.count - 1, by: 2) {
-            segments.append(TimelineSegment(
-                id: segments.count,
-                from: fraction(times[g]),
-                to: fraction(times[g + 1]),
-                color: g == lunchGap ? Palette.orange : Palette.breakGrey
-            ))
-        }
-
-        // Open period (odd count): last punch → now.
-        if day.open, let last = times.last, now > last {
-            segments.append(TimelineSegment(
-                id: segments.count,
-                from: fraction(last),
-                to: fraction(now),
-                color: Palette.blue
-            ))
-        }
-
-        return segments
-    }
-
-    /// The automatic (never punched) lunch break, anchored at 12:00 and clamped
-    /// into the axis. Drawn only when no break was detected and the day either
-    /// already deducts the minimum lunch (`lunchAdjust > 0`) or is still expected
-    /// to: the morning-anticipation branch of `computeDay` (`open`,
-    /// `startedBeforeLunch`, before the window end). Derived from `DayResult` and
-    /// the settings only — no day arithmetic is redone here.
-    private func virtualBreakRange(_ day: DayResult, start: Int, end: Int) -> VirtualBreak? {
-        guard day.lunchDetected == nil, state.settings.lunchMinutes > 0 else { return nil }
-
-        let now = DayCore.minutesSinceMidnight(Date())
-        let anticipation = day.open && day.startedBeforeLunch
-            && now < DayCore.lunchEndMinutes
-        guard day.lunchAdjust > 0 || anticipation else { return nil }
-
-        let blockStart = 12 * 60
-        let blockEnd = blockStart + state.settings.lunchMinutes
-        // No overlap with the drawn axis → nothing to show.
-        guard blockEnd > start, blockStart < end else { return nil }
-
-        let span = Double(max(end - start, 1))
-        let from = min(max(Double(max(blockStart, start) - start) / span, 0), 1)
-        let to = min(max(Double(min(blockEnd, end) - start) / span, 0), 1)
-        guard to > from else { return nil }
-        return VirtualBreak(from: from, to: to)
+        DayTimelineView(
+            day: day,
+            lunchMinutes: state.settings.lunchMinutes,
+            strings: state.strings,
+            now: DayCore.minutesSinceMidnight(Date())
+        )
     }
 
     // MARK: - Collapsible section header
 
-    /// Full-width clickable header used by both collapsible sections. A plain
-    /// `DisclosureGroup` animated the popover resize in a way that made SwiftUI
-    /// re-evaluate `minimumScaleFactor` on neighbouring texts (visible rescaling);
-    /// a hand-drawn header + `if isExpanded` avoids that layout pass entirely and
-    /// lets the whole row, title included, toggle the section.
+    /// Full-width clickable header shared by both collapsible sections. A plain
+    /// `DisclosureGroup` animated the popover resize, and SwiftUI then
+    /// re-evaluated `minimumScaleFactor` on neighbouring texts (visible rescaling).
+    /// A hand-drawn header with `if isExpanded` avoids that layout pass and lets
+    /// the whole row toggle the section.
     private func collapsibleHeader(title: String, isExpanded: Binding<Bool>) -> some View {
         Button {
             withAnimation(.easeInOut(duration: 0.15)) { isExpanded.wrappedValue.toggle() }
@@ -494,10 +320,10 @@ struct PopoverView: View {
 
     // MARK: - Punches (open by default)
 
-    /// Today's punches, expanded by default (the design shows them). Durations
-    /// on the trailing edge are display-only: pair duration after a clock-out,
-    /// break duration before a clock-in, both rebuilt with the same wrap
-    /// arithmetic as `computeDay`.
+    /// Today's punches, expanded by default because the design shows them.
+    /// Trailing durations are display-only: pair duration after a clock-out, break
+    /// duration before a clock-in. Both use the same wrap arithmetic as
+    /// `computeDay`.
     private func punchesSection(_ day: DayResult) -> some View {
         let times = day.entries.map { DayCore.toMinutes(iso: $0.iso) }
 
@@ -557,7 +383,7 @@ struct PopoverView: View {
     }
 
     /// Trailing duration of a punch row: the elapsed pair after a clock-out, the
-    /// break length before a clock-in (none on the very first row).
+    /// break length before a clock-in. The first row has none.
     @ViewBuilder
     private func punchTrailing(index: Int, times: [Int]) -> some View {
         if index > 0, index < times.count {
@@ -570,44 +396,82 @@ struct PopoverView: View {
         }
     }
 
-    // MARK: - Punch (inline confirmation)
+    // MARK: - Punch (immediate, or inline time editor)
 
-    /// Pointer button, or the inline editor it swaps in. Keeping the editor in
-    /// the popover avoids a second window; the punch path itself is untouched
-    /// (`state.punch(at:nextAction:)`).
+    /// Split primary action, or the inline editor that replaces it. The editor
+    /// stays in the popover to avoid a second window. The punch path itself is
+    /// untouched (`state.punch(at:nextAction:)`).
     @ViewBuilder
     private func punchSection(_ day: DayResult) -> some View {
-        if isEditingPunchTime {
-            inlinePunchEditor(day)
-        } else {
-            punchButton()
+        Group {
+            if isEditingPunchTime {
+                inlinePunchEditor(day)
+            } else {
+                splitPunchButton(day)
+            }
         }
+        .animation(.easeInOut(duration: 0.15), value: isEditingPunchTime)
     }
 
-    /// Full-width primary action. 32 pt is the standard macOS control height;
-    /// the gradient + inner highlight + soft shadow keep it from reading as a
-    /// flat rectangle on the dark card.
-    private func punchButton() -> some View {
-        Button {
-            punchTimeText = DayCore.formatTime(DayCore.minutesSinceMidnight(Date()))
-            isEditingPunchTime = true
-            // Next run-loop turn: the field only exists once the section swapped.
-            DispatchQueue.main.async { timeFieldFocused = true }
-        } label: {
-            Label(state.isPunching ? state.strings.punching : state.strings.punchIn,
-                  systemImage: "clock")
+    /// Primary action split in two. The wide segment punches at `Date()` now. The
+    /// 36 pt clock segment opens the HH:MM editor. 32 pt is the standard macOS
+    /// control height. The shared surface keeps the gradient, inner highlight and
+    /// soft shadow of the former single button.
+    private func splitPunchButton(_ day: DayResult) -> some View {
+        let title = punchButtonTitle(day)
+        return HStack(spacing: 0) {
+            Button {
+                Task { await state.punch(at: Date(), nextAction: day.nextAction) }
+            } label: {
+                Text(title)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PunchSegmentStyle())
+            .disabled(state.isPunching)
+            .accessibilityLabel(title)
+
+            Rectangle()
+                .fill(Color.white.opacity(0.15))
+                .frame(width: 1, height: 18)
+
+            Button {
+                punchTimeText = DayCore.formatTime(DayCore.minutesSinceMidnight(Date()))
+                isEditingPunchTime = true
+                // Next run-loop turn: the field exists only after the section swaps.
+                DispatchQueue.main.async { timeFieldFocused = true }
+            } label: {
+                Image(systemName: "clock")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 36, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PunchSegmentStyle())
+            .disabled(state.isPunching)
+            .help(state.strings.choosePunchTime)
+            .accessibilityLabel(state.strings.choosePunchTime)
         }
-        .buttonStyle(PunchButtonStyle())
-        .disabled(state.isPunching)
+        .frame(height: 32)
+        .background(PunchButtonSurface())
         .opacity(state.isPunching ? 0.6 : 1)
     }
 
+    /// Title of the main punch segment. It shows the busy state while punching.
+    /// Otherwise it shows the action and the next direction.
+    private func punchButtonTitle(_ day: DayResult) -> String {
+        if state.isPunching { return state.strings.punching }
+        let direction = day.nextAction == "in" ? state.strings.subIn : state.strings.subOut
+        return "\(state.strings.punchIn) · \(direction)"
+    }
+
     /// One-row editor: editable HH:MM, an optional warning glyph, Pointer and a
-    /// compact Annuler. Validation is carried by the primary button's enabled
-    /// state, so nothing here needs a second or third line.
-    ///
-    /// The row is only restyled (dark field, palette icons, tinted primary): the
-    /// controls themselves are the ones the previous popover used.
+    /// compact Annuler. The primary button's enabled state carries validation, so
+    /// the row needs no second or third line.
+    /// The row only restyles the controls of the previous popover: dark field,
+    /// palette icons and a tinted primary.
     private func inlinePunchEditor(_ day: DayResult) -> some View {
         HStack(spacing: 8) {
             TextField("HH:MM", text: $punchTimeText)
@@ -618,8 +482,8 @@ struct PopoverView: View {
                 .frame(width: 80)
                 .focused($timeFieldFocused)
 
-            // Fixed-width slot: the warning must appear/disappear without
-            // moving the buttons or changing the row height.
+            // Fixed-width slot. The warning appears and disappears without moving
+            // the buttons or changing the row height.
             ZStack {
                 if isBeforeLastPunch {
                     Image(systemName: "exclamationmark.triangle.fill")
@@ -672,8 +536,8 @@ struct PopoverView: View {
         return chosen < last
     }
 
-    /// Close the editor first, then punch — the popover must be back to its
-    /// normal state before `AppState` starts reporting progress/feedback.
+    /// Close the editor first, then punch. The popover must be back to its normal
+    /// state before `AppState` reports progress or feedback.
     private func confirmPunch(_ day: DayResult) {
         guard let date = chosenPunchDate else { return }
         let nextAction = day.nextAction
@@ -682,12 +546,12 @@ struct PopoverView: View {
         Task { await state.punch(at: date, nextAction: nextAction) }
     }
 
-    /// Current punch state under the button: "Travail"/"Clocked in" while a
-    /// period is open, "Pause"/"Clocked out" otherwise — state, not the
-    /// next punch direction.
+    /// Punch state under the button. It shows the elapsed time since the open punch
+    /// while a period is open ("Au travail depuis 34 min"). It shows "Pause"
+    /// otherwise. This is the state, not the next punch direction.
     private func punchStateLine(_ day: DayResult) -> some View {
         HStack(spacing: 4) {
-            Text(day.open ? state.strings.clockedIn : state.strings.clockedOut)
+            Text(punchStateText(day))
                 .fontWeight(.semibold)
                 .foregroundStyle(Palette.green)
         }
@@ -696,22 +560,32 @@ struct PopoverView: View {
         .frame(maxWidth: .infinity)
     }
 
-    /// ADP "débit/crédit" balance, only once a valid refresh has reported one.
+    private func punchStateText(_ day: DayResult) -> String {
+        guard day.open, let openStart = day.openStart else {
+            return state.strings.clockedOut
+        }
+        let elapsed = DayCore.wrapMinutes(
+            DayCore.minutesSinceMidnight(Date()) - openStart
+        )
+        return state.strings.clockedInFor("\(elapsed) \(state.strings.minutesShort)")
+    }
+
+    /// ADP "débit/crédit" balance, only after a valid refresh reports one.
     @ViewBuilder
     private var debitCreditRow: some View {
         if let balance = state.debitCreditText {
             Text(state.strings.debitCreditLabel + ": " + balance)
-                .font(.caption2)
+                .font(.system(size: 13))
                 .monospacedDigit()
-                .foregroundStyle(Palette.textSecondary)
+                .foregroundStyle(Palette.textPrimary)
                 .lineLimit(1)
         }
     }
 
     // MARK: - ADP outage
 
-    /// 5xx / timeout: explain, offer a manual retry, never a login button.
-    /// The header already carries the orange dot and "ADP indisponible (code)".
+    /// 5xx / timeout: explain, offer a manual retry, never a login button. The
+    /// header already carries the orange dot and "ADP indisponible (code)".
     private var outageContent: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(state.strings.outageDetail(state.status?.httpStatus ?? 0))
@@ -765,17 +639,17 @@ struct PopoverView: View {
             .buttonStyle(.borderedProminent)
             .tint(Palette.buttonBlue)
             .controlSize(.large)
-            // Deliberately NOT disabled: while a (possibly headless) flow runs,
-            // a click must still reveal the in-progress window — a disabled
-            // button would leave the popover looking dead.
+            // Deliberately NOT disabled. While a (possibly headless) flow runs, a
+            // click must still reveal the in-progress window. A disabled button
+            // would make the popover look inactive.
             .opacity(state.isLoggingIn ? 0.7 : 1)
         }
     }
 
     // MARK: - Save-credential offer
 
-    /// Shown once after a successful MANUAL login: the pair was observed on the
-    /// page, nothing is stored until the user answers.
+    /// Shown once after a successful MANUAL login. The pair was observed on the
+    /// page. Nothing is stored until the user answers.
     @ViewBuilder
     private var saveCredentialBanner: some View {
         if state.saveCredentialOffer != nil {
@@ -822,8 +696,8 @@ struct PopoverView: View {
     // MARK: - Settings (inline, collapsed by default)
 
     /// Everything the former Settings window offered, folded into the popover.
-    /// Bindings go through `$state.settings`, whose `didSet` persists and
-    /// recomputes the day, so changes stay live.
+    /// Bindings go through `$state.settings`. Its `didSet` persists and recomputes
+    /// the day, so changes stay live.
     private var settingsSection: some View {
         VStack(alignment: .leading, spacing: 0) {
             collapsibleHeader(title: state.strings.settings, isExpanded: $showsSettings)
@@ -853,10 +727,10 @@ struct PopoverView: View {
         }
     }
 
-    /// System Settings-style row: caption label pinned to the leading edge,
-    /// switch pinned to the trailing edge of the same full-width row.
-    /// Disabling dims the whole row: a bright label next to a greyed switch
-    /// reads as a broken control.
+    /// System Settings-style row. The caption sits on the leading edge. The switch
+    /// sits on the trailing edge of the same full-width row. Disabling dims the
+    /// whole row, because a bright label next to a greyed switch reads as a broken
+    /// control.
     private func toggleRow(
         _ label: String,
         isOn: Binding<Bool>,
@@ -878,11 +752,11 @@ struct PopoverView: View {
         .opacity(disabled ? 0.55 : 1)
     }
 
-    /// Input-only row: the steppers are the single place the value is shown,
-    /// the caption just names the setting (no duplicated readout line).
+    /// Input-only row. The steppers are the single place the value is shown. The
+    /// caption only names the setting, with no duplicated readout line.
     private var targetRow: some View {
         HStack(spacing: 8) {
-            Text(state.strings.targetLabel)
+            Text(state.strings.target)
                 .font(.caption)
                 .foregroundStyle(Palette.textSecondary)
             Spacer(minLength: 12)
@@ -963,9 +837,9 @@ struct PopoverView: View {
 
     // MARK: - ADP account id
 
-    /// The `associateoid` every ADP call is built with. Filled by the `/self`
-    /// lookup after a sign-in, editable by hand (a stored value always wins over
-    /// `/self`), and cleared back to auto-fill by emptying the field.
+    /// The `associateoid` every ADP call uses. The `/self` lookup fills it after a
+    /// sign-in. The user can edit it by hand. A stored value takes priority over
+    /// `/self`. Emptying the field clears it back to auto-fill.
     private var associateOIDRow: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
@@ -1002,7 +876,8 @@ struct PopoverView: View {
         }
     }
 
-    /// Commits the buffer; an unchanged value is a no-op (a commit refreshes).
+    /// Commits the buffer. An unchanged value is a no-op, because a commit
+    /// refreshes.
     private func commitAssociateOID() {
         let trimmed = associateOIDText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed != state.associateOID else {
@@ -1014,24 +889,24 @@ struct PopoverView: View {
 
     // MARK: - Saved credentials (zero-input auto sign-in)
 
-    /// Auto sign-in always needs a stored pair, so the first toggle is disabled
-    /// (with an explanation) until one exists; headless only makes sense once
-    /// auto sign-in is on. The trailing credential/logout buttons live in
-    /// `sessionActionsRow`, on a single line shared with the log-out action.
+    /// Auto sign-in always needs a stored pair, so the first toggle stays disabled
+    /// (with an explanation) until one exists. Headless only makes sense once auto
+    /// sign-in is on. The credential and logout buttons live in
+    /// `sessionActionsRow`, on the same line as the log-out action.
     private var credentialRows: some View {
         VStack(alignment: .leading, spacing: 10) {
-            // Row + its explanation/action stay tight; the setting rows
-            // themselves use the same 10 pt rhythm as the rest of the section.
+            // The row and its explanation/action stay tight. The setting rows use
+            // the same 10 pt rhythm as the rest of the section.
             VStack(alignment: .leading, spacing: 4) {
                 toggleRow(state.strings.autoLogin,
                           isOn: Binding(
                               get: { state.settings.autoLoginEnabled },
                               set: { enabled in
                                   state.settings.autoLoginEnabled = enabled
-                                  // Headless is a sub-option of auto sign-in: turning
+                                  // Headless is a sub-option of auto sign-in. Turning
                                   // the parent off must not leave it armed, or the
-                                  // next enable would silently start invisible
-                                  // login attempts.
+                                  // next enable would silently start invisible login
+                                  // attempts.
                                   if !enabled { state.settings.headlessLogin = false }
                               }
                           ),
@@ -1064,10 +939,10 @@ struct PopoverView: View {
 
     // MARK: - Session actions (log out, forget credentials)
 
-    /// Single trailing action row for the credential section: "Forget saved
-    /// credentials" (destructive, danger tint) and "Log out" (neutral — the
-    /// stored pair survives) share one line. Each button only appears when it
-    /// applies; the row renders nothing when neither does.
+    /// Single trailing action row for the credential section. "Forget saved
+    /// credentials" (destructive, danger tint) and "Log out" (neutral; the stored
+    /// pair survives) share one line. Each button appears only when it applies,
+    /// and the row renders nothing when neither does.
     @ViewBuilder
     private var sessionActionsRow: some View {
         if state.hasStoredCredential || state.isSessionValid {
@@ -1098,10 +973,10 @@ struct PopoverView: View {
 
     // MARK: - Update row (Sparkle)
 
-    /// One compact row before the version stamp: caption on the left, the
-    /// check button on the right (same quiet style as the other settings
-    /// actions), and a single status line underneath. Sparkle owns the dialogs
-    /// — nothing here opens a window of its own.
+    /// One compact row before the version stamp: caption on the left, check button
+    /// on the right (same quiet style as the other settings actions), and one
+    /// status line underneath. Sparkle owns the dialogs, so nothing here opens a
+    /// window.
     private var updateRow: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
@@ -1129,8 +1004,8 @@ struct PopoverView: View {
         }
     }
 
-    /// Status line under the button: the controller exposes a case, the text
-    /// comes from `Strings` only.
+    /// Status line under the button. The controller exposes a case. The text comes
+    /// from `Strings` only.
     private var updateStatusLine: String {
         switch updates.statusText {
         case .unavailable:
@@ -1157,8 +1032,8 @@ struct PopoverView: View {
         }
     }
 
-    /// "14:05" when the check happened today, "01/12" otherwise: the row must
-    /// stay one line in a 308 pt card.
+    /// "14:05" when the check happened today, "01/12" otherwise. The row must stay
+    /// one line in a 308 pt card.
     private static func updateCheckStamp(_ date: Date) -> String {
         let calendar = Calendar.current
         let formatter = DateFormatter()
@@ -1175,8 +1050,8 @@ struct PopoverView: View {
 
     // MARK: - Version footer
 
-    /// Small, non-interactive build stamp at the end of the settings section, so
-    /// a deployed app can be identified at a glance.
+    /// Small, non-interactive build stamp at the end of the settings section. A
+    /// deployed app can then be identified at a glance.
     private var versionRow: some View {
         Text(state.strings.versionLabel(Self.appVersion))
             .font(.system(size: 10))
@@ -1186,8 +1061,8 @@ struct PopoverView: View {
             .accessibilityLabel(state.strings.versionLabel(Self.appVersion))
     }
 
-    /// "1.0 (3)" from the bundle, or "dev" when running outside one
-    /// (previews / bare `swift run` binary).
+    /// "1.0 (3)" from the bundle, or "dev" outside one (previews, bare `swift run`
+    /// binary).
     private static var appVersion: String {
         let info = Bundle.main.infoDictionary
         let short = info?["CFBundleShortVersionString"] as? String
@@ -1200,7 +1075,7 @@ struct PopoverView: View {
 
     // MARK: - Launch at login
 
-    /// `SMAppService.mainApp` only works for a bundled app: `swift run` must not
+    /// `SMAppService.mainApp` only works for a bundled app. `swift run` must not
     /// pretend it can add a login item.
     private var isBundledApp: Bool {
         Bundle.main.bundleURL.pathExtension == "app"
@@ -1213,9 +1088,9 @@ struct PopoverView: View {
         )
     }
 
-    /// Registers/unregisters the login item, then reconciles the toggle with
-    /// what macOS actually recorded (`.requiresApproval` still counts as
-    /// registered, but the user has to allow it in System Settings).
+    /// Registers or unregisters the login item, then reconciles the toggle with
+    /// what macOS recorded. `.requiresApproval` still counts as registered, but the
+    /// user must allow it in System Settings.
     private func setLaunchAtLogin(_ enabled: Bool) {
         guard isBundledApp else {
             launchAtLoginError = state.strings.launchAtLoginNote
@@ -1287,43 +1162,43 @@ struct PopoverView: View {
 
 // MARK: - Button visuals
 
-/// Primary punch action: standard macOS control height, continuous corners, a
-/// subtle top highlight and a soft shadow so it reads as a real push button on
-/// the always-dark card.
-private struct PunchButtonStyle: ButtonStyle {
+/// Surface of the split punch button: continuous corners, a subtle top highlight,
+/// a white hairline and a soft shadow. It reads as a real push button on the
+/// always-dark card. It is drawn once behind both segments.
+private struct PunchButtonSurface: View {
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+                .fill(Palette.buttonBlue)
+            RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.18), .clear],
+                        startPoint: .top,
+                        endPoint: .center
+                    )
+                )
+            RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+        }
+        .compositingGroup()
+        .shadow(color: .black.opacity(0.35), radius: 4, x: 0, y: 2)
+    }
+}
+
+/// One segment of the split punch button. The container owns the surface, so the
+/// style only provides the pressed feedback.
+private struct PunchSegmentStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 15, weight: .semibold))
-            .foregroundStyle(.white)
-            .frame(maxWidth: .infinity)
-            .frame(height: 32)
-            .background(
-                ZStack {
-                    RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
-                        .fill(Palette.buttonBlue)
-                    RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [Color.white.opacity(0.18), .clear],
-                                startPoint: .top,
-                                endPoint: .center
-                            )
-                        )
-                    RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
-                }
-                .compositingGroup()
-                .shadow(color: .black.opacity(0.35), radius: 4, x: 0, y: 2)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
             .opacity(configuration.isPressed ? 0.88 : 1)
             .brightness(configuration.isPressed ? -0.05 : 0)
     }
 }
 
 /// Bespoke settings action: a quiet tinted surface with a hairline border that
-/// presses in place. The stock bordered style picks system colors, which do
-/// not belong on the popover's always-dark palette.
+/// presses in place. The stock bordered style picks system colors, which do not
+/// belong on the always-dark palette.
 private struct SettingsActionButtonStyle: ButtonStyle {
     let tint: Color
 
@@ -1348,47 +1223,6 @@ private struct SettingsActionButtonStyle: ButtonStyle {
     }
 }
 
-/// One colored span of the day timeline, expressed as fractions (0…1) of the
-/// whole time axis so the view stays resolution-independent.
-private struct TimelineSegment: Identifiable {
-    let id: Int
-    let from: Double
-    let to: Double
-    let color: Color
-}
-
-/// The automatic lunch break, as fractions (0…1) of the time axis.
-private struct VirtualBreak {
-    let from: Double
-    let to: Double
-}
-
-/// Diagonal stripes on a light tint: visually distinct from the solid orange
-/// gap used for a punched lunch break.
-private struct HatchedBlock: View {
-    let color: Color
-
-    var body: some View {
-        Canvas { context, size in
-            var stripes = Path()
-            let step: CGFloat = 4
-            var x = -size.height
-            while x < size.width + size.height {
-                stripes.move(to: CGPoint(x: x, y: size.height))
-                stripes.addLine(to: CGPoint(x: x + size.height, y: 0))
-                x += step
-            }
-            context.stroke(stripes, with: .color(color.opacity(0.85)), lineWidth: 1.5)
-        }
-        .background(color.opacity(0.12))
-        .clipShape(RoundedRectangle(cornerRadius: 4))
-        .overlay(
-            RoundedRectangle(cornerRadius: 4)
-                .strokeBorder(color.opacity(0.7), lineWidth: 1)
-        )
-    }
-}
-
 // MARK: - Previews
 
 #Preview("Signed out") { PopoverView().environmentObject(previewState(valid: false)) }
@@ -1406,4 +1240,12 @@ private struct HatchedBlock: View {
     state.status = StatusResult(entries: entries, valid: valid, httpStatus: valid ? 200 : 401)
     state.day = valid ? DayCore.computeDay(entries: entries, now: Date(), settings: state.settings.daySettings) : nil
     return state
+}
+
+#Preview("Popover – no punches") {
+    PopoverView().environmentObject(previewState())
+}
+
+#Preview("Overtime") {
+    PopoverView().environmentObject(previewState(punchesAgo: [500, 60, 30]))
 }

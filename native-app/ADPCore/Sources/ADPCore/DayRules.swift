@@ -1,8 +1,8 @@
 // DayRules.swift — display and notification rules derived from a `DayResult`.
 //
-// Kept apart from DayCore.swift: formatting, display and notification rules
-// rather than arithmetic, moved out of the views so they are unit-tested. Pure
-// functions only: views and `AppState` just call them.
+// These rules format values and decide display and notification state. They do
+// not do arithmetic. Views and `AppState` only call them. The functions are pure
+// and unit-tested.
 
 import Foundation
 
@@ -10,24 +10,23 @@ extension DayCore {
 
     // MARK: - Ring
 
-    /// Worked/target ring: fraction clamped to 0…1 (`target == 0` reads as full),
-    /// done once nothing remains, signed centre figure "-3h 12m" / "+0h 10m".
+    /// Worked/target ring progress.
+    ///
+    /// `fraction` is clamped to 0…1. A zero target reads as full.
+    /// `done` is true once nothing remains.
     public static func ringProgress(
         worked: Int,
         target: Int,
         remaining: Int
-    ) -> (fraction: Double, done: Bool, label: String) {
+    ) -> (fraction: Double, done: Bool) {
         let fraction = target == 0 ? 1 : min(max(Double(worked) / Double(target), 0), 1)
         let done = remaining <= 0
-        let label = done
-            ? "+" + formatDuration(max(0, worked - target))
-            : "-" + formatDuration(remaining)
-        return (fraction, done, label)
+        return (fraction, done)
     }
 
     // MARK: - Menu bar
 
-    /// Menu-bar glyph state, driven by how far `worked` is from `target`.
+    /// Menu-bar glyph state, driven by the distance between `worked` and `target`.
     public enum MenuBarStatus {
         /// More than 15 min left to work.
         case grinding
@@ -41,8 +40,8 @@ extension DayCore {
         case none
     }
 
-    /// `.down` while ADP is unavailable; `.none` when the session is invalid or
-    /// the day has not been computed yet.
+    /// Returns `.down` while ADP is unavailable. Returns `.none` when the session
+    /// is invalid or no day is computed.
     public static func menuBarStatus(
         valid: Bool,
         day: DayResult?,
@@ -56,9 +55,9 @@ extension DayCore {
         return .okay
     }
 
-    /// Menu bar label content: "ADP" outage, "!" invalid, "3h12"/"45m"
-    /// remaining, "OK" done. "…" until the very first probe answers (`valid` nil:
-    /// unknown is not "invalid").
+    /// Returns the menu-bar label: `ADP` for an outage, `!` for an invalid
+    /// session, a duration for time remaining, `OK` at target. Returns `…` until
+    /// the first probe answers; unknown is not invalid.
     public static func menuBarLabel(
         valid: Bool?,
         day: DayResult?,
@@ -68,16 +67,14 @@ extension DayCore {
         guard let valid else { return "…" }
         guard valid, let day else { return "!" }
         guard day.remaining > 0 else { return "OK" }
-        let hours = day.remaining / 60
-        let minutes = day.remaining % 60
-        return hours > 0 ? "\(hours)h\(pad(minutes))" : "\(minutes)m"
+        return formatDuration(day.remaining)
     }
 
     // MARK: - End of day
 
-    /// The time advertised as "end of day": the actionable suggestion while the
-    /// day is still open and short of its target, otherwise the last punch. nil
-    /// when there is nothing to show (no punch, no suggestion).
+    /// The advertised "end of day" time. While the day is open and short of
+    /// target, it is `suggestedClockOut`. Otherwise it is the last punch. Returns
+    /// nil when there is no punch and no suggestion.
     public static func endOfDayMinutes(_ day: DayResult) -> Int? {
         if day.open, day.remaining > 0, let suggested = day.suggestedClockOut {
             return suggested
@@ -87,10 +84,9 @@ extension DayCore {
 
     // MARK: - Notifications
 
-    /// Whether the end-of-day notification is due; the caller keeps the
-    /// once-per-day gate and the posting. Due when notifications are enabled,
-    /// the worker is still clocked in (`day.open`) and the target is reached
-    /// (`remaining <= 0`).
+    /// The end-of-day notification is due when notifications are enabled, the
+    /// day is open and the target is reached (`remaining <= 0`). The caller owns
+    /// the once-per-day gate and the posting.
     public static func dueNotifications(day: DayResult, notifyEnabled: Bool) -> Bool {
         guard !day.today.isEmpty else { return false }
         return notifyEnabled && day.open && day.remaining <= 0
@@ -98,9 +94,9 @@ extension DayCore {
 
     // MARK: - Strict "HH:MM" (settings and editors)
 
-    /// Minutes since midnight, or nil when the text is not a valid "H:MM"/"HH:MM".
-    /// `parseHHMM` is deliberately lenient (it belongs to the arithmetic core);
-    /// user input needs a strict variant so bad input is rejected, not coerced.
+    /// Returns minutes since midnight, or nil for invalid `H:MM` / `HH:MM` input.
+    /// `parseHHMM` stays lenient for arithmetic. User input uses this strict
+    /// variant. The app rejects bad input. It does not coerce bad input.
     public static func parseStrictHHMM(_ text: String) -> Int? {
         let parts = text.trimmingCharacters(in: .whitespaces)
             .split(separator: ":", omittingEmptySubsequences: false)
@@ -117,13 +113,13 @@ extension DayCore {
 
     // MARK: - Punch date
 
-    /// Today's local date + `minutes` since midnight, seconds zeroed.
+    /// Today's local date at `minutes` since midnight, with seconds zeroed.
     ///
-    /// The date is always *today*: an HH:MM later than the current time is still
-    /// applied to today (no "yesterday" guessing) — deliberately simple, and
-    /// consistent with what the server stores (`entryDateTime` verbatim,
-    /// truncated to the minute). DST gaps can make a wall-clock time
-    /// non-existent; `Calendar` then yields nil and the editor keeps rejecting it.
+    /// The date is always today. An HH:MM later than the current time still
+    /// applies to today; the app does not guess "yesterday". This matches the
+    /// server, which stores `entryDateTime` verbatim, truncated to the minute.
+    /// A DST gap can make a wall-clock time non-existent. `Calendar` then
+    /// returns nil, and the editor keeps rejecting that time.
     public static func composeDate(
         minutes: Int,
         now: Date = Date(),

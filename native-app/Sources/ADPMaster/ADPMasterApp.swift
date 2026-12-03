@@ -28,6 +28,12 @@ struct ADPMasterApp: App {
 
     @State private var menuBarInserted = !AppEnvironment.isPreviewHost
 
+    init() {
+        // AppKit owns the .help delay and exposes no public API for it. The
+        // undocumented default is in milliseconds; register it before launch.
+        UserDefaults.standard.register(defaults: ["NSInitialToolTipDelay": 300])
+    }
+
     var body: some Scene {
         MenuBarExtra(isInserted: $menuBarInserted) {
             PopoverView()

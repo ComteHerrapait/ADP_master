@@ -1,13 +1,13 @@
-// DayRulesTests — the app-side rules in DayRules.swift (ring, menu bar, end of
-// day, notifications, strict parsing, punch date).
-// Fixtures: Europe/Paris, target 444 min, lunch 45 min, 11:30–14:15.
+// DayRulesTests — the app-side rules in DayRules.swift: ring, menu bar, end of
+// day, notifications, strict parsing and punch date.
+// Fixtures use Europe/Paris, a 444 min target, a 45 min lunch and 11:30–14:15.
 
 import XCTest
 @testable import ADPCore
 
 final class DayRulesTests: XCTestCase {
 
-    /// Hand-built day for rules that only read a few fields.
+    /// Hand-built day for rules that read only a few fields.
     private func day(
         worked: Int,
         remaining: Int,
@@ -29,21 +29,18 @@ final class DayRulesTests: XCTestCase {
         let ring = DayCore.ringProgress(worked: 252, target: 444, remaining: 192)
         XCTAssertEqual(ring.fraction, 252.0 / 444.0, accuracy: 1e-9)
         XCTAssertFalse(ring.done)
-        XCTAssertEqual(ring.label, "-3h 12m")
     }
 
     func testRingOvertime() {
         let ring = DayCore.ringProgress(worked: 470, target: 444, remaining: 0)
         XCTAssertEqual(ring.fraction, 1)
         XCTAssertTrue(ring.done)
-        XCTAssertEqual(ring.label, "+0h 26m")
     }
 
     func testRingZeroTargetReadsFull() {
         let ring = DayCore.ringProgress(worked: 0, target: 0, remaining: 0)
         XCTAssertEqual(ring.fraction, 1)
         XCTAssertTrue(ring.done)
-        XCTAssertEqual(ring.label, "+0h 00m")
     }
 
     func testRingClampsAboveTarget() {
@@ -66,7 +63,7 @@ final class DayRulesTests: XCTestCase {
     }
 
     func testMenuBarStatusOutage() {
-        // Down wins over both an invalid session and a stale day.
+        // An outage overrides an invalid session and a stale day.
         XCTAssertEqual(DayCore.menuBarStatus(valid: false, day: nil, down: true), .down)
         XCTAssertEqual(
             DayCore.menuBarStatus(valid: true, day: day(worked: 120, remaining: 324), down: true),
@@ -110,7 +107,7 @@ final class DayRulesTests: XCTestCase {
             now: "2026-11-02T17:00:00+01:00"
         )
         XCTAssertEqual(day.remaining, 0)
-        // Same (machine time zone) conversion the rule uses.
+        // Use the same machine-time-zone conversion as the rule.
         XCTAssertEqual(DayCore.endOfDayMinutes(day), DayCore.toMinutes(iso: last))
     }
 
@@ -125,7 +122,7 @@ final class DayRulesTests: XCTestCase {
         DayCore.dueNotifications(day: day, notifyEnabled: notify)
     }
 
-    /// Clocked in since 08:00 with a 45 min lunch, past the target at 17:00.
+    /// Clocked in since 08:00 with a 45 min lunch. The day passes the target at 17:00.
     private var openDoneDay: DayResult {
         Fixtures.day(
             ["2026-11-02T08:00:00+01:00", "2026-11-02T12:00:00+01:00", "2026-11-02T12:45:00+01:00"],
@@ -161,7 +158,7 @@ final class DayRulesTests: XCTestCase {
 
     func testNoNotificationWhenTodayEmpty() {
         XCTAssertFalse(due(day(worked: 500, remaining: 0, today: "")))
-        // Same day with a key: due (proves the empty key is the only gate).
+        // The same day with a key is due. This proves the empty key is the only gate.
         XCTAssertTrue(due(day(worked: 500, remaining: 0)))
     }
 

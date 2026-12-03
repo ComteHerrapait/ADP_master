@@ -43,6 +43,14 @@ Project: punch helper for mon.adp.com. GitHub: `ComteHerrapait/ADP_master`.
 - When something fails: step back and diagnose before editing. Add logging instead of guessing.
 - Keep punch logic identical to the unit-tested `ADPCore/DayCore` semantics (`docs/BUSINESS-RULES.md`).
 
+## Comment style (ASD-STE100-inspired)
+
+- Use short sentences. State one fact per sentence.
+- Use the active voice and the present tense.
+- Use simple, consistent terms: punch, clock-in, clock-out, break, auto lunch, timeline, ring, segment.
+- Do not use contractions, idioms or marketing words.
+- Delete a comment that repeats the code.
+
 ## Layout
 
 - `README.md` — entry point: file map, commands, status, security.

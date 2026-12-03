@@ -1,9 +1,8 @@
 // Strings.swift — the app's only source of user-facing text (FR default, EN secondary).
 //
-// Wording is defined here so the popover and the notifications speak the same
-// language. Views must never contain a literal user-facing string: they read
-// `state.strings.<key>`.
-// Lives in ADPCore so the app's views share the same table.
+// The popover and the notifications share this table. Views never contain a
+// literal user-facing string; they read `state.strings.<key>`.
+// This file lives in ADPCore, so all app views share the same table.
 
 import Foundation
 
@@ -13,7 +12,7 @@ public struct Strings: Equatable {
         case fr
         case en
 
-        /// Endonym: language names are never translated.
+        /// Endonym. Language names are never translated.
         public var label: String {
             switch self {
             case .fr: return "Français"
@@ -58,7 +57,7 @@ public struct Strings: Equatable {
 
     // MARK: - ADP outage (5xx, timeout, unexpected 2xx body)
 
-    /// "ADP indisponible (502)" — popover header; "réseau" when status is 0.
+    /// "ADP indisponible (502)" — popover header. Shows "réseau" when the status is 0.
     public func outageTitle(_ code: Int) -> String {
         pick("ADP indisponible (\(outageCode(code)))", "ADP unavailable (\(outageCode(code)))")
     }
@@ -70,7 +69,7 @@ public struct Strings: Equatable {
             : pick("ADP indisponible (HTTP \(code))", "ADP unavailable (HTTP \(code))")
     }
 
-    /// Popover body: what ADP answered, and that retries keep going.
+    /// Popover body: the ADP answer and the automatic retries.
     public func outageDetail(_ code: Int) -> String {
         pick(
             "ADP ne répond pas (\(outageLabel(code))). Les tentatives reprennent automatiquement.",
@@ -94,7 +93,7 @@ public struct Strings: Equatable {
     /// Notification title posted once when the outage starts.
     public var notifOutageTitle: String { pick("ADP indisponible", "ADP unavailable") }
 
-    /// Notification body: code + automatic retries.
+    /// Notification body: code and automatic retries.
     public func notifOutageBody(_ code: Int) -> String {
         pick(
             "ADP ne répond plus (\(outageLabel(code))). Nouvelles tentatives automatiques.",
@@ -102,7 +101,7 @@ public struct Strings: Equatable {
         )
     }
 
-    /// Parenthesised label: "502", "réseau", "HTTP 502 — passerelle défaillante".
+    /// Parenthesised label: "502", "réseau" or "HTTP 502 — passerelle défaillante".
     private func outageCode(_ code: Int) -> String {
         code == 0 ? pick("réseau", "network") : "\(code)"
     }
@@ -117,27 +116,32 @@ public struct Strings: Equatable {
 
     public var worked: String { pick("Travaillé", "Worked") }
     public var remaining: String { pick("Restant", "Remaining") }
+    /// Ring caption once the target is reached.
+    public var overtime: String { pick("Supplémentaire", "Overtime") }
+    /// Ring caption within 10 min of the target.
+    public var reached: String { pick("Atteint", "Reached") }
     public var target: String { pick("Cible", "Target") }
     public var punches: String { pick("Pointages du jour", "Today's punches") }
     public var noPunches: String { pick("Aucun pointage aujourd'hui.", "No punches today.") }
 
-    /// "sur 7h 24m de cible" — sub-line under the worked figure.
+    /// "sur 7h24 de cible" — sub-line under the worked figure.
     public func workedOverTarget(_ target: String) -> String {
         pick("sur \(target) de cible", "of \(target) target")
     }
 
-    /// "Fin de journée : 18:08" — suggested clock-out, or the last punch.
-    public func endOfDay(_ time: String) -> String {
-        pick("Fin de journée : \(time)", "End of day: \(time)")
-    }
+    /// Caption before the end-of-day time, the hero's headline.
+    public var endOfDayLabel: String { pick("Fin de journée", "End of day") }
+    /// Placeholder when there is no end-of-day time yet (no punch, no suggestion).
+    public var endOfDayUnknown: String { "--:--" }
 
-    /// Right end of the timeline: "18:59 · maintenant".
-    public var nowMarker: String { pick("maintenant", "now") }
-
-    /// Current punch state under the punch button: "Travail" while a period is
-    /// open (clocked in), "Pause" otherwise — the state, not the next action.
-    public var clockedIn: String { pick("Travail", "Clocked in") }
+    /// Punch state under the punch button. Shows the elapsed time while a period
+    /// is open. Shows "Pause" otherwise. This is the state, not the next action.
     public var clockedOut: String { pick("Pause", "Clocked out") }
+
+    /// "Au travail depuis 34 min" — elapsed time since the open punch.
+    public func clockedInFor(_ duration: String) -> String {
+        pick("Au travail depuis \(duration)", "Clocked in for \(duration)")
+    }
 
     // MARK: - Punch
 
@@ -145,6 +149,9 @@ public struct Strings: Equatable {
     public var subIn: String { pick("Entrée", "Clock-in") }
     public var subOut: String { pick("Sortie", "Clock-out") }
     public var punching: String { pick("Pointage en cours…", "Punching…") }
+
+    /// Tooltip / accessibility label of the clock segment of the punch button.
+    public var choosePunchTime: String { pick("Choisir l'heure du pointage", "Choose punch time") }
 
     public func punchOkIn(_ time: String) -> String {
         pick("Pointage OK — Entrée à \(time).", "Punch OK — Clock-in at \(time).")
@@ -159,12 +166,12 @@ public struct Strings: Equatable {
         pick("Pointage confirmé côté serveur.",
              "Punch confirmed server-side.")
     }
-    /// No request was sent: the session is down.
+    /// No request was sent. The session is down.
     public var punchUnavailable: String {
         pick("Pointage impossible : ADP est injoignable. Réessayez plus tard.",
              "Punch unavailable: ADP is unreachable. Try again later.")
     }
-    /// The POST may or may not have landed; never claim a failure.
+    /// The POST may or may not have landed. Never claim a failure.
     public var punchUnconfirmed: String {
         pick("Pointage non confirmé. Vérifiez les pointages avant de réessayer.",
              "Punch not confirmed. Check the punches before retrying.")
@@ -183,7 +190,6 @@ public struct Strings: Equatable {
     public var settings: String { pick("Réglages", "Settings") }
     public var openAdp: String { pick("Ouvrir mon.adp.com", "Open mon.adp.com") }
     public var quit: String { pick("Quitter", "Quit") }
-    public var targetLabel: String { pick("Cible quotidienne", "Daily target") }
     public var lunchLabel: String { pick("Pause déjeuner min.", "Min. lunch break") }
     /// Label for the automatically applied lunch break.
     public var virtualLunch: String { pick("Pause auto", "Auto break") }
@@ -193,8 +199,8 @@ public struct Strings: Equatable {
     public var notifyLabel: String { pick("Rappel de fin de journée", "End-of-day reminder") }
     public var minutesShort: String { pick("min", "min") }
     public var launchAtLoginLabel: String { pick("Lancer au démarrage", "Launch at login") }
-    /// Shown instead of the toggle's help when the executable is not bundled:
-    /// `SMAppService.mainApp` only works from a `.app`.
+    /// Shown in place of the toggle help when the executable is not bundled:
+    /// `SMAppService.mainApp` works only from a `.app`.
     public var launchAtLoginNote: String {
         pick("Disponible seulement dans l'application .app (./deploy.sh).",
              "Only available in the .app bundle (./deploy.sh).")
@@ -213,7 +219,7 @@ public struct Strings: Equatable {
     public var associateOIDPlaceholder: String {
         pick("Rempli automatiquement", "Filled automatically")
     }
-    /// One line under the row: where the value comes from, and that it is editable.
+    /// One line under the row: the value source, and that the value is editable.
     public var associateOIDHint: String {
         pick("Rempli après connexion ADP — modifiable.",
              "Filled after ADP sign-in — editable.")
@@ -231,7 +237,7 @@ public struct Strings: Equatable {
     public var forgetCredentials: String {
         pick("Oublier les identifiants", "Forget saved credentials")
     }
-    /// Ends the current ADP session; the stored credential is kept.
+    /// Ends the current ADP session. The stored credential is kept.
     public var logout: String { pick("Se déconnecter", "Log out") }
     /// Opens the login window so a manual sign-in can offer to save the password.
     public var saveCredentialsNow: String {
@@ -247,8 +253,8 @@ public struct Strings: Equatable {
 
     /// Caption of the update row in Settings.
     public var updatesTitle: String { pick("Mises à jour", "Updates") }
-    /// Row's only action; also the label shown while the check runs is
-    /// `updatesChecking`, so the button never looks dead.
+    /// The row's only action. The label also changes while the check runs, so the
+    /// button never looks dead.
     public var updatesCheck: String { pick("Vérifier", "Check") }
     public var updatesChecking: String { pick("Recherche…", "Checking…") }
     public var updatesUpToDate: String { pick("À jour", "Up to date") }
@@ -259,8 +265,8 @@ public struct Strings: Equatable {
         pick("Mises à jour indisponibles dans cette version",
              "Updates unavailable in this build")
     }
-    /// Running from a DMG or an external disk: Sparkle cannot replace the
-    /// bundle there.
+    /// Running from a DMG or an external disk. Sparkle cannot replace the bundle
+    /// there.
     public var updatesMoveToApplications: String {
         pick("Déplacez l'application dans Applications pour la mettre à jour.",
              "Move the app to /Applications first to update.")
@@ -305,7 +311,7 @@ public struct Strings: Equatable {
 
     /// Status line while the stored credentials are being injected.
     public var autoAttempt: String { pick("Connexion automatique…", "Signing in automatically…") }
-    /// The injection did not land: the form is cleared and left to the user.
+    /// The injection did not land. The form is cleared and left to the user.
     public var autoFailed: String {
         pick("Connexion automatique impossible — saisie manuelle",
              "Auto sign-in failed — sign in manually")

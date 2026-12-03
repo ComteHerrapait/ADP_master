@@ -20,7 +20,8 @@ macOS 14+. Install: root `README.md`.
 | `Sources/ADPMaster/ADPMasterApp.swift` | `@main` app, `MenuBarExtra` scene, accessory activation policy, notification delegate, menu-bar label. |
 | `Sources/ADPMaster/AppState.swift` | `@MainActor` state: status, day, settings, 30/60 s tick, wake refresh, punch + reconcile, notification rules. |
 | `Sources/ADPMaster/LoginFlow.swift` | Transient login window (900×680), cookie hand-off, web-view teardown, auto-fill, manual capture, `[login][diag]` logs. |
-| `Sources/ADPMaster/PopoverView.swift` | Popover UI: ring, hero, timeline, punch list, inline editor, settings, update row. |
+| `Sources/ADPMaster/DayTimelineView.swift` | Day timeline (first punch → now while open, first → last punch when closed): track geometry, solid/orange/hatched segments, clamped captions, times above (clock-in, break starts, last punch at its position while open / trailing when closed) and durations below, fixed-clock previews. `now` is injected. |
+| `Sources/ADPMaster/PopoverView.swift` | Popover UI: ring, hero, punch list, inline editor, settings, update row. |
 | `Sources/ADPMaster/AppSettings.swift` | Codable settings with legacy-compatible decode, plus `SettingsStore` (UserDefaults). |
 | `Sources/ADPMaster/UpdateController.swift` | Sparkle wrapper and status cases. Inert in DEBUG and keyless builds. |
 | `Sources/ADPMaster/Logging.swift` | Single stdout sink. Never receives cookie values. |
@@ -46,8 +47,9 @@ macOS 14+. Install: root `README.md`.
 ## Punch flow
 
 - The punch is the only write to ADP. It only runs on a click. Notifications never punch.
-- Clicking **Pointer** swaps the button for a one-row editor with an editable HH:MM field, defaulting to now. Invalid input keeps confirm disabled.
-- A time earlier than the last punch of the day shows an orange, non-blocking warning. **Pointer** or Return confirms, ✕ or Esc cancels. The editor closes before the punch runs.
+- The wide **Pointer** segment punches immediately at now.
+- The clock segment opens a one-row editor with an editable HH:MM field, defaulting to now. Invalid input keeps confirm disabled.
+- A time earlier than the last punch of the day shows an orange, non-blocking warning. Confirm or Return punches; ✕ or Esc cancels. The editor closes before the punch runs.
 - The date is always today, seconds zeroed. No "yesterday" guessing. ADP truncates `entryDateTime` to the minute.
 - Success shows a transient `Pointage OK — Entrée à 09:01` and then refreshes.
 - On a timeout, the app reconciles against `clock-entries` before reporting. A punch that landed is not retried, so no double punch.
@@ -61,7 +63,7 @@ All day math lives in `ADPCore/DayCore` and is unit-tested. Rules, defaults and 
 - UserNotifications. Permission is asked once at launch; denied means a silent no-op.
 - One banner only: the end-of-day reminder. Rules in `docs/BUSINESS-RULES.md` §4. The path never touches cookies, and logs carry no session data.
 - Fires when `notifyEnabled` is on, the day is open and `remaining <= 0`.
-- Content: 🎯 Objectif atteint — `7h 24m travaillées — pointez pour sortir.` Sound: the bundled `EndOfDayChime.caf`.
+- Content: 🎯 Objectif atteint — `7h24 travaillées — pointez pour sortir.` Sound: the bundled `EndOfDayChime.caf`.
 - Evaluated after every successful refresh, at most once per local day.
 - The gate is `notify.target.<YYYY-MM-DD>` in `UserDefaults`. Delete it to retest: `defaults delete dev.delcroix.adpmaster "notify.target.<date>"`.
 - No action buttons. A banner click only dismisses it: it never opens ADP and never punches. Banners also show while the app is frontmost.
@@ -83,9 +85,9 @@ All day math lives in `ADPCore/DayCore` and is unit-tested. Rules, defaults and 
 - Glyphs: `clock.fill` while working. `checkmark.circle.fill` within ±15 min of target. `clock.badge.exclamationmark` when overrun by ≥ 15 min. `clock.fill` with `!` on an invalid session.
 - Refresh: 30 s while clocked in, 60 s otherwise, plus on popover open and on wake from sleep.
 - Popover: fixed 340 pt, always dark. Palette from `docs/designs/punch-assist-revised-popover.html`: card `#1d1d20`, text `#f2f2f4` and `#a9a9b2`, blue `#4f9bff`, green `#34c759`, orange `#f5a524`.
-- Contents: status dot, 112 pt signed ring (`-7h 24m`, or green `+0h 10m` over-time), worked-time hero, `Fin de journée : 18:08`.
-- Timeline, 8 pt: blue worked pairs and open period, orange lunch gap with duration, gray other breaks, hatched indigo auto-lunch block, `HH:MM · maintenant` label.
-- Punch list is open by default, with in/out arrows and per-row durations. A full-width 44 pt **Pointer / Punch** button sits below it.
+- Contents: status dot, 112 pt ring (`3h45` + Restant, green `Supplémentaire` once done, `Atteint` within ±10 min of the target), end-of-day time as the 22 pt headline with worked/target below.
+- Timeline, 8 pt: blue worked pairs and open period to now, orange lunch gap with duration, gray other breaks, hatched orange auto-lunch block (the deducted 12:00–`lunchMinutes` slot, anticipated past 12:00 while open, or the minutes missing from a short punched lunch, right after it; "Pause auto" caption only in the no-lunch case); times above the track (clock-in, each break start, last punch at its position while open / trailing once closed), durations below (lunch in orange). Hovering a segment or a top-row time shows the punch direction and times.
+- Punch list is open by default, with in/out arrows and per-row durations. A full-width 32 pt split button sits below it: the wide segment names the next direction (`Pointer · Entrée` or `Pointer · Sortie`) and punches now, the clock segment opens the editor.
 - Settings: daily target, minimum lunch, language FR/EN (FR default), notifications, launch at login, account id, credentials, version line (`Version <short> (<build>)`).
 - Credential controls: *Connexion automatique* (needs a stored password), *Sans fenêtre (headless)*, *Oublier les identifiants*, *Enregistrer le mot de passe maintenant*, *Se déconnecter*.
 - Settings persist as one JSON blob in `UserDefaults` and apply live. Older blobs still load; `launchAtLogin` defaults to `false`.
