@@ -20,6 +20,9 @@ Project: punch helper for mon.adp.com. GitHub: `ComteHerrapait/ADP_master`.
 - **Never start the app yourself, ever.** No `open`, no direct binary, no
   `xcodebuild`-then-run, no launch "just to check". Only the user starts it from
   Xcode (⌘R). Agents may build and test; they never launch.
+- **Never run `deploy.sh` or install to `/Applications` yourself.** The user
+  deploys. Only Xcode runs the dev app. An agent ends at a green build and a
+  version bump, then tells the user to rebuild and run it from Xcode.
 - **Never log or print the ADP password or cookie values.** Names only.
 - Store the password **only** in a macOS **login-keychain** generic-password item:
   `kSecClassGenericPassword`, service `ADPMaster.ADP`, account = the ADP login.
