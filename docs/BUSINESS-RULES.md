@@ -1,7 +1,7 @@
 # Business rules — source of truth
 
 Spec the Swift implementation (`native-app/ADPCore/Sources/ADPCore/DayCore.swift`) must match.
-The unit tests in `ADPCoreTests` pin these rules (131 today). Any divergence is a bug.
+The unit tests in `ADPCoreTests` pin these rules (139 today). Any divergence is a bug.
 
 ## 1. Settings (defaults)
 
@@ -131,3 +131,10 @@ Both are **views of the same `DayResult`**; they never recompute `worked`, `rema
 - Overnight spans not drawn (same limitation as §2).
 - Palette is **always dark**, from `docs/designs/punch-assist-revised-popover.html`, whatever the system appearance:
   card `#1d1d20`, text `#f2f2f4` / `#a9a9b2`, blue `#4f9bff`, green `#34c759`, orange `#f5a524`.
+
+## 7. Pay period
+
+- A pay period lasts 28 days and ends on Friday evening.
+- Known period end: **Friday 4 December 2026**. Every end date is that day plus or minus a multiple of 28 days. No date is read from the ADP payload.
+- The popover shows the days left next to the "Débit crédit" balance: "Fin aujourd'hui" (0), "Fin demain" (1), "Fin dans 3 j" (n).
+- Implementation: `native-app/ADPCore/Sources/ADPCore/PayPeriod.swift`. `ADPCoreTests/PayPeriodTests.swift` pins the anchor, both sides of the cycle, day granularity and two full cycles.

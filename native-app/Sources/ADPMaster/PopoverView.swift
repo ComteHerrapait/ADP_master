@@ -571,14 +571,35 @@ struct PopoverView: View {
     }
 
     /// ADP "débit/crédit" balance, only after a valid refresh reports one.
+    /// The right side shows the days left in the pay period.
     @ViewBuilder
     private var debitCreditRow: some View {
         if let balance = state.debitCreditText {
-            Text(state.strings.debitCreditLabel + ": " + balance)
-                .font(.system(size: 13))
-                .monospacedDigit()
-                .foregroundStyle(Palette.textPrimary)
-                .lineLimit(1)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(state.strings.debitCreditLabel + ": " + balance)
+                    .font(.system(size: 13))
+                    .monospacedDigit()
+                    .foregroundStyle(Palette.textPrimary)
+                    .lineLimit(1)
+
+                Spacer(minLength: 8)
+
+                Text(periodEndText)
+                    .font(.system(size: 13))
+                    .monospacedDigit()
+                    .foregroundStyle(Palette.textSecondary)
+                    .lineLimit(1)
+            }
+        }
+    }
+
+    /// Days left in the current pay period, in the current language.
+    private var periodEndText: String {
+        let days = PayPeriod.daysRemaining(now: Date(), calendar: .current)
+        switch days {
+        case 0: return state.strings.periodEndsToday
+        case 1: return state.strings.periodEndsTomorrow
+        default: return state.strings.periodEndsIn(days)
         }
     }
 

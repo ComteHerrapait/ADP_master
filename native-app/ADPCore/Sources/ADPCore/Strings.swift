@@ -195,6 +195,14 @@ public struct Strings: Equatable {
     public var virtualLunch: String { pick("Pause auto", "Auto break") }
     /// Balance row label in the popover ("débit/crédit" in ADP's own wording).
     public var debitCreditLabel: String { pick("Débit crédit", "Debit credit") }
+    /// The pay period ends today.
+    public var periodEndsToday: String { pick("Fin aujourd'hui", "Ends today") }
+    /// The pay period ends tomorrow.
+    public var periodEndsTomorrow: String { pick("Fin demain", "Ends tomorrow") }
+    /// "Fin dans 3 j" — days left in the current pay period.
+    public func periodEndsIn(_ days: Int) -> String {
+        pick("Fin dans \(days) j", "Ends in \(days) d")
+    }
     public var langLabel: String { pick("Langue", "Language") }
     public var notifyLabel: String { pick("Rappel de fin de journée", "End-of-day reminder") }
     public var minutesShort: String { pick("min", "min") }
