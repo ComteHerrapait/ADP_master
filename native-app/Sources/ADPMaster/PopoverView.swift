@@ -576,11 +576,17 @@ struct PopoverView: View {
     private var debitCreditRow: some View {
         if let balance = state.debitCredit {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(state.strings.debitCreditLabel + ": " + balance.text)
-                    .font(.system(size: 13))
-                    .monospacedDigit()
-                    .foregroundStyle(debitCreditColor(balance.tone))
-                    .lineLimit(1)
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(state.strings.debitCreditLabel + ":")
+                        .foregroundStyle(Palette.textPrimary)
+                        .lineLimit(1)
+
+                    Text(balance.text)
+                        .monospacedDigit()
+                        .foregroundStyle(debitCreditColor(balance.tone))
+                        .lineLimit(1)
+                }
+                .font(.system(size: 13))
 
                 Spacer(minLength: 8)
 
