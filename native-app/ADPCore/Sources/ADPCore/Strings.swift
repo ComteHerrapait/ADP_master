@@ -138,7 +138,8 @@ public struct Strings: Equatable {
     /// is open. Shows "Pause" otherwise. This is the state, not the next action.
     public var clockedOut: String { pick("Pause", "Clocked out") }
 
-    /// "Au travail depuis 34 min" — elapsed time since the open punch.
+    /// "Au travail depuis 5h40" — elapsed time since the open punch, already
+    /// formatted by `DayCore.formatDuration`.
     public func clockedInFor(_ duration: String) -> String {
         pick("Au travail depuis \(duration)", "Clocked in for \(duration)")
     }

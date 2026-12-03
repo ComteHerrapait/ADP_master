@@ -547,7 +547,7 @@ struct PopoverView: View {
     }
 
     /// Punch state under the button. It shows the elapsed time since the open punch
-    /// while a period is open ("Au travail depuis 34 min"). It shows "Pause"
+    /// while a period is open ("Au travail depuis 5h40"). It shows "Pause"
     /// otherwise. This is the state, not the next punch direction.
     private func punchStateLine(_ day: DayResult) -> some View {
         HStack(spacing: 4) {
@@ -567,7 +567,7 @@ struct PopoverView: View {
         let elapsed = DayCore.wrapMinutes(
             DayCore.minutesSinceMidnight(Date()) - openStart
         )
-        return state.strings.clockedInFor("\(elapsed) \(state.strings.minutesShort)")
+        return state.strings.clockedInFor(DayCore.formatDuration(elapsed))
     }
 
     /// ADP "débit/crédit" balance, only after a valid refresh reports one.
