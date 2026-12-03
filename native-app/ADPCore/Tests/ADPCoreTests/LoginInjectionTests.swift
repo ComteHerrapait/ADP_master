@@ -461,4 +461,33 @@ final class LoginInjectionTests: XCTestCase {
         XCTAssertEqual(fr.forgetCredentials, "Oublier les identifiants")
         XCTAssertEqual(en.forgetCredentials, "Forget saved credentials")
     }
+
+    /// Outage wording must be distinct from the auth wording, in both languages.
+    func testOutageStringsExistInBothLanguages() {
+        let fr = Strings(lang: "fr")
+        let en = Strings(lang: "en")
+
+        XCTAssertEqual(fr.outageTitle(502), "ADP indisponible (502)")
+        XCTAssertEqual(en.outageTitle(502), "ADP unavailable (502)")
+        XCTAssertEqual(fr.outageTitle(0), "ADP indisponible (réseau)")
+        XCTAssertEqual(en.outageTitle(0), "ADP unavailable (network)")
+        XCTAssertEqual(fr.outageTooltip(502), "ADP indisponible (HTTP 502)")
+        XCTAssertEqual(en.outageTooltip(502), "ADP unavailable (HTTP 502)")
+        XCTAssertEqual(
+            fr.outageDetail(502),
+            "ADP ne répond pas (HTTP 502 — passerelle défaillante). Les tentatives reprennent automatiquement."
+        )
+        XCTAssertEqual(
+            en.outageDetail(502),
+            "ADP is not responding (HTTP 502 — bad gateway). Retrying automatically."
+        )
+        XCTAssertEqual(fr.outageReason(503), "service indisponible")
+        XCTAssertEqual(en.outageReason(503), "service unavailable")
+        XCTAssertEqual(fr.outageReason(504), "délai de la passerelle dépassé")
+        XCTAssertEqual(en.outageReason(504), "gateway timeout")
+        XCTAssertEqual(fr.retry, "Réessayer")
+        XCTAssertEqual(en.retry, "Retry")
+        XCTAssertEqual(fr.notifOutageTitle, "ADP indisponible")
+        XCTAssertEqual(en.notifOutageTitle, "ADP unavailable")
+    }
 }

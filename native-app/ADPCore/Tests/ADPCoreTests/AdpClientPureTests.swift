@@ -1,6 +1,7 @@
 // AdpClientPureTests — payload building / punch interpretation / discovery
 // parsing. No network: only the static, pure helpers are exercised.
 
+import Foundation
 import XCTest
 @testable import ADPCore
 
@@ -97,10 +98,110 @@ final class AdpClientPureTests: XCTestCase {
 
     func testPunchErrorMapping() {
         XCTAssertEqual(AdpClient.punchError(status: 401), "session_expired")
+        XCTAssertEqual(AdpClient.punchError(status: 403), "session_expired")
         XCTAssertEqual(AdpClient.punchError(status: 302), "session_expired")
-        XCTAssertEqual(AdpClient.punchError(status: 0), "session_expired")
-        XCTAssertEqual(AdpClient.punchError(status: 500), "not_complete")
+        XCTAssertEqual(AdpClient.punchError(status: 0), "server_unavailable")
+        XCTAssertEqual(AdpClient.punchError(status: 408), "server_unavailable")
+        XCTAssertEqual(AdpClient.punchError(status: 429), "server_unavailable")
+        XCTAssertEqual(AdpClient.punchError(status: 500), "server_unavailable")
+        XCTAssertEqual(AdpClient.punchError(status: 502), "server_unavailable")
+        XCTAssertEqual(AdpClient.punchError(status: 503), "server_unavailable")
+        XCTAssertEqual(AdpClient.punchError(status: 504), "server_unavailable")
         XCTAssertEqual(AdpClient.punchError(status: 200), "not_complete")
+        XCTAssertEqual(AdpClient.punchError(status: 400), "not_complete")
+    }
+
+    // MARK: - Failure classification (auth vs outage)
+
+    /// The table the UI depends on: only auth opens the login window, a 2xx HTML
+    /// body is the login page after the redirect, and a 5xx always stays an
+    /// outage even when it is HTML.
+    func testFailureClassificationTable() {
+        let cases: [(status: Int, contentType: String?, expected: AdpFailure)] = [
+            (200, "application/json; charset=utf-8", .none),
+            (200, "text/html; charset=UTF-8", .auth),
+            (200, nil, .unavailable),
+            (302, "text/html", .auth),
+            (303, "text/html", .auth),
+            (307, "text/html", .auth),
+            (308, "text/html", .auth),
+            (401, "application/json", .auth),
+            (403, "text/html", .auth),
+            (429, "application/json", .unavailable),
+            (500, "text/html", .unavailable),
+            (502, "text/html", .unavailable),
+            (503, "text/html", .unavailable),
+            (504, "text/html", .unavailable),
+            (0, nil, .unavailable),
+        ]
+        for c in cases {
+            XCTAssertEqual(
+                AdpFailure.classify(status: c.status, contentType: c.contentType),
+                c.expected,
+                "status \(c.status), content type \(c.contentType ?? "nil")"
+            )
+        }
+    }
+
+    func testFailureClassificationIsCaseInsensitive() {
+        XCTAssertEqual(
+            AdpFailure.classify(status: 200, contentType: "APPLICATION/JSON"),
+            .none
+        )
+        XCTAssertEqual(
+            AdpFailure.classify(status: 502, contentType: "TEXT/HTML"),
+            .unavailable
+        )
+    }
+
+    func testTypedRawValues() {
+        // The app compares the case, the log prints the raw value.
+        XCTAssertEqual(AdpFailure.none.rawValue, "none")
+        XCTAssertEqual(AdpFailure.auth.rawValue, "auth")
+        XCTAssertEqual(AdpFailure.unavailable.rawValue, "unavailable")
+    }
+
+    // MARK: - Sanitized HTML title
+
+    func testHTMLTitleCollapsesWhitespaceAndStripsTags() {
+        XCTAssertEqual(
+            AdpFailure.htmlTitle(fromHTML: "<html><head><title>\n  Bad   Gateway\n</title></head></html>"),
+            "Bad Gateway"
+        )
+        XCTAssertEqual(
+            AdpFailure.htmlTitle(fromHTML: "<title><b>Service</b> Unavailable</title>"),
+            "Service Unavailable"
+        )
+    }
+
+    func testHTMLTitleDecodesEntities() {
+        XCTAssertEqual(
+            AdpFailure.htmlTitle(fromHTML: "<title>A &amp; B &quot;502&quot;</title>"),
+            "A & B \"502\""
+        )
+    }
+
+    func testHTMLTitleMissingOrEmptyIsNil() {
+        XCTAssertNil(AdpFailure.htmlTitle(fromHTML: "<html><body>no title</body></html>"))
+        XCTAssertNil(AdpFailure.htmlTitle(fromHTML: "<title>   </title>"))
+        XCTAssertNil(AdpFailure.htmlTitle(fromHTML: ""))
+    }
+
+    func testHTMLTitleIsCappedAt80Characters() {
+        let long = String(repeating: "x", count: 200)
+        XCTAssertEqual(AdpFailure.htmlTitle(fromHTML: "<title>\(long)</title>")?.count, 80)
+    }
+
+    func testHTMLTitleFromDataUsesUTF8() {
+        let data = Data("<title>Café ADP</title>".utf8)
+        XCTAssertEqual(AdpFailure.htmlTitle(from: data), "Café ADP")
+    }
+
+    func testIsHTMLContentType() {
+        XCTAssertTrue(AdpFailure.isHTML("text/html; charset=utf-8"))
+        XCTAssertTrue(AdpFailure.isHTML("APPLICATION/XHTML+XML"))
+        XCTAssertFalse(AdpFailure.isHTML("application/json"))
+        XCTAssertFalse(AdpFailure.isHTML(nil))
     }
 
     // MARK: - Clock entries (`status()`)

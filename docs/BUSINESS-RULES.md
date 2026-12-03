@@ -1,7 +1,7 @@
 # Business rules — source of truth
 
 Spec the Swift implementation (`native-app/ADPCore/Sources/ADPCore/DayCore.swift`) must match.
-The unit tests in `ADPCoreTests` pin these rules (120 today). Any divergence is a bug.
+The unit tests in `ADPCoreTests` pin these rules (131 today). Any divergence is a bug.
 
 ## 1. Settings (defaults)
 
@@ -60,10 +60,11 @@ Notes:
 - Payload: PROTOCOL.md §4. `entryDateTime` = chosen local time (default: now), truncated to the minute.
 - Direction is inferred by ADP; the app predicts Entrée/Sortie from `nextAction`.
 - Success = 200 + `events[0].eventStatusCode.codeValue == "complete"`.
-- **Timeout reconcile (double-punch safety):** lost response (status 0) → fetch `clock-entries`.
-  - Sent `entryDateTime` found → punch landed, report success. Not found → report failure.
-  - Never blind-retry.
-- 401/302 → session expired → show login. `no_xsrf` → cookie missing → show login.
+- **Uncertain punch (timeout or 5xx):** the POST may have landed → fetch `clock-entries`
+  and look for the sent `entryDateTime`. Never auto-retry the POST, never report a
+  definitive failure: found → success; absent or the check itself fails → "non confirmé".
+- 401/403/302 → session expired → show login. `no_xsrf` → cookie missing → show login.
+- 5xx/timeout/408/429 → `server_unavailable` (uncertain path above), never "session expired".
 - Never write to ADP without an explicit user click.
 
 Custom punch time — popover **Pointer** button, the only manual punch path:
@@ -80,16 +81,27 @@ Custom punch time — popover **Pointer** button, the only manual punch path:
 | Kind | Condition (ALL must hold) | Content |
 |---|---|---|
 | 🎯 End-of-day reminder | session valid, clocked in (`day.open`), `remaining ≤ 0`, notifyEnabled | `{target} travaillées — pointez pour sortir.` |
+| ⚠️ ADP outage | probe fails as `unavailable` (5xx/timeout/unexpected body), once per outage | ADP indisponible + code, retries are automatic |
 
 - Trigger: target reached. Gate: once/day, `notify.target.<YYYY-MM-DD>`.
 - Gates reset each local day; the gate is written even if delivery fails.
 - Permission asked once at launch; denied → silent no-op. Bundle-only (no notifications under `swift run`).
 - No action buttons, never punch: clicking a banner only dismisses it.
 - The reminder plays the bundled `EndOfDayChime.caf`.
+- Outage flag: set on the first `unavailable` probe, cleared by the next successful probe.
+  No repeat notification until a probe succeeds.
+- Outage never opens the login window; only auth failures (401/403/302) do.
 
 ## 5. Menu-bar label
 
-Invalid session → `!` · remaining > 0 → `3h12` / `45m` · target reached → `OK`.
+Invalid session (auth) → `!` · ADP unavailable (5xx/timeout) → `ADP` · remaining > 0 → `3h12` / `45m` · target reached → `OK`.
+
+- 2xx HTML is the expired-session login page (auth, `!`); 2xx JSON is the only success.
+  A 2xx with no or an unexpected content type is an outage, and a 5xx always stays an outage.
+- Outage and auth are distinct: an outage hides the day, shows an orange popover
+  ("ADP indisponible (502)", "Réessayer") and keeps `lastSyncAt`.
+- Retry backoff while down: 30 s, 60 s, 120 s, 240 s, then 300 s.
+  A successful probe restores the normal cadence; "Réessayer" probes immediately.
 
 ## 6. Popover visualizations (derived views, no rule change)
 

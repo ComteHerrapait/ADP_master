@@ -14,6 +14,85 @@
 
 import Foundation
 
+// MARK: - Failure classification
+
+/// Why a call failed, at the granularity the app reacts to: an auth problem
+/// (ask for a login) versus ADP not answering (wait and retry, never log in).
+public enum AdpFailure: String, Equatable, Sendable {
+    /// 2xx with a JSON body.
+    case none
+    /// 401/403 or a login redirect: the session must be re-established.
+    case auth
+    /// ADP or the network is unavailable (5xx, timeout, unexpected 2xx body).
+    case unavailable
+
+    /// Pure classification of one response.
+    ///
+    /// `mon.adp.com` answers an expired session with a redirect to its login
+    /// page, whose final response is `200 text/html`: that is an auth failure,
+    /// not an outage. A 2xx JSON body is the only success; a 2xx with no or an
+    /// unexpected content type is an outage. 5xx/429/408/0 never reach the 2xx
+    /// branch, so an HTML 502 always stays `.unavailable`.
+    public static func classify(status: Int, contentType: String?) -> AdpFailure {
+        switch status {
+        case 302, 303, 307, 308, 401, 403:
+            return .auth
+        case 200..<300:
+            let type = (contentType ?? "").lowercased()
+            if type.contains("json") { return .none }
+            // The login page is served as HTML with a 200 after the redirect.
+            if type.contains("html") { return .auth }
+            return .unavailable
+        default:
+            return .unavailable
+        }
+    }
+
+    /// True when the media type is an HTML page (`text/html`, XHTML).
+    public static func isHTML(_ contentType: String?) -> Bool {
+        (contentType ?? "").lowercased().contains("html")
+    }
+
+    /// First `<title>` of an HTML body, tags/entities stripped and whitespace
+    /// collapsed, capped at 80 characters. Diagnostics only: never the body,
+    /// never cookies or tokens. nil when there is no usable title.
+    public static func htmlTitle(from data: Data) -> String? {
+        guard let html = String(data: data, encoding: .utf8)
+                ?? String(data: data, encoding: .isoLatin1)
+        else { return nil }
+        return htmlTitle(fromHTML: html)
+    }
+
+    /// String form of `htmlTitle(from:)`, exposed so tests need no bytes.
+    public static func htmlTitle(fromHTML html: String) -> String? {
+        guard let open = html.range(of: "<title", options: .caseInsensitive),
+              let openEnd = html.range(of: ">", range: open.upperBound..<html.endIndex),
+              let close = html.range(of: "</title>", options: .caseInsensitive,
+                                     range: openEnd.upperBound..<html.endIndex)
+        else { return nil }
+
+        let stripped = String(html[openEnd.upperBound..<close.lowerBound])
+            .replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+        let decoded = stripped
+            .replacingOccurrences(of: "&amp;", with: "&")
+            .replacingOccurrences(of: "&lt;", with: "<")
+            .replacingOccurrences(of: "&gt;", with: ">")
+            .replacingOccurrences(of: "&quot;", with: "\"")
+            .replacingOccurrences(of: "&#39;", with: "'")
+            .replacingOccurrences(of: "&apos;", with: "'")
+            .replacingOccurrences(of: "&nbsp;", with: " ")
+
+        // Drop control characters, then collapse every whitespace run to one space.
+        let visible = decoded.components(separatedBy: .controlCharacters).joined()
+        let collapsed = visible
+            .components(separatedBy: .whitespacesAndNewlines)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        guard !collapsed.isEmpty else { return nil }
+        return String(collapsed.prefix(80))
+    }
+}
+
 // MARK: - Transport result types
 
 /// Result of one HTTP call.
@@ -25,6 +104,12 @@ public struct AdpHTTPResult {
     public let json: Any?
     /// "timeout" or a description; nil on a received response.
     public let error: String?
+    /// Raw `Content-Type` header, nil when the response had none.
+    public let contentType: String?
+    /// Auth vs outage, derived from `status`/`contentType`.
+    public let failure: AdpFailure
+    /// Sanitized `<title>` of an HTML error page (diagnostics only).
+    public let htmlTitle: String?
 }
 
 /// Result of `GET /time/v2/workers/{aoid}/clock-entries`.
@@ -33,13 +118,18 @@ public struct StatusResult {
     /// A 2xx JSON body containing a `clockEntries` array = session is valid.
     public let valid: Bool
     public let httpStatus: Int
+    /// Why the probe failed; `.none` only when `valid` is true.
+    public let failure: AdpFailure
 
     /// Public so the app can publish the very same "no session" shape as a
     /// failed probe (explicit sign-out) without running a network round-trip.
-    public init(entries: [ClockEntry], valid: Bool, httpStatus: Int) {
+    /// `failure` defaults to `.auth`: that app-made shape always means
+    /// "logged out", never a transport error.
+    public init(entries: [ClockEntry], valid: Bool, httpStatus: Int, failure: AdpFailure = .auth) {
         self.entries = entries
         self.valid = valid
         self.httpStatus = httpStatus
+        self.failure = failure
     }
 }
 
@@ -135,7 +225,15 @@ public final class AdpClient: @unchecked Sendable {
         appOid: String
     ) async -> AdpHTTPResult {
         guard let url = URL(string: path, relativeTo: baseURL) else {
-            return AdpHTTPResult(status: 0, ok: false, json: nil, error: "bad_url")
+            return AdpHTTPResult(
+                status: 0,
+                ok: false,
+                json: nil,
+                error: "bad_url",
+                contentType: nil,
+                failure: .unavailable,
+                htmlTitle: nil
+            )
         }
 
         var request = URLRequest(url: url.absoluteURL)
@@ -158,14 +256,26 @@ public final class AdpClient: @unchecked Sendable {
 
         do {
             let (data, response) = try await session.data(for: request)
-            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            let http = response as? HTTPURLResponse
+            let status = http?.statusCode ?? 0
+            let contentType = http?.value(forHTTPHeaderField: "Content-Type")
+            let failure = AdpFailure.classify(status: status, contentType: contentType)
             let json: Any? = data.isEmpty ? nil : try? JSONSerialization.jsonObject(with: data)
-            AdpClient.log("[client] \(method) \(path) → HTTP \(status) · JSON \(json != nil ? "yes" : "no")")
+            // HTML error pages carry a useful `<title>` (e.g. "Bad Gateway").
+            // Only that sanitized line is logged — never the body.
+            let title = AdpFailure.isHTML(contentType) ? AdpFailure.htmlTitle(from: data) : nil
+            let titleDetail = title.map { " · title \"\($0)\"" } ?? ""
+            AdpClient.log(
+                "[client] \(method) \(path) → HTTP \(status) · JSON \(json != nil ? "yes" : "no")\(titleDetail)"
+            )
             return AdpHTTPResult(
                 status: status,
                 ok: (200..<300).contains(status),
                 json: json,
-                error: nil
+                error: nil,
+                contentType: contentType,
+                failure: failure,
+                htmlTitle: title
             )
         } catch {
             let isTimeout = (error as? URLError)?.code == .timedOut
@@ -175,7 +285,10 @@ public final class AdpClient: @unchecked Sendable {
                 status: 0,
                 ok: false,
                 json: nil,
-                error: message
+                error: message,
+                contentType: nil,
+                failure: .unavailable,
+                htmlTitle: nil
             )
         }
     }
@@ -269,11 +382,17 @@ public final class AdpClient: @unchecked Sendable {
         let parsed = AdpClient.parseClockEntries(json: result.json)
         let entries = parsed ?? []
         let valid = result.ok && parsed != nil
-        AdpClient.log("[client] status valid: \(valid) · entries: \(entries.count)")
+        // A 2xx without the expected payload is a service problem, never auth.
+        let failure: AdpFailure = valid ? .none
+            : (result.failure == .none ? .unavailable : result.failure)
+        AdpClient.log(
+            "[client] status valid: \(valid) · entries: \(entries.count) · failure: \(failure.rawValue)"
+        )
         return StatusResult(
             entries: entries,
             valid: valid,
-            httpStatus: result.status
+            httpStatus: result.status,
+            failure: failure
         )
     }
 
@@ -333,10 +452,19 @@ public final class AdpClient: @unchecked Sendable {
         }
     }
 
-    /// Failed punch → error code. 401/302/0 map to "session expired" for the
-    /// user-facing message; anything else is "not_complete".
+    /// Failed punch → error code. Auth failures ask for a login; 5xx, 408, 429
+    /// and status 0 are `server_unavailable` because the punch may have landed
+    /// (the caller reconciles via clock-entries, never re-POSTs); anything else
+    /// is a definitive `not_complete`.
     public static func punchError(status: Int) -> String {
-        status == 401 || status == 302 || status == 0 ? "session_expired" : "not_complete"
+        switch status {
+        case 302, 401, 403:
+            return "session_expired"
+        case 0, 408, 429, 500..<600:
+            return "server_unavailable"
+        default:
+            return "not_complete"
+        }
     }
 
     /// Punch payload for `aoid`: the exact keys, nesting and values ADP expects.

@@ -56,6 +56,63 @@ public struct Strings: Equatable {
     /// Tooltip for the last-sync time above.
     public var lastSyncHelp: String { pick("Dernière synchronisation ADP", "Last ADP sync") }
 
+    // MARK: - ADP outage (5xx, timeout, unexpected 2xx body)
+
+    /// "ADP indisponible (502)" — popover header; "réseau" when status is 0.
+    public func outageTitle(_ code: Int) -> String {
+        pick("ADP indisponible (\(outageCode(code)))", "ADP unavailable (\(outageCode(code)))")
+    }
+
+    /// "ADP indisponible (HTTP 502)" — menu-bar tooltip.
+    public func outageTooltip(_ code: Int) -> String {
+        code == 0
+            ? pick("ADP indisponible (réseau)", "ADP unavailable (network)")
+            : pick("ADP indisponible (HTTP \(code))", "ADP unavailable (HTTP \(code))")
+    }
+
+    /// Popover body: what ADP answered, and that retries keep going.
+    public func outageDetail(_ code: Int) -> String {
+        pick(
+            "ADP ne répond pas (\(outageLabel(code))). Les tentatives reprennent automatiquement.",
+            "ADP is not responding (\(outageLabel(code))). Retrying automatically."
+        )
+    }
+
+    /// Human reason for the codes ADP's edge returns during an outage.
+    public func outageReason(_ code: Int) -> String {
+        switch code {
+        case 502: return pick("passerelle défaillante", "bad gateway")
+        case 503: return pick("service indisponible", "service unavailable")
+        case 504: return pick("délai de la passerelle dépassé", "gateway timeout")
+        default: return ""
+        }
+    }
+
+    /// Manual retry button of the outage popover.
+    public var retry: String { pick("Réessayer", "Retry") }
+
+    /// Notification title posted once when the outage starts.
+    public var notifOutageTitle: String { pick("ADP indisponible", "ADP unavailable") }
+
+    /// Notification body: code + automatic retries.
+    public func notifOutageBody(_ code: Int) -> String {
+        pick(
+            "ADP ne répond plus (\(outageLabel(code))). Nouvelles tentatives automatiques.",
+            "ADP stopped responding (\(outageLabel(code))). Retrying automatically."
+        )
+    }
+
+    /// Parenthesised label: "502", "réseau", "HTTP 502 — passerelle défaillante".
+    private func outageCode(_ code: Int) -> String {
+        code == 0 ? pick("réseau", "network") : "\(code)"
+    }
+
+    private func outageLabel(_ code: Int) -> String {
+        guard code != 0 else { return pick("réseau", "network") }
+        let reason = outageReason(code)
+        return reason.isEmpty ? "HTTP \(code)" : "HTTP \(code) — \(reason)"
+    }
+
     // MARK: - Day summary
 
     public var worked: String { pick("Travaillé", "Worked") }
@@ -99,12 +156,18 @@ public struct Strings: Equatable {
 
     public var notComplete: String { pick("Le pointage n'a pas abouti.", "The punch did not complete.") }
     public var punchConfirmedTimeout: String {
-        pick("Pointage confirmé côté serveur malgré le timeout.",
-             "Punch confirmed server-side despite the timeout.")
+        pick("Pointage confirmé côté serveur.",
+             "Punch confirmed server-side.")
     }
-    public var punchFailedTimeout: String {
-        pick("Pointage impossible : réponse perdue et aucun pointage enregistré.",
-             "Punch failed: response lost and no punch recorded.")
+    /// No request was sent: the session is down.
+    public var punchUnavailable: String {
+        pick("Pointage impossible : ADP est injoignable. Réessayez plus tard.",
+             "Punch unavailable: ADP is unreachable. Try again later.")
+    }
+    /// The POST may or may not have landed; never claim a failure.
+    public var punchUnconfirmed: String {
+        pick("Pointage non confirmé. Vérifiez les pointages avant de réessayer.",
+             "Punch not confirmed. Check the punches before retrying.")
     }
 
     // MARK: - Punch time editor
@@ -231,6 +294,11 @@ public struct Strings: Equatable {
     public var loginNoSession: String {
         pick("Connexion détectée, mais aucune session ADP n'a été trouvée. Réessayez.",
              "Sign-in detected, but no ADP session was found. Please try again.")
+    }
+    /// The sign-in page itself could not load (ADP outage, e.g. HTTP 502).
+    public var loginOutage: String {
+        pick("ADP est indisponible. Réessayez plus tard.",
+             "ADP is unavailable. Try again later.")
     }
 
     // MARK: - Login: saved credentials (zero-input)

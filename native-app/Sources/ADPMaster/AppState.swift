@@ -8,10 +8,14 @@
 // Refresh policy (tuned in P1):
 //   • every 30 s while the last known day is open (session valid), 60 s otherwise
 //     — the loop re-reads that state after each cycle,
+//   • while ADP is down (5xx/timeout) the retries back off:
+//     30 s, 60 s, 120 s, 240 s, then 300 s; a successful probe restores the
+//     normal cadence,
 //   • when the popover opens, after a login, after a successful punch,
 //   • after a wake from sleep,
 //   • never automatically on a failed tick: a login window is only presented at
-//     launch (once), or after an explicit user action (Punch / Refresh / Log in).
+//     launch (once) for an AUTH failure, or after an explicit user action
+//     (Punch / Refresh / Log in). An outage never opens it.
 
 import ADPCore
 import AppKit
@@ -30,6 +34,8 @@ final class AppState: ObservableObject {
     /// 30 s while clocked in, 60 s otherwise (see `startRefreshLoop`).
     private static let openRefreshInterval: UInt64 = 30 * 1_000_000_000
     private static let idleRefreshInterval: UInt64 = 60 * 1_000_000_000
+    /// Retry cadence while ADP is down, in seconds: 30 → 60 → 120 → 240 → 300.
+    private static let outageBackoffSeconds: [UInt64] = [30, 60, 120, 240, 300]
     /// How long a punch feedback line stays visible.
     private static let feedbackLifetime: UInt64 = 8 * 1_000_000_000
 
@@ -98,6 +104,12 @@ final class AppState: ObservableObject {
     /// In-flight balance fetch: `apply` is synchronous and runs on every tick, so
     /// the fetch is detached and never stacked (a second tick skips it).
     private var debitCreditTask: Task<Void, Never>?
+    /// Consecutive probes that failed with an outage (0 = healthy). Drives the
+    /// retry backoff and resets on the first successful probe.
+    private var consecutiveOutages = 0
+    /// Set on the transition into an outage so the notification is posted once;
+    /// cleared by the next successful probe.
+    private var outageNotified = false
 
     // MARK: - Init
 
@@ -141,10 +153,32 @@ final class AppState: ObservableObject {
 
     // MARK: - Derived values
 
-    /// Glyph selector for `MenuBarLabelView`; `.none` when the session is
-    /// invalid or the day has not been computed yet.
+    /// What the last probe said, in the shapes the UI reacts to.
+    enum SessionState: Equatable {
+        /// No probe answered yet.
+        case unknown
+        /// Valid ADP session with clock entries.
+        case valid
+        /// Auth failure: log in again.
+        case expired
+        /// ADP or the network is down: retry, never log in.
+        case unavailable
+    }
+
+    var sessionState: SessionState {
+        guard let status else { return .unknown }
+        if status.valid { return .valid }
+        return status.failure == .auth ? .expired : .unavailable
+    }
+
+    /// True while ADP is unreachable (5xx, timeout, unexpected 2xx body).
+    /// A 200 HTML page is the expired-session login page, i.e. `.expired`.
+    var isOutage: Bool { sessionState == .unavailable }
+
+    /// Glyph selector for `MenuBarLabelView`; `.down` during an outage, `.none`
+    /// when the session is invalid or the day has not been computed yet.
     var menuBarStatus: DayCore.MenuBarStatus {
-        DayCore.menuBarStatus(valid: status?.valid == true, day: day)
+        DayCore.menuBarStatus(valid: status?.valid == true, day: day, down: isOutage)
     }
 
     var strings: Strings {
@@ -155,29 +189,35 @@ final class AppState: ObservableObject {
         status?.valid == true
     }
 
-    /// Menu bar label content: "!" invalid, "3h12"/"45m" remaining, "OK" done.
-    /// "…" until the very first probe answers (unknown is not "invalid").
+    /// Menu bar label content: "ADP" outage, "!" invalid, "3h12"/"45m"
+    /// remaining, "OK" done. "…" until the very first probe answers.
     var menuBarLabel: String {
-        DayCore.menuBarLabel(valid: status?.valid, day: day)
+        DayCore.menuBarLabel(valid: status?.valid, day: day, down: isOutage)
     }
 
     var menuBarTooltip: String {
         let strings = self.strings
-        guard isSessionValid, let day else {
+        switch sessionState {
+        case .unavailable:
+            return "\(strings.appName) — \(strings.outageTooltip(status?.httpStatus ?? 0))"
+        case .valid:
+            guard let day else { return "\(strings.appName) — \(strings.sessionExpired)" }
+            return "\(strings.appName) — \(strings.remaining) : \(DayCore.formatDuration(day.remaining))"
+        case .expired, .unknown:
             return "\(strings.appName) — \(strings.sessionExpired)"
         }
-        return "\(strings.appName) — \(strings.remaining) : \(DayCore.formatDuration(day.remaining))"
     }
 
     // MARK: - Lifecycle
 
-    /// Probe the session, present the login window if needed, then start ticking.
+    /// Probe the session, present the login window only for an auth failure,
+    /// then start ticking. An ADP outage never opens a window.
     func start() {
         guard !didStart else { return }
         didStart = true
         Task { @MainActor in
             await refreshStatus()
-            if !isSessionValid {
+            if sessionState == .expired {
                 presentLogin()
             }
             startRefreshLoop()
@@ -185,20 +225,34 @@ final class AppState: ObservableObject {
     }
 
     /// Ticks forever, re-reading the cadence every cycle: a clocked-in day needs
-    /// fresh remaining/suggestion values twice as often as an idle one.
+    /// fresh remaining/suggestion values twice as often as an idle one, and an
+    /// outage backs off up to 5 minutes.
     private func startRefreshLoop() {
         refreshLoop?.cancel()
         refreshLoop = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
-                let interval = (self.isSessionValid && self.day?.open == true)
-                    ? AppState.openRefreshInterval
-                    : AppState.idleRefreshInterval
+                let interval: UInt64
+                switch self.sessionState {
+                case .unavailable:
+                    interval = AppState.outageInterval(consecutiveOutages: self.consecutiveOutages)
+                case .valid where self.day?.open == true:
+                    interval = AppState.openRefreshInterval
+                default:
+                    interval = AppState.idleRefreshInterval
+                }
                 try? await Task.sleep(nanoseconds: interval)
                 guard !Task.isCancelled else { return }
                 await self.refreshStatus()
             }
         }
+    }
+
+    /// Delay before the next probe while ADP is down: 30 s after the first
+    /// outage, then 60/120/240 s, capped at 300 s.
+    private static func outageInterval(consecutiveOutages: Int) -> UInt64 {
+        let index = min(max(consecutiveOutages - 1, 0), outageBackoffSeconds.count - 1)
+        return outageBackoffSeconds[index] * 1_000_000_000
     }
 
     // MARK: - Status
@@ -271,27 +325,57 @@ final class AppState: ObservableObject {
         }
     }
 
-    /// User-initiated refresh: if the session turns out to be dead, offer login.
+    /// User-initiated refresh: retry immediately; open the login window only for
+    /// an auth failure (never for an ADP outage). Re-arms the poll cadence from
+    /// this attempt, since the running loop may be in a long backoff sleep.
     func refreshNow() async {
         await refreshStatus()
-        if !isSessionValid {
+        switch sessionState {
+        case .expired:
             lastError = strings.sessionExpired
             presentLogin()
+        case .unavailable:
+            // Outage: the popover explains it; logging in would not help.
+            lastError = nil
+        case .valid, .unknown:
+            break
         }
+        startRefreshLoop()
     }
 
     private func apply(_ result: StatusResult) {
         status = result
-        lastSyncAt = Date()
-        if result.valid {
+
+        switch result.failure {
+        case .auth:
+            day = nil
+            lastError = strings.sessionExpired
+        case .unavailable:
+            day = nil
             lastError = nil
+            consecutiveOutages += 1
+            notifyOutageIfNeeded(result)
+        case .none:
+            guard result.valid else {
+                // 2xx without the expected payload: a service problem, not auth.
+                day = nil
+                lastError = nil
+                consecutiveOutages += 1
+                notifyOutageIfNeeded(result)
+                return
+            }
+            // Recovery: normal cadence, and a future outage notifies again.
+            consecutiveOutages = 0
+            outageNotified = false
+            lastError = nil
+            // Only a successful probe is a sync: during an outage the header
+            // keeps showing when ADP last answered with real data.
+            lastSyncAt = Date()
             recomputeDay(entries: result.entries)
             if let day {
                 evaluateNotifications(day: day)
             }
             refreshDebitCredit()
-        } else {
-            day = nil
         }
     }
 
@@ -353,9 +437,16 @@ final class AppState: ObservableObject {
     func punch(at date: Date, nextAction captured: String? = nil) async {
         guard !isPunching else { return }
 
-        guard isSessionValid else {
+        switch sessionState {
+        case .valid:
+            break
+        case .expired:
             lastError = strings.sessionExpired
             presentLogin()
+            return
+        case .unavailable, .unknown:
+            // Never a login prompt for an outage: no request was sent.
+            setFeedback(strings.punchUnavailable, isError: true)
             return
         }
 
@@ -377,13 +468,11 @@ final class AppState: ObservableObject {
 
         switch result.error {
         case "session_expired":
-            if result.status == 401 || result.status == 302 {
-                await handleExpiredSession()
-            } else {
-                // status 0 = the request never got an answer (network error or
-                // timeout). The punch may have landed anyway → reconcile first.
-                await reconcileUncertainPunch(result, nextAction: nextAction)
-            }
+            await handleExpiredSession()
+        case "server_unavailable":
+            // 5xx or timeout: the POST may have landed. Reconcile with
+            // clock-entries, never re-send it.
+            await reconcileUncertainPunch(result, nextAction: nextAction)
         case "no_xsrf":
             lastError = strings.noXsrf
             setFeedback(strings.noXsrf, isError: true)
@@ -419,17 +508,22 @@ final class AppState: ObservableObject {
         presentLogin()
     }
 
-    /// Double-punch-safe timeout recovery: if the sent
-    /// timestamp shows up in clock-entries, the punch landed despite the timeout.
+    /// Uncertain-punch recovery (timeout or 5xx): check whether the sent
+    /// timestamp landed. Never auto-retry the POST, and never report a
+    /// definitive failure while the answer is unknown.
     private func reconcileUncertainPunch(_ result: PunchResult, nextAction: String) async {
         let check = await client.status()
         apply(check)
 
         guard check.valid else {
-            // Can't reconcile without a session → treat as expired, ask to log in.
-            setFeedback(strings.sessionExpired, isError: true)
-            lastError = strings.sessionExpired
-            presentLogin()
+            if check.failure == .auth {
+                setFeedback(strings.sessionExpired, isError: true)
+                lastError = strings.sessionExpired
+                presentLogin()
+            } else {
+                // ADP still unreachable: the punch is unconfirmed, not failed.
+                setFeedback(strings.punchUnconfirmed, isError: true)
+            }
             return
         }
 
@@ -437,7 +531,7 @@ final class AppState: ObservableObject {
             let confirmed = successMessage(result, nextAction: nextAction)
             setFeedback("\(strings.punchConfirmedTimeout) \(confirmed)", isError: false)
         } else {
-            setFeedback(strings.punchFailedTimeout, isError: true)
+            setFeedback(strings.punchUnconfirmed, isError: true)
         }
     }
 
@@ -445,6 +539,21 @@ final class AppState: ObservableObject {
 
     /// Once-per-day UserDefaults keys (existence is all that is checked).
     private static let targetNotifyPrefix = "notify.target."
+
+    /// One notification per outage, posted on the transition into
+    /// `.unavailable`. `outageNotified` is only cleared by a successful probe,
+    /// so nothing is posted again until ADP recovers.
+    private func notifyOutageIfNeeded(_ result: StatusResult) {
+        guard !outageNotified else { return }
+        outageNotified = true
+        guard PunchNotification.isAvailable else { return }
+
+        let strings = self.strings
+        let content = UNMutableNotificationContent()
+        content.title = strings.notifOutageTitle
+        content.body = strings.notifOutageBody(result.httpStatus)
+        post(identifier: "adpOutage", content: content)
+    }
 
     /// Applies the notification rules (`docs/BUSINESS-RULES.md` §4) after every
     /// successful refresh.
@@ -480,12 +589,12 @@ final class AppState: ObservableObject {
     }
 
     /// Delivers immediately (1 s trigger is the reliable "now" form) and records
-    /// the day gate. The gate is written even if delivery fails.
+    /// the optional once-a-day gate. The gate is written even if delivery fails.
     private func post(
         identifier: String,
         content: UNMutableNotificationContent,
-        gateKey: String,
-        defaults: UserDefaults
+        gateKey: String? = nil,
+        defaults: UserDefaults = .standard
     ) {
         let request = UNNotificationRequest(
             identifier: identifier,
@@ -497,7 +606,9 @@ final class AppState: ObservableObject {
                 logLine("[notif] delivery failed (\(identifier)): \(error.localizedDescription)")
             }
         }
-        defaults.set(Date(), forKey: gateKey)
+        if let gateKey {
+            defaults.set(Date(), forKey: gateKey)
+        }
         logLine("[notif] posted \(identifier)")
     }
 
@@ -558,7 +669,6 @@ final class AppState: ObservableObject {
     /// indistinguishable from an expired session.
     private func resetSessionAfterLogout(sharedCookiesDeleted: Int) {
         status = StatusResult(entries: [], valid: false, httpStatus: 0)
-        lastSyncAt = Date()
         day = nil
         logLine("[app] logged out — \(sharedCookiesDeleted) .adp.com cookie(s) deleted, session reset")
     }
@@ -611,7 +721,7 @@ final class AppState: ObservableObject {
             // Also covers the case where the refresh above was dropped because
             // another probe was already in flight.
             refreshAssociateOIDFromStorage()
-            if !isSessionValid {
+            if sessionState == .expired {
                 lastError = strings.noSession
             }
 

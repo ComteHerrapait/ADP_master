@@ -98,6 +98,9 @@ final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegat
     private var didScheduleSettle = false
     /// Finish runs at most once (success, cancel, or window close).
     private var didComplete = false
+    /// HTTP status of the last main-frame navigation (0 before any response).
+    /// A 5xx means ADP served an error page instead of the sign-in form.
+    private var mainFrameStatus: Int = 0
 
     /// True as soon as this window may no longer inject anything.
     private var manualOnly = false
@@ -286,6 +289,8 @@ final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegat
     func webView(_ webView: WKWebView,
                  decidePolicyFor navigationAction: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        // A new navigation invalidates the previous main-frame status.
+        mainFrameStatus = 0
         let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? true
         if isMainFrame, let url = navigationAction.request.url {
             logLine("[login] nav → \(shorten(url))")
@@ -296,7 +301,28 @@ final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegat
         decisionHandler(.allow)
     }
 
+    /// Records the HTTP status of the main frame so `didFinish` can spot an
+    /// ADP error page instead of the sign-in form. Always navigates.
+    func webView(_ webView: WKWebView,
+                 decidePolicyFor navigationResponse: WKNavigationResponse,
+                 decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        if navigationResponse.isForMainFrame,
+           let http = navigationResponse.response as? HTTPURLResponse {
+            mainFrameStatus = http.statusCode
+        }
+        decisionHandler(.allow)
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        // ADP served an error page (e.g. 502) instead of the sign-in form:
+        // no form to fill, so skip every auto/settle path and explain it.
+        if mainFrameStatus >= 500 {
+            errorLabel.stringValue = strings.outageTitle(mainFrameStatus)
+            promptLabel.stringValue = strings.loginOutage
+            logError("sign-in page HTTP \(mainFrameStatus)")
+            revealWindow()
+            return
+        }
         guard let url = webView.url else { return }
         logLine("[login] finished ← \(shorten(url))")
         if isRedboxLanding(url) {

@@ -35,12 +35,20 @@ extension DayCore {
         case okay
         /// At least 15 min past the target.
         case overtime
+        /// ADP is unreachable (outage, timeout): no meaningful day to show.
+        case down
         /// Unknown or invalid session: nothing meaningful to show.
         case none
     }
 
-    /// `.none` when the session is invalid or the day has not been computed yet.
-    public static func menuBarStatus(valid: Bool, day: DayResult?) -> MenuBarStatus {
+    /// `.down` while ADP is unavailable; `.none` when the session is invalid or
+    /// the day has not been computed yet.
+    public static func menuBarStatus(
+        valid: Bool,
+        day: DayResult?,
+        down: Bool = false
+    ) -> MenuBarStatus {
+        if down { return .down }
         guard valid, let day else { return .none }
         let delta = day.target - day.worked
         if delta > 15 { return .grinding }
@@ -48,9 +56,15 @@ extension DayCore {
         return .okay
     }
 
-    /// Menu bar label content: "!" invalid, "3h12"/"45m" remaining, "OK" done.
-    /// "…" until the very first probe answers (`valid` nil: unknown is not "invalid").
-    public static func menuBarLabel(valid: Bool?, day: DayResult?) -> String {
+    /// Menu bar label content: "ADP" outage, "!" invalid, "3h12"/"45m"
+    /// remaining, "OK" done. "…" until the very first probe answers (`valid` nil:
+    /// unknown is not "invalid").
+    public static func menuBarLabel(
+        valid: Bool?,
+        day: DayResult?,
+        down: Bool = false
+    ) -> String {
+        if down { return "ADP" }
         guard let valid else { return "…" }
         guard valid, let day else { return "!" }
         guard day.remaining > 0 else { return "OK" }

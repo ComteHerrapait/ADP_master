@@ -70,6 +70,8 @@ struct PopoverView: View {
 
             if state.isSessionValid, let day = state.day {
                 dayContent(day)
+            } else if state.isOutage {
+                outageContent
             } else {
                 sessionExpiredContent
             }
@@ -96,10 +98,10 @@ struct PopoverView: View {
     private var header: some View {
         HStack(spacing: 6) {
             Circle()
-                .fill(state.isSessionValid ? Palette.green : Palette.danger)
+                .fill(headerDotColor)
                 .frame(width: 8, height: 8)
 
-            Text(state.isSessionValid ? state.strings.ready : state.strings.sessionExpired)
+            Text(headerTitle)
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Palette.textPrimary)
                 .lineLimit(1)
@@ -131,6 +133,23 @@ struct PopoverView: View {
             .foregroundStyle(Palette.textSecondary)
             .help(state.strings.refresh)
             .disabled(state.isRefreshing || state.isPunching)
+        }
+    }
+
+    /// Green ready, orange outage, red expired (also before the first probe).
+    private var headerDotColor: Color {
+        switch state.sessionState {
+        case .valid: return Palette.green
+        case .unavailable: return Palette.orange
+        case .expired, .unknown: return Palette.danger
+        }
+    }
+
+    private var headerTitle: String {
+        switch state.sessionState {
+        case .valid: return state.strings.ready
+        case .unavailable: return state.strings.outageTitle(state.status?.httpStatus ?? 0)
+        case .expired, .unknown: return state.strings.sessionExpired
         }
     }
 
@@ -686,6 +705,38 @@ struct PopoverView: View {
                 .monospacedDigit()
                 .foregroundStyle(Palette.textSecondary)
                 .lineLimit(1)
+        }
+    }
+
+    // MARK: - ADP outage
+
+    /// 5xx / timeout: explain, offer a manual retry, never a login button.
+    /// The header already carries the orange dot and "ADP indisponible (code)".
+    private var outageContent: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(state.strings.outageDetail(state.status?.httpStatus ?? 0))
+                .font(.system(size: 13))
+                .foregroundStyle(Palette.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Button {
+                Task { await state.refreshNow() }
+            } label: {
+                HStack(spacing: 6) {
+                    if state.isRefreshing {
+                        ProgressView()
+                            .controlSize(.small)
+                            .tint(Palette.textPrimary)
+                    }
+                    Label(state.strings.retry, systemImage: "arrow.clockwise")
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(Palette.buttonBlue)
+            .controlSize(.large)
+            .disabled(state.isRefreshing)
+            .opacity(state.isRefreshing ? 0.7 : 1)
         }
     }
 

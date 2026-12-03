@@ -65,6 +65,27 @@ final class DayRulesTests: XCTestCase {
         XCTAssertEqual(DayCore.menuBarStatus(valid: true, day: nil), .none)
     }
 
+    func testMenuBarStatusOutage() {
+        // Down wins over both an invalid session and a stale day.
+        XCTAssertEqual(DayCore.menuBarStatus(valid: false, day: nil, down: true), .down)
+        XCTAssertEqual(
+            DayCore.menuBarStatus(valid: true, day: day(worked: 120, remaining: 324), down: true),
+            .down
+        )
+        XCTAssertEqual(
+            DayCore.menuBarLabel(valid: false, day: nil, down: true),
+            "ADP"
+        )
+        XCTAssertEqual(
+            DayCore.menuBarLabel(valid: nil, day: nil, down: true),
+            "ADP"
+        )
+        XCTAssertEqual(
+            DayCore.menuBarLabel(valid: true, day: day(worked: 120, remaining: 324), down: true),
+            "ADP"
+        )
+    }
+
     func testMenuBarLabel() {
         XCTAssertEqual(DayCore.menuBarLabel(valid: nil, day: nil), "…")
         XCTAssertEqual(DayCore.menuBarLabel(valid: false, day: day(worked: 0, remaining: 444)), "!")
