@@ -16,7 +16,7 @@ macOS 14+. Install: root `README.md`.
 |---|---|
 | `ADPMaster.xcodeproj` | One target `ADPMaster`, shared scheme (⌘U runs `ADPCoreTests`), Debug/Release, ad-hoc signing. |
 | `App/Info-Release.plist` | `LSUIElement`, version, Sparkle keys. Used by Debug and Release. No entitlements file, no sandbox. |
-| `ADPCore/` | `Sources/ADPCore/`: `DayCore`, `PayPeriod`, `AdpClient`, models, `Strings`, `Theme`. `Tests/ADPCoreTests/`: 140 unit tests. |
+| `ADPCore/` | `Sources/ADPCore/`: `DayCore`, `PayPeriod`, `AdpClient`, models, `Strings`, `Theme`. `Tests/ADPCoreTests/`: 141 unit tests. |
 | `Sources/ADPMaster/ADPMasterApp.swift` | `@main` app, `MenuBarExtra` scene, accessory activation policy, notification delegate, menu-bar label. |
 | `Sources/ADPMaster/AppState.swift` | `@MainActor` state: status, day, settings, 30/60 s tick, wake refresh, punch + reconcile, notification rules. |
 | `Sources/ADPMaster/LoginFlow.swift` | Transient login window (900×680), cookie hand-off, web-view teardown, auto-fill, manual capture, `[login][diag]` logs. |

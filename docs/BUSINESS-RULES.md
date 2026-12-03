@@ -1,7 +1,7 @@
 # Business rules — source of truth
 
 Spec the Swift implementation (`native-app/ADPCore/Sources/ADPCore/DayCore.swift`) must match.
-The unit tests in `ADPCoreTests` pin these rules (140 today). Any divergence is a bug.
+The unit tests in `ADPCoreTests` pin these rules (141 today). Any divergence is a bug.
 
 ## 1. Settings (defaults)
 
@@ -138,3 +138,13 @@ Both are **views of the same `DayResult`**; they never recompute `worked`, `rema
 - Known period end: **Friday 4 December 2026**. Every end date is that day plus or minus a multiple of 28 days. No date is read from the ADP payload.
 - The popover shows the days left next to the "Débit crédit" balance: "Fin aujourd'hui" (0), "Fin demain" (1), "Fin dans 3 j" (n).
 - Implementation: `native-app/ADPCore/Sources/ADPCore/PayPeriod.swift`. `ADPCoreTests/PayPeriodTests.swift` pins the anchor, both sides of the cycle, day granularity and two full cycles.
+
+## 8. Débit crédit balance
+
+- The balance is signed minutes. `DebitCredit.minutes` holds the value.
+- The text uses the global duration format, behind its sign: "+8h04", "-3h15", "+45m", "+0m".
+- Color rule, inclusive at 30:
+  - `-30...30` → green `Palette.green` (balanced).
+  - Below `-30` → red `Palette.danger` (deficit).
+  - Above `+30` → normal text color `Palette.textPrimary` (surplus).
+- Implementation: `DebitCredit` in `AdpClient.swift`. `ADPCoreTests/DebitCreditTests.swift` pins the text and the boundaries.

@@ -180,7 +180,7 @@ struct PopoverView: View {
                 }
             }
 
-            if state.debitCreditText != nil {
+            if state.debitCredit != nil {
                 divider
                 debitCreditRow
             }
@@ -574,12 +574,12 @@ struct PopoverView: View {
     /// The right side shows the days left in the pay period.
     @ViewBuilder
     private var debitCreditRow: some View {
-        if let balance = state.debitCreditText {
+        if let balance = state.debitCredit {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(state.strings.debitCreditLabel + ": " + balance)
+                Text(state.strings.debitCreditLabel + ": " + balance.text)
                     .font(.system(size: 13))
                     .monospacedDigit()
-                    .foregroundStyle(Palette.textPrimary)
+                    .foregroundStyle(debitCreditColor(balance.tone))
                     .lineLimit(1)
 
                 Spacer(minLength: 8)
@@ -590,6 +590,15 @@ struct PopoverView: View {
                     .foregroundStyle(Palette.textSecondary)
                     .lineLimit(1)
             }
+        }
+    }
+
+    /// Deficit is red, balanced is green, surplus is the normal text color.
+    private func debitCreditColor(_ tone: DebitCredit.Tone) -> Color {
+        switch tone {
+        case .deficit: return Palette.danger
+        case .balanced: return Palette.green
+        case .surplus: return Palette.textPrimary
         }
     }
 

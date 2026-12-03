@@ -144,12 +144,35 @@ public struct PunchResult: Equatable {
     public let entryDateTime: String
 }
 
+/// Signed "Débit crédit" balance, in minutes.
+public struct DebitCredit: Equatable, Sendable {
+    public enum Tone: Equatable, Sendable { case deficit, balanced, surplus }
+    public let minutes: Int
+
+    public init(minutes: Int) {
+        self.minutes = minutes
+    }
+
+    /// Signed text in the global duration format: 484 → "+8h04", -195 → "-3h15",
+    /// 45 → "+45m", 0 → "+0m".
+    public var text: String {
+        (minutes < 0 ? "-" : "+") + DayCore.formatDuration(abs(minutes))
+    }
+
+    /// -30...30 is balanced. Below is deficit. Above is surplus.
+    public var tone: Tone {
+        if minutes < -30 { return .deficit }
+        if minutes > 30 { return .surplus }
+        return .balanced
+    }
+}
+
 /// Result of `GET /time/v3/workers/{aoid}/time-off-balances`.
 public struct TimeOffBalancesResult: Equatable, Sendable {
     /// HTTP 2xx **and** a parseable JSON body.
     public let ok: Bool
-    /// Display string for the "Débit crédit" balance; nil when not found.
-    public let debitCredit: String?
+    /// Signed "Débit crédit" balance; nil when not found.
+    public let debitCredit: DebitCredit?
     /// Every time-off policy name in the payload (diagnostics).
     public let names: [String]
 }
@@ -522,12 +545,13 @@ public final class AdpClient: @unchecked Sendable {
     /// Parses `timeOffBalances[].timeOffPolicyBalances[]` (JSONSerialization shapes).
     ///
     /// - `names`: every policy `longName` (else `shortName`), deduplicated. Diagnostics only.
-    /// - `debitCredit`: signed "+08:04" / "-03:15" of the "Débit crédit" policy (name contains
+    /// - `debitCredit`: signed minutes of the "Débit crédit" policy (name contains
     ///   "debit"/"credit", case/diacritic-insensitive; else codeValue "MOB120"), from its
-    ///   `available` balance (else the first) `totalTime.timeValue` (always hours:minutes).
+    ///   `available` balance (else the first) `totalTime.timeValue` (hours:minutes, or
+    ///   whole minutes without a colon).
     ///
     /// Unparseable / missing → `(nil, [])` / nil `debitCredit`.
-    public static func extractDebitCredit(fromJSON json: Any?) -> (debitCredit: String?, names: [String]) {
+    public static func extractDebitCredit(fromJSON json: Any?) -> (debitCredit: DebitCredit?, names: [String]) {
         let policies = ((json as? [String: Any])?["timeOffBalances"] as? [[String: Any]] ?? [])
             .flatMap { $0["timeOffPolicyBalances"] as? [[String: Any]] ?? [] }
         func code(_ policy: [String: Any]) -> [String: Any] { policy["timeOffPolicyCode"] as? [String: Any] ?? [:] }
@@ -549,18 +573,24 @@ public final class AdpClient: @unchecked Sendable {
         else { return (nil, names) }
 
         guard let value = (balance["totalTime"] as? [String: Any])?["timeValue"] as? String,
-              !value.isEmpty
+              let minutes = AdpClient.debitCreditMinutes(value)
         else { return (nil, names) }
-        return (AdpClient.formatDebitCredit(value), names)
+        return (DebitCredit(minutes: minutes), names)
     }
 
-    /// Signed ADP "HH:MM" balance → signed display string in the global
-    /// duration format: "08:04" → "+8h04", "-03:15" → "-3h15", "00:45" → "+45m".
-    /// A value without a colon is kept as is, behind its sign.
-    public static func formatDebitCredit(_ value: String) -> String {
+    /// Signed ADP balance → minutes. "HH:MM" uses `DayCore.parseHHMM`; a value
+    /// without a colon is whole minutes ("-8" → -8). A bad value returns nil.
+    static func debitCreditMinutes(_ value: String) -> Int? {
         let negative = value.hasPrefix("-")
         let digits = negative || value.hasPrefix("+") ? String(value.dropFirst()) : value
-        guard digits.contains(":") else { return (negative ? "-" : "+") + digits }
-        return (negative ? "-" : "+") + DayCore.formatDuration(DayCore.parseHHMM(digits))
+        guard !digits.isEmpty else { return nil }
+        let magnitude: Int
+        if digits.contains(":") {
+            magnitude = DayCore.parseHHMM(digits)
+        } else {
+            guard let parsed = Int(digits) else { return nil }
+            magnitude = parsed
+        }
+        return negative ? -magnitude : magnitude
     }
 }

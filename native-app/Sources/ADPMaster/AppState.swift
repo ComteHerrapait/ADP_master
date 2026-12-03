@@ -70,7 +70,7 @@ final class AppState: ObservableObject {
     /// "Débit crédit" balance as reported by ADP (`timeOffBalances`). Seeded from
     /// disk so the popover has something to show before the first fetch; nil
     /// until the first successful load. Kept stale on a transient failure.
-    @Published var debitCreditText: String?
+    @Published var debitCredit: DebitCredit?
 
     // MARK: - Saved credentials (zero-input auto sign-in)
 
@@ -119,8 +119,8 @@ final class AppState: ObservableObject {
 
         // Seed the balance from the last successful fetch (the popover may open
         // before the first `timeOffBalances` answer).
-        let storedBalance = UserDefaults.standard.string(forKey: AppState.debitCreditKey)
-        self.debitCreditText = (storedBalance?.isEmpty == false) ? storedBalance : nil
+        let storedMinutes = UserDefaults.standard.object(forKey: AppState.debitCreditKey) as? Int
+        self.debitCredit = storedMinutes.map { DebitCredit(minutes: $0) }
 
         // Metadata-only (no item data requested) so it is safe at launch.
         self.hasStoredCredential = self.keychain.hasStoredCredential()
@@ -381,8 +381,8 @@ final class AppState: ObservableObject {
 
     // MARK: - Debit / credit balance
 
-    /// UserDefaults key holding the last successfully loaded balance.
-    private static let debitCreditKey = "debitCredit.v1"
+    /// UserDefaults key holding the last successfully loaded balance, in minutes.
+    private static let debitCreditKey = "debitCredit.v2"
 
     /// Fetches the time-off balance after a successful refresh. `apply` is
     /// synchronous, so this spawns a task; a fetch already in flight makes the
@@ -400,10 +400,10 @@ final class AppState: ObservableObject {
             logLine("[app] debit-credit → ok: \(result.ok)")
             guard result.ok else { return }
 
-            self.debitCreditText = result.debitCredit
+            self.debitCredit = result.debitCredit
             let defaults = UserDefaults.standard
-            if let text = result.debitCredit {
-                defaults.set(text, forKey: AppState.debitCreditKey)
+            if let balance = result.debitCredit {
+                defaults.set(balance.minutes, forKey: AppState.debitCreditKey)
             } else {
                 defaults.removeObject(forKey: AppState.debitCreditKey)
             }
