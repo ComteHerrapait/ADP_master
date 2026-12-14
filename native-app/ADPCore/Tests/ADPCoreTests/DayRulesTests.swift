@@ -87,9 +87,42 @@ final class DayRulesTests: XCTestCase {
         XCTAssertEqual(DayCore.menuBarLabel(valid: nil, day: nil), "…")
         XCTAssertEqual(DayCore.menuBarLabel(valid: false, day: day(worked: 0, remaining: 444)), "!")
         XCTAssertEqual(DayCore.menuBarLabel(valid: true, day: nil), "!")
-        XCTAssertEqual(DayCore.menuBarLabel(valid: true, day: day(worked: 450, remaining: 0)), "OK")
+        XCTAssertEqual(DayCore.menuBarLabel(valid: true, day: day(worked: 444, remaining: 0)), "OK")
         XCTAssertEqual(DayCore.menuBarLabel(valid: true, day: day(worked: 259, remaining: 185)), "3h05")
         XCTAssertEqual(DayCore.menuBarLabel(valid: true, day: day(worked: 399, remaining: 45)), "45m")
+    }
+
+    func testMenuBarLabelOvertime() {
+        XCTAssertEqual(DayCore.menuBarLabel(valid: true, day: day(worked: 450, remaining: 0)), "+6m")
+        XCTAssertEqual(DayCore.menuBarLabel(valid: true, day: day(worked: 504, remaining: 0)), "+1h00")
+    }
+
+    func testMenuBarLabelInvalidAndOutageUnchanged() {
+        XCTAssertEqual(DayCore.menuBarLabel(valid: nil, day: nil, down: true), "ADP")
+        XCTAssertEqual(DayCore.menuBarLabel(valid: false, day: nil, down: true), "ADP")
+        XCTAssertEqual(
+            DayCore.menuBarLabel(valid: true, day: day(worked: 504, remaining: 0), down: true),
+            "ADP"
+        )
+        XCTAssertEqual(
+            DayCore.menuBarLabel(valid: false, day: day(worked: 504, remaining: 0)),
+            "!"
+        )
+        XCTAssertEqual(DayCore.menuBarLabel(valid: true, day: nil), "!")
+    }
+
+    func testMenuBarDone() {
+        let done = day(worked: 444, remaining: 0)
+        let overtime = day(worked: 450, remaining: 0)
+        let notDone = day(worked: 259, remaining: 185)
+        XCTAssertTrue(DayCore.menuBarDone(valid: true, day: done))
+        XCTAssertTrue(DayCore.menuBarDone(valid: true, day: overtime))
+        XCTAssertFalse(DayCore.menuBarDone(valid: true, day: notDone))
+        XCTAssertFalse(DayCore.menuBarDone(valid: false, day: done))
+        XCTAssertFalse(DayCore.menuBarDone(valid: nil, day: done))
+        XCTAssertFalse(DayCore.menuBarDone(valid: true, day: done, down: true))
+        XCTAssertFalse(DayCore.menuBarDone(valid: true, day: nil))
+        XCTAssertFalse(DayCore.menuBarDone(valid: nil, day: nil))
     }
 
     // MARK: - End of day

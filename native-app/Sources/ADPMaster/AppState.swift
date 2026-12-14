@@ -199,9 +199,16 @@ final class AppState: ObservableObject {
     }
 
     /// Menu bar label content: "ADP" outage, "!" invalid, "3h12"/"45m"
-    /// remaining, "OK" done. "…" until the very first probe answers.
+    /// remaining, "+6m"/"+1h05" overtime, "OK" at the exact target. "…" until
+    /// the very first probe answers.
     var menuBarLabel: String {
         DayCore.menuBarLabel(valid: status?.valid, day: day, down: isOutage)
+    }
+
+    /// True when the menu bar shows a completed day. The menu bar tints the
+    /// label green in that case.
+    var menuBarDone: Bool {
+        DayCore.menuBarDone(valid: status?.valid, day: day, down: isOutage)
     }
 
     var menuBarTooltip: String {
@@ -211,6 +218,9 @@ final class AppState: ObservableObject {
             return "\(strings.appName) — \(strings.outageTooltip(status?.httpStatus ?? 0))"
         case .valid:
             guard let day else { return "\(strings.appName) — \(strings.sessionExpired)" }
+            if day.remaining <= 0 {
+                return "\(strings.appName) — \(strings.overtime) : \(DayCore.formatDuration(max(0, day.worked - day.target)))"
+            }
             return "\(strings.appName) — \(strings.remaining) : \(DayCore.formatDuration(day.remaining))"
         case .expired, .unknown:
             return "\(strings.appName) — \(strings.sessionExpired)"

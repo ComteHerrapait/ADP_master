@@ -131,7 +131,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 }
 
-/// Menu bar label text: `3h12` / `45m` / `OK` / `!` / `ADP`.
+/// Menu bar label text: `3h12` / `45m` / `+6m` / `OK` / `!` / `ADP`.
 ///
 /// The clock glyph is the same motif as the app icon (artwork/AppIcon.icns), but
 /// it is the SF Symbol and deliberately not a bitmap: a menu bar item must stay
@@ -140,7 +140,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 ///
 /// The glyph follows `state.menuBarStatus`: clock while work remains, check once
 /// the target is reached, exclamation-marked clock when the target is overrun,
-/// warning triangle while ADP is down.
+/// warning triangle while ADP is down. The glyph and the text turn green when
+/// the day is done (`state.menuBarDone`).
 struct MenuBarLabelView: View {
     @ObservedObject var state: AppState
 
@@ -155,6 +156,7 @@ struct MenuBarLabelView: View {
             Text(state.menuBarLabel)
                 .monospacedDigit()
         }
+        .foregroundStyle(state.menuBarDone ? Palette.green : Color.primary)
         .help(state.menuBarTooltip)
     }
 

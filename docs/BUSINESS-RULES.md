@@ -99,7 +99,9 @@ Punch button — the popover's only manual punch path, split in two segments:
 
 ## 5. Menu-bar label
 
-Invalid session (auth) → `!` · ADP unavailable (5xx/timeout) → `ADP` · remaining > 0 → `3h12` / `45m` · target reached → `OK`.
+Invalid session (auth) → `!` · ADP unavailable (5xx/timeout) → `ADP` · remaining > 0 → `3h12` / `45m` · done with overtime → `+6m` / `+1h05` · exact target → `OK`.
+
+The label and its glyph turn green when the day is done (valid session, day present, `remaining ≤ 0`). The tooltip shows the overtime duration when the day is done, and the remaining duration otherwise.
 
 - 2xx HTML is the expired-session login page (auth, `!`); 2xx JSON is the only success.
   A 2xx with no or an unexpected content type is an outage, and a 5xx always stays an outage.

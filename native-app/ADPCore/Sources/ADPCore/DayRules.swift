@@ -56,8 +56,9 @@ extension DayCore {
     }
 
     /// Returns the menu-bar label: `ADP` for an outage, `!` for an invalid
-    /// session, a duration for time remaining, `OK` at target. Returns `…` until
-    /// the first probe answers; unknown is not invalid.
+    /// session, a duration for time remaining, `+` and the overtime duration
+    /// once past target, `OK` at the exact target. Returns `…` until the first
+    /// probe answers; unknown is not invalid.
     public static func menuBarLabel(
         valid: Bool?,
         day: DayResult?,
@@ -66,8 +67,24 @@ extension DayCore {
         if down { return "ADP" }
         guard let valid else { return "…" }
         guard valid, let day else { return "!" }
-        guard day.remaining > 0 else { return "OK" }
-        return formatDuration(day.remaining)
+        if day.remaining > 0 { return formatDuration(day.remaining) }
+        if day.worked > day.target {
+            return "+" + formatDuration(day.worked - day.target)
+        }
+        return "OK"
+    }
+
+    /// Returns true when the menu bar shows a completed day.
+    /// The day is done when the session is valid, a day exists and nothing
+    /// remains. An outage or an invalid session is never done.
+    public static func menuBarDone(
+        valid: Bool?,
+        day: DayResult?,
+        down: Bool = false
+    ) -> Bool {
+        if down { return false }
+        guard valid == true, let day else { return false }
+        return day.remaining <= 0
     }
 
     // MARK: - End of day

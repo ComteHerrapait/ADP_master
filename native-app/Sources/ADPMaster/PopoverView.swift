@@ -554,7 +554,7 @@ struct PopoverView: View {
         HStack(spacing: 4) {
             Text(punchStateText(day))
                 .fontWeight(.semibold)
-                .foregroundStyle(Palette.green)
+                .foregroundStyle(Palette.textPrimary)
         }
         .font(.system(size: 12))
         .lineLimit(1)
