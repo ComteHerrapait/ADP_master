@@ -94,33 +94,25 @@ struct PopoverView: View {
 
     // MARK: - Header
 
+    /// Header row: status dot, merged status line, and refresh button.
+    /// The status line joins the session title and the last-sync time.
+    /// It shows only the title when no sync time exists.
     private var header: some View {
         HStack(spacing: 6) {
             Circle()
                 .fill(headerDotColor)
                 .frame(width: 8, height: 8)
 
-            Text(headerTitle)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Palette.textPrimary)
-                .lineLimit(1)
+            if state.lastSyncAt != nil {
+                headerStatusText
+                    .lineLimit(1)
+                    .help(state.strings.lastSyncHelp)
+            } else {
+                headerStatusText
+                    .lineLimit(1)
+            }
 
             Spacer(minLength: 4)
-
-            if let lastSyncAt = state.lastSyncAt {
-                Text(state.strings.lastSync(
-                    DayCore.formatTime(DayCore.minutesSinceMidnight(
-                        lastSyncAt,
-                        calendar: .current,
-                        timeZone: .current
-                    ))
-                ))
-                .font(.system(size: 12))
-                .foregroundStyle(Palette.textSecondary)
-                .monospacedDigit()
-                .lineLimit(1)
-                .help(state.strings.lastSyncHelp)
-            }
 
             Button {
                 Task { await state.refreshNow() }
@@ -133,6 +125,30 @@ struct PopoverView: View {
             .help(state.strings.refresh)
             .disabled(state.isRefreshing || state.isPunching)
         }
+    }
+
+    /// Merged status line: title, then sync time when available.
+    private var headerStatusText: Text {
+        let title = Text(headerTitle)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(Palette.textPrimary)
+        guard let lastSyncAt = state.lastSyncAt else {
+            return title
+        }
+        let separator = Text(" · ")
+            .font(.system(size: 12))
+            .foregroundStyle(Palette.textSecondary)
+        let sync = Text(state.strings.lastSync(
+            DayCore.formatTime(DayCore.minutesSinceMidnight(
+                lastSyncAt,
+                calendar: .current,
+                timeZone: .current
+            ))
+        ))
+        .font(.system(size: 12))
+        .foregroundStyle(Palette.textSecondary)
+        .monospacedDigit()
+        return title + separator + sync
     }
 
     /// Green ready, orange outage, red expired (also before the first probe).
