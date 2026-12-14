@@ -23,8 +23,21 @@ public struct Strings: Equatable {
 
     public let lang: Lang
 
-    public init(lang: String) {
-        self.lang = Lang(rawValue: lang) ?? .fr
+    /// Resolves the stored language setting. "system" follows the first system
+    /// preferred language: French when it starts with "fr", English otherwise.
+    /// Any other unknown value falls back to French.
+    public init(lang: String, preferredLanguages: [String] = Locale.preferredLanguages) {
+        switch lang {
+        case "fr":
+            self.lang = .fr
+        case "en":
+            self.lang = .en
+        case "system":
+            let first = preferredLanguages.first?.lowercased() ?? ""
+            self.lang = first.hasPrefix("fr") ? .fr : .en
+        default:
+            self.lang = .fr
+        }
     }
 
     private func pick(_ fr: String, _ en: String) -> String {
@@ -189,9 +202,25 @@ public struct Strings: Equatable {
     // MARK: - Footer / settings
 
     public var settings: String { pick("Réglages", "Settings") }
+    /// Title of the settings window.
+    public var settingsWindowTitle: String { pick("Réglages ADP Master", "ADP Master Settings") }
+    /// Right-click menu item that opens the settings window.
+    public var settingsMenuItem: String { pick("Réglages…", "Settings…") }
+    /// Title of the About window.
+    public var aboutWindowTitle: String { pick("À propos d'ADP Master", "About ADP Master") }
+    /// Small button at the bottom of Settings that opens the About window.
+    public var aboutButton: String { pick("À propos", "About") }
     public var openAdp: String { pick("Ouvrir mon.adp.com", "Open mon.adp.com") }
     public var quit: String { pick("Quitter", "Quit") }
     public var lunchLabel: String { pick("Pause déjeuner min.", "Min. lunch break") }
+    /// VoiceOver labels for the daily target steppers.
+    public var hoursLabel: String { pick("Heures", "Hours") }
+    public var minutesLabel: String { pick("Minutes", "Minutes") }
+    /// Section headers of the grouped Settings form.
+    public var workDaySection: String { pick("Journée de travail", "Work day") }
+    public var remindersSection: String { pick("Rappels", "Reminders") }
+    public var generalSection: String { pick("Général", "General") }
+    public var adpAccountSection: String { pick("Compte ADP", "ADP account") }
     /// Label for the automatically applied lunch break.
     public var virtualLunch: String { pick("Pause auto", "Auto break") }
     /// Balance row label in the popover ("débit/crédit" in ADP's own wording).
@@ -205,6 +234,8 @@ public struct Strings: Equatable {
         pick("Fin dans \(days) j", "Ends in \(days) d")
     }
     public var langLabel: String { pick("Langue", "Language") }
+    /// Language picker option that follows the system preferred language.
+    public var langSystemDefault: String { pick("Langue du système", "System default") }
     public var notifyLabel: String { pick("Rappel de fin de journée", "End-of-day reminder") }
 
     // MARK: - Lunch return
@@ -267,16 +298,31 @@ public struct Strings: Equatable {
 
     // MARK: - Settings: saved credentials (zero-input auto sign-in)
 
-    public var autoLogin: String { pick("Connexion automatique", "Auto sign-in") }
+    public var autoLogin: String { pick("Connexion automatique", "Sign in automatically") }
     /// Shown under the auto sign-in toggle while no Keychain item exists.
     public var autoLoginNeedsCredential: String {
         pick("Enregistrez un mot de passe pour activer", "Save a password to enable")
     }
-    /// Help text for the "headless" mode of the auto sign-in toggle.
-    public var autoLoginHeadless: String { pick("Sans fenêtre (headless)", "Headless (no window)") }
-    public var forgetCredentials: String {
-        pick("Oublier les identifiants", "Forget saved credentials")
+    /// Toggle for auto sign-in without showing the browser window.
+    public var autoLoginHeadless: String {
+        pick("Connexion en arrière-plan", "Sign in in the background")
     }
+    /// Subtitle under the background sign-in toggle.
+    public var autoLoginHeadlessHint: String {
+        pick("Aucune fenêtre de navigateur n'est affichée", "No browser window is shown")
+    }
+    public var forgetCredentials: String {
+        pick("Oublier les identifiants…", "Forget Saved Credentials…")
+    }
+    /// Confirmation dialog shown before the stored credential is deleted.
+    public var forgetConfirmTitle: String {
+        pick("Oublier les identifiants enregistrés ?", "Forget saved credentials?")
+    }
+    public var forgetConfirmMessage: String {
+        pick("Le mot de passe enregistré sera supprimé du trousseau.",
+             "The saved password will be removed from the keychain.")
+    }
+    public var forgetConfirmAction: String { pick("Oublier", "Forget") }
     /// Ends the current ADP session. The stored credential is kept.
     public var logout: String { pick("Se déconnecter", "Log out") }
     /// Opens the login window so a manual sign-in can offer to save the password.

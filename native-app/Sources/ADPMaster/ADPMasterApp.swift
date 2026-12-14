@@ -70,6 +70,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// Time of the last popover close. A transient close on the status item
     /// mouse-down must not reopen the popover on the mouse-up.
     private var lastPopoverClose: Date?
+    /// Local key monitor for ⌘, (open Settings) and ⌘W (close Settings/About).
+    private var keyMonitor: Any?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -88,7 +90,57 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         state.start()
         installStatusItem()
         observeStateChanges()
+        observeSettingsOpen()
+        installKeyMonitor()
         state.refreshCredentialPresence()
+    }
+
+    /// Closes the popover when the settings window opens from any path.
+    private func observeSettingsOpen() {
+        NotificationCenter.default.publisher(for: .adpSettingsDidOpen)
+            .sink { [weak self] _ in
+                Task { @MainActor in
+                    self?.closePopover()
+                }
+            }
+            .store(in: &cancellables)
+    }
+
+    /// Local key monitor: it only receives events while the app is active.
+    private func installKeyMonitor() {
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self else { return event }
+            return self.handleLocalKeyDown(event)
+        }
+    }
+
+    /// ⌘, opens Settings and closes the popover. ⌘W closes the key Settings or
+    /// About window. Other key events pass through unchanged.
+    private func handleLocalKeyDown(_ event: NSEvent) -> NSEvent? {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        guard flags.intersection([.command, .option, .control, .shift]) == .command else {
+            return event
+        }
+
+        switch event.charactersIgnoringModifiers?.lowercased() {
+        case ",":
+            closePopover()
+            SettingsWindowController.shared.show(state: state)
+            return nil
+        case "w":
+            if let window = NSApp.keyWindow, isSettingsOrAboutWindow(window) {
+                window.performClose(nil)
+                return nil
+            }
+            return event
+        default:
+            return event
+        }
+    }
+
+    private func isSettingsOrAboutWindow(_ window: NSWindow) -> Bool {
+        window === SettingsWindowController.shared.window
+            || window === AboutWindowController.shared.window
     }
 
     /// The login window closing must never quit the app.
@@ -106,6 +158,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             button.action = #selector(handleStatusItemClick(_:))
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
             button.imagePosition = .imageLeading
+            button.imageHugsTitle = true
+            button.imageScaling = .scaleProportionallyDown
         }
         statusItem = item
         updateStatusItem()
@@ -130,12 +184,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         let done = state.menuBarDone
         let color: NSColor = done ? .systemGreen : .labelColor
 
-        button.attributedTitle = statusItemTitle(color: color)
-        button.image = statusGlyph()
+        let title = statusItemTitle(color: color)
+        let image = statusGlyph()
+        button.attributedTitle = title
+        button.image = image
         // A nil tint keeps the default template color and adapts to light and
         // dark menu bars.
         button.contentTintColor = done ? .systemGreen : nil
         button.toolTip = state.menuBarTooltip
+
+        // Measure the glyph and the title on every update, so the item never
+        // clips when the label changes ("3h12" → "+6m" → "OK").
+        let titleWidth = title.size().width
+        let imageWidth = image?.size.width ?? 0
+        let gap: CGFloat = imageWidth > 0 && titleWidth > 0 ? 5 : 0
+        let horizontalPadding: CGFloat = 8
+        let width = imageWidth + gap + titleWidth + horizontalPadding
+        statusItem?.length = width.rounded(.up)
     }
 
     /// Title text: an optional DEBUG "DEV" marker, then the monospaced label.
@@ -147,7 +212,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             attributes: [
                 .font: NSFont.systemFont(ofSize: 9, weight: .semibold),
                 .foregroundColor: color,
-                .baselineOffset: 1,
             ]
         ))
         #endif
@@ -250,10 +314,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         return popover
     }
 
-    /// Shows a one-item menu with Quit.
+    /// Shows a menu with Settings and Quit.
     private func showQuitMenu() {
         guard let statusItem else { return }
         let menu = NSMenu()
+        let settingsItem = NSMenuItem(
+            title: state.strings.settingsMenuItem,
+            action: #selector(openSettingsFromMenu(_:)),
+            keyEquivalent: ","
+        )
+        settingsItem.target = self
+        menu.addItem(settingsItem)
+        menu.addItem(.separator())
         let quitItem = NSMenuItem(
             title: state.strings.quit,
             action: #selector(quit(_:)),
@@ -266,6 +338,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         statusItem.menu = menu
         statusItem.button?.performClick(nil)
         statusItem.menu = nil
+    }
+
+    @objc private func openSettingsFromMenu(_ sender: Any?) {
+        closePopover()
+        SettingsWindowController.shared.show(state: state)
     }
 
     @objc private func quit(_ sender: Any?) {

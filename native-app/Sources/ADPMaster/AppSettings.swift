@@ -16,7 +16,7 @@ struct AppSettings: Codable, Equatable {
     var targetHours: Int
     var targetMinutes: Int
     var lunchMinutes: Int
-    /// "fr" (default) or "en".
+    /// "fr" (default), "en", or "system" (follow the system language).
     var lang: String
     var notifyEnabled: Bool
     /// Auto-fill the real ADP sign-in form with the saved Keychain credential.
@@ -106,7 +106,7 @@ struct AppSettings: Codable, Equatable {
         copy.targetHours = min(max(targetHours, 0), 23)
         copy.targetMinutes = min(max(targetMinutes, 0), 59)
         copy.lunchMinutes = min(max(lunchMinutes, 0), 600)
-        copy.lang = (lang == "en") ? "en" : "fr"
+        copy.lang = ["system", "fr", "en"].contains(lang) ? lang : "fr"
         return copy
     }
 }

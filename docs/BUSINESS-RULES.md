@@ -1,7 +1,7 @@
 # Business rules — source of truth
 
 Spec the Swift implementation (`native-app/ADPCore/Sources/ADPCore/DayCore.swift`) must match.
-The unit tests in `ADPCoreTests` pin these rules (141 today). Any divergence is a bug.
+The unit tests in `ADPCoreTests` pin these rules (164 today). Any divergence is a bug.
 
 ## 1. Settings (defaults)
 
@@ -9,12 +9,14 @@ The unit tests in `ADPCoreTests` pin these rules (141 today). Any divergence is 
 |---|---|---|
 | Daily target | 7h24 = 444 min (stored as h + min) | h 0–23, min 0–59 |
 | Minimum lunch | 45 min | 0–600 |
-| Language | `fr` (FR default, EN) | — |
+| Language | `fr` (FR default, EN or `system`) | — |
 | Notifications / end-of-day reminder | on | — |
 | Lunch return reminder | off | — |
 
 - Lunch window is fixed, not a setting: **11:30–14:15** (`lunchStartMinutes` / `lunchEndMinutes` in `DayCore`).
 - Stored in `UserDefaults` as JSON blob `adpMaster.settings.v1`, legacy-compatible decode. Applied live.
+- Language values: `fr`, `en`, `system`. `system` resolves to `fr` when the first system preferred language starts with `fr`, else `en` (`Strings.init(lang:preferredLanguages:)`). Any other unknown value falls back to `fr`.
+- The settings window is a native grouped form. It follows the system appearance and accent color. Changes apply immediately with no Save button.
 
 ## 2. Day computation — `computeDay(entries, now, settings)`
 
@@ -150,6 +152,7 @@ Both are **views of the same `DayResult`**; they never recompute `worked`, `rema
 - Overnight spans not drawn (same limitation as §2).
 - Palette is **always dark**, from `docs/designs/punch-assist-revised-popover.html`, whatever the system appearance:
   card `#1d1d20`, text `#f2f2f4` / `#a9a9b2`, blue `#4f9bff`, green `#34c759`, orange `#f5a524`.
+  This palette applies to the popover only. The Settings and About windows are separate native macOS windows that follow the system appearance.
 
 ## 7. Pay period
 

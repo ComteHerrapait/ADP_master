@@ -1,17 +1,24 @@
-// SettingsView.swift — the settings window content and its window controller.
+// SettingsView.swift — the Settings and About window content and controllers.
 //
 // Settings live in a separate window, not in the popover. The window hosts
 // `SettingsView` in an `NSHostingController` and fits the SwiftUI content size.
-// The card is always dark on the fixed `Palette`, like the popover.
+// The view uses a native grouped `Form`. It follows the system appearance and
+// accent color. The popover keeps its always-dark palette.
 //
-// All text comes from `state.strings` (FR default, EN toggle in this window).
-// Bindings go through `$state.settings`. Its `didSet` persists and recomputes
-// the day, so changes stay live.
+// All text comes from `state.strings` (FR default, EN or system language in
+// this window). Bindings go through `$state.settings`. Its `didSet` persists
+// and recomputes the day, so changes apply immediately.
 
 import ADPCore
 import AppKit
+import Combine
 import ServiceManagement
 import SwiftUI
+
+extension Notification.Name {
+    /// Posted when the settings window opens. The app delegate closes the popover.
+    static let adpSettingsDidOpen = Notification.Name("adpSettingsDidOpen")
+}
 
 struct SettingsView: View {
 
@@ -23,199 +30,174 @@ struct SettingsView: View {
     @State private var associateOIDText = ""
     @FocusState private var associateOIDFocused: Bool
 
+    /// Drives the native confirmation alert of the forget button.
+    @State private var showForgetConfirmation = false
+
     /// Mirror of `SMAppService.mainApp.status`. The system is the source of
-    /// truth; nothing is persisted. `syncLaunchAtLogin()` refreshes it.
+    /// truth. Nothing is persisted. `syncLaunchAtLogin()` refreshes it.
     @State private var launchAtLogin = false
     /// Set when `SMAppService.mainApp.register()` throws or needs approval.
     @State private var launchAtLoginError: String?
 
-    /// Sparkle-backed updater. It is inert in a DEBUG build (no feed, no key), so
-    /// previews and dev runs never hit the network. This is `@ObservedObject`,
-    /// not `@StateObject`: the app delegate owns the single instance and the view
-    /// only observes it.
-    @ObservedObject private var updates = UpdateController.shared
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            targetRow
-            lunchMinutesRow
-            langRow
-
-            toggleRow(state.strings.notifyLabel,
-                      isOn: $state.settings.notifyEnabled)
-
-            VStack(alignment: .leading, spacing: 4) {
-                toggleRow(state.strings.lunchReminderSetting,
-                          isOn: $state.settings.lunchReminderEnabled)
-
-                Text(state.strings.lunchReminderSettingHint(state.settings.lunchMinutes))
-                    .font(.caption2)
-                    .foregroundStyle(Palette.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+        VStack(spacing: 12) {
+            Form {
+                workDaySection
+                remindersSection
+                generalSection
+                accountSection
             }
+            .formStyle(.grouped)
+            .fixedSize(horizontal: false, vertical: true)
 
-            launchAtLoginRow
-            associateOIDRow
-            credentialRows
-            sessionActionsRow
-            updateRow
-            versionRow
+            Button(state.strings.aboutButton) {
+                AboutWindowController.shared.show(state: state)
+            }
+            .controlSize(.small)
         }
-        .padding(20)
-        .frame(width: 420, alignment: .leading)
-        .background(Palette.background)
-        .preferredColorScheme(.dark)
+        .padding(.bottom, 12)
+        .frame(width: 480)
+        .fixedSize(horizontal: false, vertical: true)
+        .alert(state.strings.forgetConfirmTitle, isPresented: $showForgetConfirmation) {
+            Button(state.strings.forgetConfirmAction, role: .destructive) {
+                state.forgetCredentials()
+            }
+            Button(state.strings.cancel, role: .cancel) {}
+        } message: {
+            Text(state.strings.forgetConfirmMessage)
+        }
         .onAppear {
             syncLaunchAtLogin()
         }
     }
 
-    /// System Settings-style row. The caption sits on the leading edge. The switch
-    /// sits on the trailing edge of the same full-width row. Disabling dims the
-    /// whole row, because a bright label next to a greyed switch reads as a broken
-    /// control.
-    private func toggleRow(
-        _ label: String,
-        isOn: Binding<Bool>,
-        disabled: Bool = false
-    ) -> some View {
-        HStack(spacing: 8) {
-            Text(label)
-                .font(.caption)
-                .foregroundStyle(Palette.textSecondary)
-            Spacer(minLength: 12)
-            Toggle("", isOn: isOn)
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-                .tint(Palette.buttonBlue)
+    // MARK: - Work day
+
+    private var workDaySection: some View {
+        Section {
+            LabeledContent(state.strings.target) {
+                HStack(spacing: 12) {
+                    Stepper(value: $state.settings.targetHours, in: 0...23) {
+                        Text("\(state.settings.targetHours) h")
+                            .monospacedDigit()
+                    }
+                    .accessibilityLabel(state.strings.hoursLabel)
+                    .accessibilityValue("\(state.settings.targetHours) h")
+
+                    Stepper(value: $state.settings.targetMinutes, in: 0...59) {
+                        Text("\(state.settings.targetMinutes) \(state.strings.minutesShort)")
+                            .monospacedDigit()
+                    }
+                    .accessibilityLabel(state.strings.minutesLabel)
+                    .accessibilityValue("\(state.settings.targetMinutes) \(state.strings.minutesShort)")
+                }
+            }
+
+            LabeledContent(state.strings.lunchLabel) {
+                Stepper(value: $state.settings.lunchMinutes, in: 0...180, step: 5) {
+                    Text("\(state.settings.lunchMinutes) \(state.strings.minutesShort)")
+                        .monospacedDigit()
+                }
+                .accessibilityLabel(state.strings.lunchLabel)
+                .accessibilityValue("\(state.settings.lunchMinutes) \(state.strings.minutesShort)")
+            }
+        } header: {
+            Text(state.strings.workDaySection)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .disabled(disabled)
-        .opacity(disabled ? 0.55 : 1)
     }
 
-    /// Input-only row. The steppers are the single place the value is shown. The
-    /// caption only names the setting, with no duplicated readout line.
-    private var targetRow: some View {
-        HStack(spacing: 8) {
-            Text(state.strings.target)
+    // MARK: - Reminders
+
+    private var remindersSection: some View {
+        Section {
+            Toggle(state.strings.notifyLabel, isOn: $state.settings.notifyEnabled)
+
+            Toggle(state.strings.lunchReminderSetting,
+                   isOn: $state.settings.lunchReminderEnabled)
+
+            Text(state.strings.lunchReminderSettingHint(state.settings.lunchMinutes))
                 .font(.caption)
-                .foregroundStyle(Palette.textSecondary)
-            Spacer(minLength: 12)
-            Stepper(value: $state.settings.targetHours, in: 0...23) {
-                Text("\(state.settings.targetHours) h")
-                    .font(.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(Palette.textPrimary)
-            }
-            Stepper(value: $state.settings.targetMinutes, in: 0...59) {
-                Text("\(state.settings.targetMinutes) \(state.strings.minutesShort)")
-                    .font(.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(Palette.textPrimary)
-            }
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        } header: {
+            Text(state.strings.remindersSection)
         }
-        .controlSize(.small)
     }
 
-    /// Input-only row, same contract as `targetRow`.
-    private var lunchMinutesRow: some View {
-        HStack(spacing: 8) {
-            Text(state.strings.lunchLabel)
-                .font(.caption)
-                .foregroundStyle(Palette.textSecondary)
-            Spacer(minLength: 12)
-            Stepper(value: $state.settings.lunchMinutes, in: 0...180, step: 5) {
-                Text("\(state.settings.lunchMinutes) \(state.strings.minutesShort)")
-                    .font(.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(Palette.textPrimary)
+    // MARK: - General
+
+    private var generalSection: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 4) {
+                Toggle(state.strings.launchAtLoginLabel, isOn: launchAtLoginBinding)
+                    .disabled(!isBundledApp)
+
+                if !isBundledApp {
+                    Text(state.strings.launchAtLoginNote)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                if let launchAtLoginError {
+                    Text(launchAtLoginError)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-        }
-        .controlSize(.small)
-    }
 
-    private var langRow: some View {
-        HStack(spacing: 6) {
-            Text(state.strings.langLabel)
-                .font(.caption)
-                .foregroundStyle(Palette.textSecondary)
-
-            Spacer(minLength: 4)
-
-            Picker("", selection: $state.settings.lang) {
+            Picker(state.strings.langLabel, selection: $state.settings.lang) {
+                Text(state.strings.langSystemDefault).tag("system")
                 ForEach(Strings.Lang.allCases, id: \.rawValue) { lang in
                     Text(lang.label).tag(lang.rawValue)
                 }
             }
-            .labelsHidden()
-            .pickerStyle(.segmented)
-            .controlSize(.small)
-            .frame(width: 150)
+            .pickerStyle(.menu)
+        } header: {
+            Text(state.strings.generalSection)
         }
     }
 
-    private var launchAtLoginRow: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            toggleRow(state.strings.launchAtLoginLabel,
-                      isOn: launchAtLoginBinding,
-                      disabled: !isBundledApp)
+    // MARK: - ADP account
 
-            if !isBundledApp {
-                Text(state.strings.launchAtLoginNote)
-                    .font(.caption2)
-                    .foregroundStyle(Palette.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            if let launchAtLoginError {
-                Text(launchAtLoginError)
-                    .font(.caption2)
-                    .foregroundStyle(Palette.danger)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+    private var accountSection: some View {
+        Section {
+            associateOIDRow
+            credentialRows
+            sessionActions
+        } header: {
+            Text(state.strings.adpAccountSection)
         }
     }
-
-    // MARK: - ADP account id
 
     /// The `associateoid` every ADP call uses. The `/self` lookup fills it after a
     /// sign-in. The user can edit it by hand. A stored value takes priority over
     /// `/self`. Emptying the field clears it back to auto-fill.
     private var associateOIDRow: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                Text(state.strings.associateOIDLabel)
-                    .font(.caption)
-                    .foregroundStyle(Palette.textSecondary)
-
-                Spacer(minLength: 12)
-
-                TextField(state.strings.associateOIDPlaceholder, text: $associateOIDText)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.system(.caption, design: .monospaced))
-                    .multilineTextAlignment(.trailing)
-                    .foregroundStyle(Palette.textPrimary)
-                    .frame(width: 140)
-                    .focused($associateOIDFocused)
-                    .onSubmit { commitAssociateOID() }
+            TextField(
+                state.strings.associateOIDLabel,
+                text: $associateOIDText,
+                prompt: Text(state.strings.associateOIDPlaceholder)
+            )
+            .font(.system(.body, design: .monospaced))
+            .focused($associateOIDFocused)
+            .onSubmit { commitAssociateOID() }
+            .onAppear { associateOIDText = state.associateOID }
+            // Publish-side updates (auto-fill from `/self`, another window) reach
+            // the buffer only while the user is not typing into it.
+            .onChange(of: state.associateOID) { _, value in
+                if !associateOIDFocused { associateOIDText = value }
             }
-            .controlSize(.small)
+            .onChange(of: associateOIDFocused) { _, focused in
+                if !focused { commitAssociateOID() }
+            }
 
             Text(state.strings.associateOIDHint)
-                .font(.caption2)
-                .foregroundStyle(Palette.textSecondary)
+                .font(.caption)
+                .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-        }
-        .onAppear { associateOIDText = state.associateOID }
-        // Publish-side updates (auto-fill from `/self`, another window) reach the
-        // buffer only while the user is not typing into it.
-        .onChange(of: state.associateOID) { _, value in
-            if !associateOIDFocused { associateOIDText = value }
-        }
-        .onChange(of: associateOIDFocused) { _, focused in
-            if !focused { commitAssociateOID() }
         }
     }
 
@@ -230,190 +212,58 @@ struct SettingsView: View {
         state.setAssociateOID(trimmed)
     }
 
-    // MARK: - Saved credentials (zero-input auto sign-in)
-
-    /// Auto sign-in always needs a stored pair, so the first toggle stays disabled
-    /// (with an explanation) until one exists. Headless only makes sense once auto
-    /// sign-in is on. The credential and logout buttons live in
-    /// `sessionActionsRow`, on the same line as the log-out action.
+    /// Auto sign-in always needs a stored pair. The first toggle stays disabled
+    /// with an explanation until one exists. Background sign-in only applies
+    /// once auto sign-in is on. Turning auto sign-in off also clears background
+    /// sign-in, so the next enable never starts invisible attempts.
     private var credentialRows: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            // The row and its explanation/action stay tight. The setting rows use
-            // the same 10 pt rhythm as the rest of the section.
-            VStack(alignment: .leading, spacing: 4) {
-                toggleRow(state.strings.autoLogin,
-                          isOn: Binding(
-                              get: { state.settings.autoLoginEnabled },
-                              set: { enabled in
-                                  state.settings.autoLoginEnabled = enabled
-                                  // Headless is a sub-option of auto sign-in. Turning
-                                  // the parent off must not leave it armed, or the
-                                  // next enable would silently start invisible login
-                                  // attempts.
-                                  if !enabled { state.settings.headlessLogin = false }
-                              }
-                          ),
-                          disabled: !state.hasStoredCredential)
-
-                if !state.hasStoredCredential {
-                    Text(state.strings.autoLoginNeedsCredential)
-                        .font(.caption2)
-                        .foregroundStyle(Palette.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    // Manual sign-in path: the save offer still appears afterwards.
-                    Button {
-                        state.presentLogin(saveCredential: true)
-                    } label: {
-                        Text(state.strings.saveCredentialsNow)
-                            .font(.caption)
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.mini)
-                    .tint(Palette.buttonBlue)
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle(state.strings.autoLogin, isOn: Binding(
+                get: { state.settings.autoLoginEnabled },
+                set: { enabled in
+                    state.settings.autoLoginEnabled = enabled
+                    if !enabled { state.settings.headlessLogin = false }
                 }
-            }
+            ))
+            .disabled(!state.hasStoredCredential)
 
-            toggleRow(state.strings.autoLoginHeadless,
-                      isOn: $state.settings.headlessLogin,
-                      disabled: !state.settings.autoLoginEnabled)
-        }
-    }
-
-    // MARK: - Session actions (log out, forget credentials)
-
-    /// Single trailing action row for the credential section. "Forget saved
-    /// credentials" (destructive, danger tint) and "Log out" (neutral; the stored
-    /// pair survives) share one line. Each button appears only when it applies,
-    /// and the row renders nothing when neither does.
-    @ViewBuilder
-    private var sessionActionsRow: some View {
-        if state.hasStoredCredential || state.isSessionValid {
-            HStack(spacing: 8) {
-                Spacer(minLength: 0)
-
-                if state.hasStoredCredential {
-                    Button {
-                        state.forgetCredentials()
-                    } label: {
-                        Label(state.strings.forgetCredentials, systemImage: "trash")
-                    }
-                    .buttonStyle(SettingsActionButtonStyle(tint: Palette.danger))
-                }
-
-                if state.isSessionValid {
-                    Button {
-                        state.logout()
-                    } label: {
-                        Label(state.strings.logout,
-                              systemImage: "rectangle.portrait.and.arrow.right")
-                    }
-                    .buttonStyle(SettingsActionButtonStyle(tint: Palette.textSecondary))
-                }
-            }
-        }
-    }
-
-    // MARK: - Update row (Sparkle)
-
-    /// One compact row before the version stamp: caption on the left, check button
-    /// on the right (same quiet style as the other settings actions), and one
-    /// status line underneath. Sparkle owns the dialogs, so nothing here opens a
-    /// window.
-    private var updateRow: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                Text(state.strings.updatesTitle)
+            if !state.hasStoredCredential {
+                Text(state.strings.autoLoginNeedsCredential)
                     .font(.caption)
-                    .foregroundStyle(Palette.textSecondary)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
 
-                Spacer(minLength: 12)
-
-                Button {
-                    updates.checkForUpdates()
-                } label: {
-                    Text(updates.isChecking ? state.strings.updatesChecking : state.strings.updatesCheck)
+                // Manual sign-in path: the save offer still appears afterwards.
+                Button(state.strings.saveCredentialsNow) {
+                    state.presentLogin(saveCredential: true)
                 }
-                .buttonStyle(SettingsActionButtonStyle(tint: Palette.link))
-                .disabled(!updates.isAvailable || !updates.canCheck || updates.isChecking)
-                .opacity(updates.isAvailable ? 1 : 0.55)
+                .controlSize(.small)
             }
 
-            Text(updateStatusLine)
-                .font(.caption2)
-                .foregroundStyle(updateStatusColor)
+            Toggle(state.strings.autoLoginHeadless, isOn: $state.settings.headlessLogin)
+                .disabled(!state.settings.autoLoginEnabled)
+
+            Text(state.strings.autoLoginHeadlessHint)
+                .font(.caption)
+                .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
-    /// Status line under the button. The controller exposes a case. The text comes
-    /// from `Strings` only.
-    private var updateStatusLine: String {
-        switch updates.statusText {
-        case .unavailable:
-            return state.strings.updatesUnavailable
-        case .updateAvailable:
-            return state.strings.updatesAvailable
-        case .upToDate:
-            return state.strings.updatesUpToDate
-        case .moveToApplications:
-            return state.strings.updatesMoveToApplications
-        case .failed:
-            return state.strings.updatesCheckFailed
-        case .idle:
-            guard let date = updates.lastCheckDate else { return state.strings.updatesNeverChecked }
-            return state.strings.updatesLastCheck(Self.updateCheckStamp(date))
+    /// Actions that apply only when a credential or a session exists.
+    @ViewBuilder
+    private var sessionActions: some View {
+        if state.hasStoredCredential {
+            Button(state.strings.forgetCredentials, role: .destructive) {
+                showForgetConfirmation = true
+            }
         }
-    }
 
-    private var updateStatusColor: Color {
-        switch updates.statusText {
-        case .updateAvailable: return Palette.green
-        case .failed, .moveToApplications: return Palette.danger
-        case .idle, .upToDate, .unavailable: return Palette.textSecondary
+        if state.isSessionValid {
+            Button(state.strings.logout) {
+                state.logout()
+            }
         }
-    }
-
-    /// "14:05" when the check happened today, "01/12" otherwise. The row stays on
-    /// one line in the window.
-    private static func updateCheckStamp(_ date: Date) -> String {
-        let calendar = Calendar.current
-        let formatter = DateFormatter()
-        formatter.locale = .current
-        if calendar.isDateInToday(date) {
-            formatter.dateStyle = .none
-            formatter.timeStyle = .short
-        } else {
-            formatter.dateStyle = .short
-            formatter.timeStyle = .none
-        }
-        return formatter.string(from: date)
-    }
-
-    // MARK: - Version footer
-
-    /// Small, non-interactive build stamp at the end of the settings window. A
-    /// deployed app can then be identified at a glance.
-    private var versionRow: some View {
-        Text(state.strings.versionLabel(Self.appVersion))
-            .font(.system(size: 10))
-            .foregroundStyle(Palette.textSecondary.opacity(0.8))
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, 2)
-            .accessibilityLabel(state.strings.versionLabel(Self.appVersion))
-    }
-
-    /// "1.0 (3)" from the bundle, or "dev" outside one (previews, bare `swift run`
-    /// binary).
-    private static var appVersion: String {
-        let info = Bundle.main.infoDictionary
-        let short = info?["CFBundleShortVersionString"] as? String
-        let build = info?["CFBundleVersion"] as? String
-        if let short, let build {
-            return "\(short) (\(build))"
-        }
-        return "dev"
     }
 
     // MARK: - Launch at login
@@ -469,36 +319,123 @@ struct SettingsView: View {
     }
 }
 
-// MARK: - Button visuals
+// MARK: - About view
 
-/// Bespoke settings action: a quiet tinted surface with a hairline border that
-/// presses in place. The stock bordered style picks system colors, which do not
-/// belong on the always-dark palette.
-private struct SettingsActionButtonStyle: ButtonStyle {
-    let tint: Color
+/// About window content: app name, version stamp and the update check. The
+/// update row is hidden when this build cannot update itself (DEBUG or keyless).
+struct AboutView: View {
 
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+    @EnvironmentObject private var state: AppState
+
+    /// Sparkle-backed updater. It is inert in a DEBUG build, so previews and
+    /// dev runs never hit the network. This is `@ObservedObject`, not
+    /// `@StateObject`: the app delegate owns the single instance.
+    @ObservedObject private var updates = UpdateController.shared
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Text(state.strings.appName)
+                .font(.title2.weight(.semibold))
+
+            versionRow
+
+            if updates.isAvailable {
+                updateRow
+            }
+        }
+        .padding(24)
+        .frame(width: 360)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// Build stamp, e.g. "Version 1.3 (44)".
+    private var versionRow: some View {
+        Text(state.strings.versionLabel(Self.appVersion))
             .font(.caption)
-            .foregroundStyle(tint)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(
-                RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
-                    .fill(tint.opacity(configuration.isPressed ? 0.24 : 0.12))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
-                    .strokeBorder(
-                        tint.opacity(configuration.isPressed ? 0.55 : 0.28),
-                        lineWidth: 1
-                    )
-            )
-            .contentShape(RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+            .foregroundStyle(.secondary)
+            .accessibilityLabel(state.strings.versionLabel(Self.appVersion))
+    }
+
+    /// Caption, check button and one status line. Sparkle owns the dialogs, so
+    /// nothing here opens a window.
+    private var updateRow: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Text(state.strings.updatesTitle)
+
+                Spacer(minLength: 12)
+
+                Button(updates.isChecking ? state.strings.updatesChecking : state.strings.updatesCheck) {
+                    updates.checkForUpdates()
+                }
+                .disabled(!updates.isAvailable || !updates.canCheck || updates.isChecking)
+            }
+
+            Text(updateStatusLine)
+                .font(.caption)
+                .foregroundStyle(updateStatusColor)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.top, 4)
+    }
+
+    /// Status line under the button. The controller exposes a case. The text comes
+    /// from `Strings` only.
+    private var updateStatusLine: String {
+        switch updates.statusText {
+        case .unavailable:
+            return state.strings.updatesUnavailable
+        case .updateAvailable:
+            return state.strings.updatesAvailable
+        case .upToDate:
+            return state.strings.updatesUpToDate
+        case .moveToApplications:
+            return state.strings.updatesMoveToApplications
+        case .failed:
+            return state.strings.updatesCheckFailed
+        case .idle:
+            guard let date = updates.lastCheckDate else { return state.strings.updatesNeverChecked }
+            return state.strings.updatesLastCheck(Self.updateCheckStamp(date))
+        }
+    }
+
+    private var updateStatusColor: Color {
+        switch updates.statusText {
+        case .updateAvailable: return .green
+        case .failed, .moveToApplications: return .red
+        case .idle, .upToDate, .unavailable: return .secondary
+        }
+    }
+
+    /// "14:05" when the check happened today, "01/12" otherwise.
+    private static func updateCheckStamp(_ date: Date) -> String {
+        let calendar = Calendar.current
+        let formatter = DateFormatter()
+        formatter.locale = .current
+        if calendar.isDateInToday(date) {
+            formatter.dateStyle = .none
+            formatter.timeStyle = .short
+        } else {
+            formatter.dateStyle = .short
+            formatter.timeStyle = .none
+        }
+        return formatter.string(from: date)
+    }
+
+    /// "1.3 (44)" from the bundle, or "dev" outside one (previews, bare binary).
+    private static var appVersion: String {
+        let info = Bundle.main.infoDictionary
+        let short = info?["CFBundleShortVersionString"] as? String
+        let build = info?["CFBundleVersion"] as? String
+        if let short, let build {
+            return "\(short) (\(build))"
+        }
+        return "dev"
     }
 }
 
-// MARK: - Window controller
+// MARK: - Window controllers
 
 /// Hosts `SettingsView` in one reusable window.
 /// The app is a menu bar accessory, so `show(state:)` activates the app to bring
@@ -508,18 +445,21 @@ final class SettingsWindowController {
 
     static let shared = SettingsWindowController()
 
-    private var window: NSWindow?
+    private(set) var window: NSWindow?
+    private var cancellables = Set<AnyCancellable>()
 
     private init() {}
 
     /// Shows the settings window. The first call creates the window and centers
-    /// it. Later calls reuse the same window.
+    /// it. Later calls reuse the same window. Posts `.adpSettingsDidOpen` so the
+    /// delegate closes the popover.
     func show(state: AppState) {
         let isNewWindow = window == nil
         let window = self.window ?? makeWindow(state: state)
         self.window = window
 
-        window.title = state.strings.settings
+        window.title = state.strings.settingsWindowTitle
+        NotificationCenter.default.post(name: .adpSettingsDidOpen, object: nil)
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
         if isNewWindow {
@@ -528,16 +468,68 @@ final class SettingsWindowController {
     }
 
     /// Builds the window. `preferredContentSize` lets the window fit the SwiftUI
-    /// content. The window stays dark, like the popover.
+    /// content. The window follows the system appearance.
     private func makeWindow(state: AppState) -> NSWindow {
         let hosting = NSHostingController(rootView: SettingsView().environmentObject(state))
         hosting.sizingOptions = [.preferredContentSize]
 
         let window = NSWindow(contentViewController: hosting)
-        window.styleMask = [.titled, .closable, .miniaturizable]
+        window.styleMask = [.titled, .closable]
         window.isReleasedWhenClosed = false
-        window.appearance = NSAppearance(named: .darkAqua)
         window.tabbingMode = .disallowed
+        window.collectionBehavior.insert(.fullScreenNone)
+
+        // The title follows the language setting while the window is open.
+        state.$settings
+            .map { Strings(lang: $0.lang).settingsWindowTitle }
+            .removeDuplicates()
+            .sink { [weak self] title in self?.window?.title = title }
+            .store(in: &cancellables)
+        return window
+    }
+}
+
+/// Hosts `AboutView` in one reusable window. Same activation rules as Settings.
+@MainActor
+final class AboutWindowController {
+
+    static let shared = AboutWindowController()
+
+    private(set) var window: NSWindow?
+    private var cancellables = Set<AnyCancellable>()
+
+    private init() {}
+
+    /// Shows the About window. The first call creates the window and centers it.
+    /// Later calls reuse the same window.
+    func show(state: AppState) {
+        let isNewWindow = window == nil
+        let window = self.window ?? makeWindow(state: state)
+        self.window = window
+
+        window.title = state.strings.aboutWindowTitle
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
+        if isNewWindow {
+            window.center()
+        }
+    }
+
+    private func makeWindow(state: AppState) -> NSWindow {
+        let hosting = NSHostingController(rootView: AboutView().environmentObject(state))
+        hosting.sizingOptions = [.preferredContentSize]
+
+        let window = NSWindow(contentViewController: hosting)
+        window.styleMask = [.titled, .closable]
+        window.isReleasedWhenClosed = false
+        window.tabbingMode = .disallowed
+        window.collectionBehavior.insert(.fullScreenNone)
+
+        state.$settings
+            .map { Strings(lang: $0.lang).aboutWindowTitle }
+            .removeDuplicates()
+            .sink { [weak self] title in self?.window?.title = title }
+            .store(in: &cancellables)
         return window
     }
 }
@@ -546,4 +538,8 @@ final class SettingsWindowController {
 
 #Preview("Settings") {
     SettingsView().environmentObject(previewState(punchesAgo: [180]))
+}
+
+#Preview("About") {
+    AboutView().environmentObject(previewState(punchesAgo: [180]))
 }
