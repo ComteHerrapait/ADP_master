@@ -92,6 +92,7 @@ All day math lives in `ADPCore/DayCore` and is unit-tested. Rules, defaults and 
 - Contents: status dot, 112 pt ring (`3h45` + Restant, green `Supplémentaire` once done, `Atteint` within ±10 min of the target), end-of-day time as the 22 pt headline with worked/target below.
 - Timeline, 8 pt: blue worked pairs and open period to now, faded blue projection from now to the end of day, orange lunch gap with duration, gray other breaks, hatched orange auto-lunch block (the deducted 12:00–`lunchMinutes` slot, anticipated past 12:00 while open, or the minutes missing from a short punched lunch, right after it; "Pause auto" caption only in the no-lunch case); times above the track (clock-in, each break start, last punch at its position while open / trailing once closed), durations below (lunch in orange). Hovering a segment shows its length in a capsule; hovering a top-row time shows the punch direction and times.
 - A full-width 32 pt split button: the wide segment names the next direction (`Pointer · Entrée` or `Pointer · Sortie`) and punches now, the clock segment opens the editor.
+- Footer: muted app version (`Version <short> (<build>)`) on the left, the Settings gear, and an `adp.com` link with an external-link glyph.
 - Settings (native grouped window, the only separate window, 480 pt wide, follows system appearance, opened from the footer gear, right-click menu or ⌘,): work day (daily target, minimum lunch), reminders, general (launch at login, language FR/EN/system default), ADP account (username, credentials, log out and forget on one row), About section (version line `Version <short> (<build>)`, update status and Check button; the update row is hidden when Sparkle is unavailable), and a Quit button at the bottom. Changes apply live. Closing the window never quits the app.
 - Credential controls: *Connexion automatique* / *Sign in automatically* (needs a stored password), *Connexion en arrière-plan* / *Sign in in the background* (subtitle: no browser window is shown), *Oublier les identifiants…* / *Forget Saved Credentials…* (native confirmation alert), *Enregistrer le mot de passe maintenant*, *Se déconnecter* / *Log Out*.
 - Settings persist as one JSON blob in `UserDefaults` and apply live. Older blobs still load; `launchAtLogin` defaults to `false`.
@@ -129,7 +130,7 @@ xcodebuild -project ADPMaster.xcodeproj -scheme ADPMaster -destination 'platform
 - `deploy.sh` builds with DerivedData in `build/DerivedData`.
 - It quits the app, replaces the bundle, re-registers it with `lsregister`, then relaunches.
 - Check the signature with `codesign -dv "/Applications/ADP Master.app"`: `Signature=adhoc`.
-- Quit from the menu bar item's right-click menu (Quit). Closing the login window does not quit the app. `open` detaches stdout, so for logs quit the app and run the binary: `"/Applications/ADP Master.app/Contents/MacOS/ADP Master"`.
+- Quit from Settings or the menu bar item's right-click menu (Quit). Closing the login window does not quit the app. `open` detaches stdout, so for logs quit the app and run the binary: `"/Applications/ADP Master.app/Contents/MacOS/ADP Master"`.
 - The `#Preview` blocks in `PopoverView.swift` and `SettingsView.swift` (Settings) use an offline fake `AppState` (`previewState`). Show the canvas with ⌥⌘↩.
 
 ## Gotchas

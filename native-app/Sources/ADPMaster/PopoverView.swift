@@ -684,11 +684,21 @@ struct PopoverView: View {
 
     // MARK: - Footer
 
-    /// Footer row: settings and ADP link. The settings button opens the separate
-    /// settings window. Quit lives in the menu bar right-click menu.
+    /// Footer row: version, settings and ADP link. The version sits on the
+    /// leading edge. The settings button opens the separate settings window.
+    /// The ADP link opens the ADP landing page with an external-link glyph.
+    /// Quit lives in the menu bar right-click menu. The row stays on one line.
     private var footer: some View {
         HStack(spacing: 12) {
-            Spacer()
+            Text(state.strings.versionLabel(appVersion))
+                .font(.system(size: 10))
+                .monospacedDigit()
+                .foregroundStyle(Palette.textSecondary.opacity(0.8))
+                .lineLimit(1)
+                .fixedSize()
+                .accessibilityLabel(state.strings.versionLabel(appVersion))
+
+            Spacer(minLength: 4)
 
             Button {
                 SettingsWindowController.shared.show(state: state)
@@ -696,6 +706,7 @@ struct PopoverView: View {
                 Label(state.strings.settings, systemImage: "gearshape")
                     .font(.system(size: 13))
                     .foregroundStyle(Palette.textSecondary)
+                    .lineLimit(1)
             }
             .buttonStyle(.plain)
             .help(state.strings.settings)
@@ -703,13 +714,30 @@ struct PopoverView: View {
             Button {
                 openADP()
             } label: {
-                Text(state.strings.openAdp)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Palette.link)
+                HStack(spacing: 4) {
+                    Text(state.strings.openAdp)
+                        .lineLimit(1)
+                    Image(systemName: "arrow.up.right.square")
+                        .font(.system(size: 11, weight: .medium))
+                }
+                .font(.system(size: 13))
+                .foregroundStyle(Palette.link)
+                .fixedSize()
             }
             .buttonStyle(.plain)
             .help(state.strings.openAdp)
         }
+    }
+
+    /// "1.3 (44)" from the bundle, or "dev" outside one (previews, bare binary).
+    private var appVersion: String {
+        let info = Bundle.main.infoDictionary
+        let short = info?["CFBundleShortVersionString"] as? String
+        let build = info?["CFBundleVersion"] as? String
+        if let short, let build {
+            return "\(short) (\(build))"
+        }
+        return "dev"
     }
 
     /// Opens the ADP landing page (mon.adp.com redbox).

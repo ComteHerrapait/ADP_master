@@ -482,6 +482,8 @@ final class LoginInjectionTests: XCTestCase {
         XCTAssertEqual(en.settingsMenuItem, "Settings…")
         XCTAssertEqual(fr.aboutSection, "À propos")
         XCTAssertEqual(en.aboutSection, "About")
+        XCTAssertEqual(fr.openAdp, "adp.com")
+        XCTAssertEqual(en.openAdp, "adp.com")
         XCTAssertEqual(fr.langSystemDefault, "Langue du système")
         XCTAssertEqual(en.langSystemDefault, "System default")
         XCTAssertEqual(fr.hoursLabel, "Heures")

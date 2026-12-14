@@ -206,7 +206,9 @@ public struct Strings: Equatable {
     public var settingsWindowTitle: String { pick("Réglages ADP Master", "ADP Master Settings") }
     /// Right-click menu item that opens the settings window.
     public var settingsMenuItem: String { pick("Réglages…", "Settings…") }
-    public var openAdp: String { pick("Ouvrir mon.adp.com", "Open mon.adp.com") }
+    /// Popover footer link label. The external-link glyph shows that the link
+    /// opens the ADP site in a browser.
+    public var openAdp: String { "adp.com" }
     public var quit: String { pick("Quitter", "Quit") }
     public var lunchLabel: String { pick("Pause déjeuner min.", "Min. lunch break") }
     /// VoiceOver labels for the daily target steppers.
