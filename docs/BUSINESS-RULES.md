@@ -127,8 +127,9 @@ Both are **views of the same `DayResult`**; they never recompute `worked`, `rema
   35 % opacity. The projected part has no end label; the hero shows the EOD time.
 - Timeline labels: times above the track (clock-in leading, every break start at its x, last punch at its position while open — not at the right edge — and trailing once closed);
   durations below, each at its break's start x (lunch duration in orange, other breaks neutral gray).
-- Timeline hover tooltips: hovering a segment or a top-row time shows the punch direction,
-  its times and the segment / automatic-break duration.
+- Timeline hover: hovering a segment shows its length in a floating capsule over the track;
+  hovering a top-row time shows the punch direction, its times and the length. The automatic
+  lunch block keeps its tooltip (time range, label and duration).
 - Automatic lunch: hatched orange block; the "Pause auto" caption is shown only when no lunch was punched.
   - Shown when `lunchDetected == nil` and (`lunchAdjust > 0` or the morning-anticipation case
     holds: `open`, `startedBeforeLunch`, `now < lunchEndMinutes`): block at 12:00 spanning

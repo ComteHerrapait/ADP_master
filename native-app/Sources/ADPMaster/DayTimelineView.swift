@@ -12,6 +12,9 @@
 // This is a pure derived view of `DayResult`. It recomputes no rule. The per-row
 // durations only feed the labels; they mirror `DayCore.computeDay` arithmetic
 // and do not replace it. The lunch gap comes from `DayResult.lunchGapIndex`.
+//
+// Hovering a segment shows its length in a floating capsule over the track.
+// The capsule sits on the segment midpoint and stays inside the track width.
 
 import ADPCore
 import SwiftUI
@@ -40,7 +43,13 @@ struct DayTimelineView: View {
     /// Minutes since midnight.
     let now: Int
 
+    /// Identifier of the segment under the pointer. Nil when no segment is hovered.
+    @State private var hoveredSegment: Int?
+
     private static let timelineTrackHeight: CGFloat = 8
+    /// Fixed width for the hover duration capsule. It fits durations like "12h34".
+    private static let durationPillWidth: CGFloat = 56
+    private static let durationPillHeight: CGFloat = 18
     private static let timelineLabelHeight: CGFloat = 14
     /// Reserved width for every timeline caption. The leading edge can then be
     /// clamped without measuring text at runtime.
@@ -160,7 +169,10 @@ struct DayTimelineView: View {
                                     height: Self.timelineTrackHeight
                                 )
                                 .offset(x: width * CGFloat(segment.from))
-                                .help(segment.tooltip)
+                                .onHover { hovering in
+                                    setHover(segment.id, hovering: hovering)
+                                }
+                                .accessibilityLabel(segment.tooltip)
                         }
                     }
 
@@ -175,8 +187,34 @@ struct DayTimelineView: View {
                             .offset(x: width * CGFloat(virtualBreak.from))
                             .help(virtualBreak.tooltip)
                     }
+
+                    // Hover readout: the hovered segment length over the track.
+                    if let hovered = hoveredSegment,
+                       let segment = segments.first(where: { $0.id == hovered }) {
+                        durationPill(segment)
+                            .frame(
+                                width: Self.durationPillWidth,
+                                height: Self.durationPillHeight
+                            )
+                            .offset(
+                                x: pillX(
+                                    midpoint: width * CGFloat((segment.from + segment.to) / 2),
+                                    width: width
+                                ),
+                                y: (Self.timelineTrackHeight - Self.durationPillHeight) / 2
+                            )
+                            .allowsHitTesting(false)
+                            .transition(.opacity)
+                    }
                 }
                 .frame(width: width, height: Self.timelineTrackHeight, alignment: .topLeading)
+                .contentShape(Rectangle())
+                .onHover { hovering in
+                    if !hovering {
+                        hoveredSegment = nil
+                    }
+                }
+                .animation(.easeInOut(duration: 0.12), value: hoveredSegment)
             }
             .frame(height: Self.timelineTrackHeight)
 
@@ -216,6 +254,48 @@ struct DayTimelineView: View {
         .monospacedDigit()
         .foregroundStyle(Palette.textSecondary)
         .accessibilityLabel(strings.punches)
+    }
+
+    /// Sets or clears the hovered segment. An exit clears only its own segment,
+    /// so a direct move to a neighbour keeps the new hover.
+    private func setHover(_ id: Int, hovering: Bool) {
+        if hovering {
+            hoveredSegment = id
+        } else if hoveredSegment == id {
+            hoveredSegment = nil
+        }
+    }
+
+    /// Leading x of the duration capsule. The capsule centers on the segment
+    /// midpoint and stays inside the track width.
+    private func pillX(midpoint: CGFloat, width: CGFloat) -> CGFloat {
+        let half = Self.durationPillWidth / 2
+        let center = min(max(midpoint, half), max(half, width - half))
+        return center - half
+    }
+
+    /// Floating capsule with a segment-colored dot and the segment length.
+    private func durationPill(_ segment: TimelineSegment) -> some View {
+        HStack(spacing: 4) {
+            Circle()
+                .fill(segment.color)
+                .frame(width: 5, height: 5)
+            Text(DayCore.formatDuration(segment.duration))
+                .font(.system(size: 10, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(Palette.textPrimary)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 6)
+        .frame(width: Self.durationPillWidth, height: Self.durationPillHeight)
+        .background(
+            Capsule()
+                .fill(Palette.surfaceRaised)
+                .overlay(
+                    Capsule()
+                        .strokeBorder(Palette.border, lineWidth: 1)
+                )
+        )
     }
 
     /// One label under the bar. The label is leading-aligned in a fixed slot, so
@@ -303,6 +383,7 @@ struct DayTimelineView: View {
                 from: fraction(times[i]),
                 to: fraction(times[i + 1]),
                 color: Palette.blue,
+                duration: minutes,
                 tooltip: "\(strings.subIn) \(DayCore.formatTime(times[i])) → "
                     + "\(strings.subOut) \(DayCore.formatTime(times[i + 1])) · "
                     + DayCore.formatDuration(minutes)
@@ -318,6 +399,7 @@ struct DayTimelineView: View {
                 from: fraction(times[g]),
                 to: fraction(times[g + 1]),
                 color: g == lunchGap ? Palette.orange : Palette.breakGrey,
+                duration: minutes,
                 tooltip: "\(strings.subOut) \(DayCore.formatTime(times[g])) → "
                     + "\(strings.subIn) \(DayCore.formatTime(times[g + 1])) · "
                     + DayCore.formatDuration(minutes)
@@ -330,23 +412,27 @@ struct DayTimelineView: View {
         if day.open, let last = times.last {
             let workedEnd = min(max(now, last), end)
             if workedEnd > last {
+                let minutes = DayCore.wrapMinutes(workedEnd - last)
                 segments.append(TimelineSegment(
                     id: segments.count,
                     from: fraction(last),
                     to: fraction(workedEnd),
                     color: Palette.blue,
+                    duration: minutes,
                     tooltip: "\(strings.subIn) \(DayCore.formatTime(last)) · "
-                        + DayCore.formatDuration(DayCore.wrapMinutes(workedEnd - last))
+                        + DayCore.formatDuration(minutes)
                 ))
             }
             if end > workedEnd {
+                let minutes = DayCore.wrapMinutes(end - workedEnd)
                 segments.append(TimelineSegment(
                     id: segments.count,
                     from: fraction(workedEnd),
                     to: fraction(end),
                     color: Palette.blue.opacity(0.35),
+                    duration: minutes,
                     tooltip: "\(strings.subIn) \(DayCore.formatTime(last)) · Projection · "
-                        + DayCore.formatDuration(DayCore.wrapMinutes(end - workedEnd))
+                        + DayCore.formatDuration(minutes)
                 ))
             }
         }
@@ -437,7 +523,9 @@ private struct TimelineSegment: Identifiable {
     let from: Double
     let to: Double
     let color: Color
-    /// Hover text: direction, the two punch times and the segment length.
+    /// Segment length in minutes. The hover capsule shows it.
+    let duration: Int
+    /// Accessibility text: direction, the two punch times and the segment length.
     let tooltip: String
 }
 
