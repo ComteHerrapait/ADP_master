@@ -195,7 +195,7 @@ public struct Strings: Equatable {
     /// Label for the automatically applied lunch break.
     public var virtualLunch: String { pick("Pause auto", "Auto break") }
     /// Balance row label in the popover ("débit/crédit" in ADP's own wording).
-    public var debitCreditLabel: String { pick("Débit crédit", "Debit credit") }
+    public var debitCreditLabel: String { pick("Débit crédit", "Balance") }
     /// The pay period ends today.
     public var periodEndsToday: String { pick("Fin aujourd'hui", "Ends today") }
     /// The pay period ends tomorrow.
