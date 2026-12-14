@@ -2,12 +2,12 @@
 //
 // The visual language comes from docs/designs/punch-assist-revised-popover.html.
 // The card is always dark on the fixed `Palette` (ADPCore/Theme.swift). It holds
-// a 112 pt ring hero, a thin day timeline, the day's punches (open by default),
-// a split punch button with the live state under it, the lunch and balance
-// lines, and the settings inline. There is no separate Settings window.
+// a 112 pt ring hero, a thin day timeline, a split punch button with the live
+// state under it, the lunch return and balance lines, and the settings inline.
+// There is no separate Settings window.
 //
-// Order: status line, ring hero, day timeline, punches, punch button and state
-// line, divider, debit/credit balance, settings (collapsed), footer.
+// Order: status line, ring hero, day timeline, punch button and state line,
+// lunch return row, divider, debit/credit balance, settings (collapsed), footer.
 //
 // The view is forced dark. The design has one appearance, so system light mode
 // must not recolor it.
@@ -49,10 +49,8 @@ struct PopoverView: View {
     /// Set when `SMAppService.mainApp.register()` throws or needs approval.
     @State private var launchAtLoginError: String?
 
-    /// Punches are open by default, because the design shows the day's punches.
     /// Settings stay collapsed, so the popover only grows for the detail the user
     /// asks for.
-    @State private var showsPunches = true
     @State private var showsSettings = false
 
     /// Sparkle-backed updater. It is inert in a DEBUG build (no feed, no key), so
@@ -177,8 +175,6 @@ struct PopoverView: View {
             if day.count > 0 {
                 dayTimeline(day)
             }
-
-            punchesSection(day)
 
             VStack(spacing: 6) {
                 punchSection(day)
@@ -311,8 +307,8 @@ struct PopoverView: View {
 
     // MARK: - Collapsible section header
 
-    /// Full-width clickable header shared by both collapsible sections. A plain
-    /// `DisclosureGroup` animated the popover resize, and SwiftUI then
+    /// Full-width clickable header for the settings section. A plain
+    /// `DisclosureGroup` animated the popover resize. SwiftUI then
     /// re-evaluated `minimumScaleFactor` on neighbouring texts (visible rescaling).
     /// A hand-drawn header with `if isExpanded` avoids that layout pass and lets
     /// the whole row toggle the section.
@@ -333,84 +329,6 @@ struct PopoverView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-    }
-
-    // MARK: - Punches (open by default)
-
-    /// Today's punches, expanded by default because the design shows them.
-    /// Trailing durations are display-only: pair duration after a clock-out, break
-    /// duration before a clock-in. Both use the same wrap arithmetic as
-    /// `computeDay`.
-    private func punchesSection(_ day: DayResult) -> some View {
-        let times = day.entries.map { DayCore.toMinutes(iso: $0.iso) }
-
-        return VStack(alignment: .leading, spacing: 0) {
-            collapsibleHeader(title: state.strings.punches, isExpanded: $showsPunches)
-
-            if showsPunches {
-                VStack(alignment: .leading, spacing: 0) {
-                    if day.entries.isEmpty {
-                        Text(state.strings.noPunches)
-                            .font(.system(size: 12))
-                            .foregroundStyle(Palette.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.top, 6)
-                    } else {
-                        ForEach(Array(day.entries.enumerated()), id: \.offset) { index, entry in
-                            punchRow(index: index, entry: entry, times: times)
-                        }
-                    }
-                }
-                .padding(.top, 4)
-            }
-        }
-    }
-
-    private func punchRow(index: Int, entry: DayEntry, times: [Int]) -> some View {
-        let isClockIn = index % 2 == 0
-
-        return HStack(spacing: 10) {
-            Image(systemName: isClockIn ? "arrow.right" : "arrow.left")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(isClockIn ? Palette.green : Palette.danger)
-
-            Text(entry.time)
-                .font(.system(size: 14, weight: .semibold))
-                .monospacedDigit()
-                .foregroundStyle(Palette.textPrimary)
-                .frame(width: 46, alignment: .leading)
-
-            Text(isClockIn ? state.strings.subIn : state.strings.subOut)
-                .font(.system(size: 14))
-                .foregroundStyle(Palette.textPrimary)
-                .lineLimit(1)
-
-            Spacer(minLength: 0)
-
-            punchTrailing(index: index, times: times)
-        }
-        .padding(.vertical, 7)
-        // The design separates every row, the first one included.
-        .overlay(alignment: .top) {
-            Rectangle()
-                .fill(Palette.border)
-                .frame(height: 1)
-        }
-    }
-
-    /// Trailing duration of a punch row: the elapsed pair after a clock-out, the
-    /// break length before a clock-in. The first row has none.
-    @ViewBuilder
-    private func punchTrailing(index: Int, times: [Int]) -> some View {
-        if index > 0, index < times.count {
-            let delta = DayCore.wrapMinutes(times[index] - times[index - 1])
-            Text(DayCore.formatDuration(delta))
-                .font(.system(size: 12))
-                .monospacedDigit()
-                .foregroundStyle(index % 2 == 1 ? Palette.textSecondary : Palette.orange)
-                .lineLimit(1)
-        }
     }
 
     // MARK: - Punch (immediate, or inline time editor)

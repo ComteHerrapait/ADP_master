@@ -143,7 +143,6 @@ Both are **views of the same `DayResult`**; they never recompute `worked`, `rema
   - A successful punch, or a new open day, cancels the reminder.
 - Duplicated arithmetic (display only): timeline lunch-gap identification mirrors §2's
   "longest out→in gap touching the window", cross-checked against `lunchDetected`.
-- Punch-list row durations: pair length after a clock-out, break length before a clock-in, same wrap.
 - "Fin de journée" (hero headline): `suggestedClockOut` while open and short of target, else the last punch.
 - Overnight spans not drawn (same limitation as §2).
 - Palette is **always dark**, from `docs/designs/punch-assist-revised-popover.html`, whatever the system appearance:
