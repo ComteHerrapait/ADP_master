@@ -22,7 +22,7 @@ Menu-bar app for **mon.adp.com**: punch in/out in one click, see worked and rema
 - **Popover** — ring (`3h45` + Restant/Supplémentaire), end-of-day time as the headline with worked/target below, a timeline of the day (worked periods, lunch gap, automatic lunch; hovering a segment shows its length), a split punch button, and the days left in the pay period next to the débit/crédit balance.
 - **Punching** — the main button punches at now immediately; the clock segment opens the HH:MM editor, ✕ cancels. A lost response is reconciled against ADP before reporting, so there are no double punches.
 - **Reminder** — one end-of-day banner with a short chime, at most once a day; clicking only dismisses it.
-- **Settings** — native grouped window: target, minimum lunch, reminders, language (FR by default, EN or system default), launch at login, saved credentials, ADP account id. An About window holds the version and the self-update check.
+- **Settings** — native grouped window, the only separate window: target, minimum lunch, reminders, language (FR by default, EN or system default), launch at login, saved credentials, ADP account id, an About section (version, self-update check, hidden when updates are unavailable), and a Quit button.
 
 ## Login and privacy
 

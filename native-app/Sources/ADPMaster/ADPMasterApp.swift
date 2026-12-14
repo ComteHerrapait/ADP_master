@@ -70,7 +70,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// Time of the last popover close. A transient close on the status item
     /// mouse-down must not reopen the popover on the mouse-up.
     private var lastPopoverClose: Date?
-    /// Local key monitor for ⌘, (open Settings) and ⌘W (close Settings/About).
+    /// Local key monitor for ⌘, (open Settings) and ⌘W (close Settings).
     private var keyMonitor: Any?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -114,8 +114,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
     }
 
-    /// ⌘, opens Settings and closes the popover. ⌘W closes the key Settings or
-    /// About window. Other key events pass through unchanged.
+    /// ⌘, opens Settings and closes the popover. ⌘W closes the key Settings
+    /// window. Other key events pass through unchanged.
     private func handleLocalKeyDown(_ event: NSEvent) -> NSEvent? {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         guard flags.intersection([.command, .option, .control, .shift]) == .command else {
@@ -128,7 +128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             SettingsWindowController.shared.show(state: state)
             return nil
         case "w":
-            if let window = NSApp.keyWindow, isSettingsOrAboutWindow(window) {
+            if let window = NSApp.keyWindow, isSettingsWindow(window) {
                 window.performClose(nil)
                 return nil
             }
@@ -138,9 +138,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
     }
 
-    private func isSettingsOrAboutWindow(_ window: NSWindow) -> Bool {
+    /// True only for the Settings window. Other windows keep the system close
+    /// behavior for ⌘W.
+    private func isSettingsWindow(_ window: NSWindow) -> Bool {
         window === SettingsWindowController.shared.window
-            || window === AboutWindowController.shared.window
     }
 
     /// The login window closing must never quit the app.

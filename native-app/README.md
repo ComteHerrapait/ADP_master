@@ -5,7 +5,7 @@ macOS 14+. Install: root `README.md`.
 
 ## Architecture
 
-- Shell: AppKit `NSStatusItem` with an `NSPopover` hosting the SwiftUI popover. Settings and About open in separate reusable native windows.
+- Shell: AppKit `NSStatusItem` with an `NSPopover` hosting the SwiftUI popover. Settings opens in a separate reusable native window. The About section lives at the bottom of Settings.
 - Logic: local `ADPCore/` Swift package with `DayCore`, `AdpClient`, models, FR/EN strings and theme. Unit-tested.
 - Updates: Sparkle 2 with an EdDSA-signed appcast hosted on GitHub Releases.
 - Signing: local ad-hoc, no team, provisioning profile, Apple ID or entitlements. Rebuilds never expire.
@@ -22,7 +22,7 @@ macOS 14+. Install: root `README.md`.
 | `Sources/ADPMaster/LoginFlow.swift` | Transient login window (900×680), cookie hand-off, web-view teardown, auto-fill, manual capture, `[login][diag]` logs. |
 | `Sources/ADPMaster/DayTimelineView.swift` | Day timeline (first punch → end of day while open, first → last punch when closed): track geometry, solid/orange/hatched segments, faded projection, clamped captions, hover length capsule, times above (clock-in, break starts, last punch at its position while open / trailing when closed) and durations below, fixed-clock previews. `now` is injected. |
 | `Sources/ADPMaster/PopoverView.swift` | Popover UI: status header, save banner, ring hero, day timeline, punch button and inline editor, lunch return row, balance, footer. |
-| `Sources/ADPMaster/SettingsView.swift` | Native grouped Settings window (`SettingsView`, `SettingsWindowController`: work day, reminders, general, ADP account), About window (`AboutView`, `AboutWindowController`: version, update check), and the `.adpSettingsDidOpen` notification. |
+| `Sources/ADPMaster/SettingsView.swift` | Native grouped Settings window (`SettingsView`, `SettingsWindowController`: work day, reminders, general, ADP account, About section with version and update check, Quit button) and the `.adpSettingsDidOpen` notification. |
 | `Sources/ADPMaster/AppSettings.swift` | Codable settings with legacy-compatible decode, plus `SettingsStore` (UserDefaults). |
 | `Sources/ADPMaster/UpdateController.swift` | Sparkle wrapper and status cases. Inert in DEBUG and keyless builds. |
 | `Sources/ADPMaster/Logging.swift` | Single stdout sink. Never receives cookie values. |
@@ -77,7 +77,7 @@ All day math lives in `ADPCore/DayCore` and is unit-tested. Rules, defaults and 
 - Installing is always user-confirmed. `SUAutomaticallyUpdate` and `SUAllowsAutomaticUpdates` are deliberately absent.
 - The standard Sparkle user driver is used. As `LSUIElement` has no Dock badge, a scheduled check surfaces through Sparkle's own alert.
 - The controller is inert in DEBUG builds and when `SUPublicEDKey` is missing or empty. A check from `/Volumes/...` is refused: Sparkle cannot replace a bundle on a read-only volume.
-- The About window update row shows up to date, update available, failed, or "move to Applications". The row is hidden when the updater is unavailable (DEBUG or keyless builds).
+- The About section in Settings shows up to date, update available, failed, or "move to Applications". The update row is hidden when the updater is unavailable (DEBUG or keyless builds).
 - Installing writes to `/Applications`, so macOS may ask for admin authorization. Sparkle swaps the bundle, then relaunches.
 - Ad-hoc signing gives each build a new signature. After a rebuild or an update, macOS may ask for keychain access once: click **Always Allow**.
 
@@ -85,16 +85,15 @@ All day math lives in `ADPCore/DayCore` and is unit-tested. Rules, defaults and 
 
 - Label: `3h12` or `45m` while time remains, `+6m` / `+1h05` overtime once past target, `OK` at the exact target. Label and glyph turn green when the day is done. Debug builds prefix it with `DEV`.
 - Glyphs: `clock.fill` while working. `checkmark.circle.fill` within ±15 min of target. `clock.badge.exclamationmark` when overrun by ≥ 15 min. `clock.fill` with `!` on an invalid session.
-- Click: a left click toggles the popover. An outside click closes it. Right-click (or control-click) opens a menu with Settings… and Quit. ⌘, opens Settings and closes the popover. ⌘W closes the key Settings or About window.
+- Click: a left click toggles the popover. An outside click closes it. Right-click (or control-click) opens a menu with Settings… and Quit. ⌘, opens Settings and closes the popover. ⌘W closes the key Settings window.
 - Status item width is measured on every update: glyph width + 5 pt gap + attributed title width + 8 pt horizontal padding, rounded up. The image scales proportionally and hugs the title.
 - Refresh: 30 s while clocked in, 60 s otherwise, plus on popover open and on wake from sleep.
 - Popover: fixed 340 pt, always dark. Palette from `docs/designs/punch-assist-revised-popover.html`: card `#1d1d20`, text `#f2f2f4` and `#a9a9b2`, blue `#4f9bff`, green `#34c759`, orange `#f5a524`.
 - Contents: status dot, 112 pt ring (`3h45` + Restant, green `Supplémentaire` once done, `Atteint` within ±10 min of the target), end-of-day time as the 22 pt headline with worked/target below.
 - Timeline, 8 pt: blue worked pairs and open period to now, faded blue projection from now to the end of day, orange lunch gap with duration, gray other breaks, hatched orange auto-lunch block (the deducted 12:00–`lunchMinutes` slot, anticipated past 12:00 while open, or the minutes missing from a short punched lunch, right after it; "Pause auto" caption only in the no-lunch case); times above the track (clock-in, each break start, last punch at its position while open / trailing once closed), durations below (lunch in orange). Hovering a segment shows its length in a capsule; hovering a top-row time shows the punch direction and times.
 - A full-width 32 pt split button: the wide segment names the next direction (`Pointer · Entrée` or `Pointer · Sortie`) and punches now, the clock segment opens the editor.
-- Settings (native grouped window, 480 pt wide, follows system appearance, opened from the footer gear, right-click menu or ⌘,): work day (daily target, minimum lunch), reminders, general (launch at login, language FR/EN/system default), ADP account (username, credentials, forget, log out), and an About button. Changes apply live. Closing the window never quits the app.
-- Credential controls: *Connexion automatique* / *Sign in automatically* (needs a stored password), *Connexion en arrière-plan* / *Sign in in the background* (subtitle: no browser window is shown), *Oublier les identifiants…* / *Forget Saved Credentials…* (native confirmation alert), *Enregistrer le mot de passe maintenant*, *Se déconnecter*.
-- About window (separate reusable window, follows system appearance): app name, version line (`Version <short> (<build>)`), update status and Check button. Update controls are hidden when Sparkle is unavailable.
+- Settings (native grouped window, the only separate window, 480 pt wide, follows system appearance, opened from the footer gear, right-click menu or ⌘,): work day (daily target, minimum lunch), reminders, general (launch at login, language FR/EN/system default), ADP account (username, credentials, log out and forget on one row), About section (version line `Version <short> (<build>)`, update status and Check button; the update row is hidden when Sparkle is unavailable), and a Quit button at the bottom. Changes apply live. Closing the window never quits the app.
+- Credential controls: *Connexion automatique* / *Sign in automatically* (needs a stored password), *Connexion en arrière-plan* / *Sign in in the background* (subtitle: no browser window is shown), *Oublier les identifiants…* / *Forget Saved Credentials…* (native confirmation alert), *Enregistrer le mot de passe maintenant*, *Se déconnecter* / *Log Out*.
 - Settings persist as one JSON blob in `UserDefaults` and apply live. Older blobs still load; `launchAtLogin` defaults to `false`.
 
 ## Privacy and security
@@ -131,7 +130,7 @@ xcodebuild -project ADPMaster.xcodeproj -scheme ADPMaster -destination 'platform
 - It quits the app, replaces the bundle, re-registers it with `lsregister`, then relaunches.
 - Check the signature with `codesign -dv "/Applications/ADP Master.app"`: `Signature=adhoc`.
 - Quit from the menu bar item's right-click menu (Quit). Closing the login window does not quit the app. `open` detaches stdout, so for logs quit the app and run the binary: `"/Applications/ADP Master.app/Contents/MacOS/ADP Master"`.
-- The `#Preview` blocks in `PopoverView.swift` and `SettingsView.swift` (Settings and About) use an offline fake `AppState` (`previewState`). Show the canvas with ⌥⌘↩.
+- The `#Preview` blocks in `PopoverView.swift` and `SettingsView.swift` (Settings) use an offline fake `AppState` (`previewState`). Show the canvas with ⌥⌘↩.
 
 ## Gotchas
 

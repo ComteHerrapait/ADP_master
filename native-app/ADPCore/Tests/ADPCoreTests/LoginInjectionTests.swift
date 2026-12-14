@@ -468,6 +468,8 @@ final class LoginInjectionTests: XCTestCase {
         XCTAssertEqual(en.forgetConfirmMessage, "The saved password will be removed from the keychain.")
         XCTAssertEqual(fr.forgetConfirmAction, "Oublier")
         XCTAssertEqual(en.forgetConfirmAction, "Forget")
+        XCTAssertEqual(fr.logout, "Se déconnecter")
+        XCTAssertEqual(en.logout, "Log Out")
     }
 
     func testSettingsAndAboutStringsExistInBothLanguages() {
@@ -478,10 +480,8 @@ final class LoginInjectionTests: XCTestCase {
         XCTAssertEqual(en.settingsWindowTitle, "ADP Master Settings")
         XCTAssertEqual(fr.settingsMenuItem, "Réglages…")
         XCTAssertEqual(en.settingsMenuItem, "Settings…")
-        XCTAssertEqual(fr.aboutWindowTitle, "À propos d'ADP Master")
-        XCTAssertEqual(en.aboutWindowTitle, "About ADP Master")
-        XCTAssertEqual(fr.aboutButton, "À propos")
-        XCTAssertEqual(en.aboutButton, "About")
+        XCTAssertEqual(fr.aboutSection, "À propos")
+        XCTAssertEqual(en.aboutSection, "About")
         XCTAssertEqual(fr.langSystemDefault, "Langue du système")
         XCTAssertEqual(en.langSystemDefault, "System default")
         XCTAssertEqual(fr.hoursLabel, "Heures")

@@ -17,6 +17,7 @@ The unit tests in `ADPCoreTests` pin these rules (164 today). Any divergence is 
 - Stored in `UserDefaults` as JSON blob `adpMaster.settings.v1`, legacy-compatible decode. Applied live.
 - Language values: `fr`, `en`, `system`. `system` resolves to `fr` when the first system preferred language starts with `fr`, else `en` (`Strings.init(lang:preferredLanguages:)`). Any other unknown value falls back to `fr`.
 - The settings window is a native grouped form. It follows the system appearance and accent color. Changes apply immediately with no Save button.
+- Settings is the only separate window. It ends with an About section (version line, update check hidden when updates are unavailable) and a Quit button.
 
 ## 2. Day computation — `computeDay(entries, now, settings)`
 
@@ -152,7 +153,7 @@ Both are **views of the same `DayResult`**; they never recompute `worked`, `rema
 - Overnight spans not drawn (same limitation as §2).
 - Palette is **always dark**, from `docs/designs/punch-assist-revised-popover.html`, whatever the system appearance:
   card `#1d1d20`, text `#f2f2f4` / `#a9a9b2`, blue `#4f9bff`, green `#34c759`, orange `#f5a524`.
-  This palette applies to the popover only. The Settings and About windows are separate native macOS windows that follow the system appearance.
+  This palette applies to the popover only. Settings is the only separate native macOS window and follows the system appearance.
 
 ## 7. Pay period
 

@@ -206,10 +206,6 @@ public struct Strings: Equatable {
     public var settingsWindowTitle: String { pick("Réglages ADP Master", "ADP Master Settings") }
     /// Right-click menu item that opens the settings window.
     public var settingsMenuItem: String { pick("Réglages…", "Settings…") }
-    /// Title of the About window.
-    public var aboutWindowTitle: String { pick("À propos d'ADP Master", "About ADP Master") }
-    /// Small button at the bottom of Settings that opens the About window.
-    public var aboutButton: String { pick("À propos", "About") }
     public var openAdp: String { pick("Ouvrir mon.adp.com", "Open mon.adp.com") }
     public var quit: String { pick("Quitter", "Quit") }
     public var lunchLabel: String { pick("Pause déjeuner min.", "Min. lunch break") }
@@ -221,6 +217,8 @@ public struct Strings: Equatable {
     public var remindersSection: String { pick("Rappels", "Reminders") }
     public var generalSection: String { pick("Général", "General") }
     public var adpAccountSection: String { pick("Compte ADP", "ADP account") }
+    /// Section header of the About section in Settings.
+    public var aboutSection: String { pick("À propos", "About") }
     /// Label for the automatically applied lunch break.
     public var virtualLunch: String { pick("Pause auto", "Auto break") }
     /// Balance row label in the popover ("débit/crédit" in ADP's own wording).
@@ -324,7 +322,7 @@ public struct Strings: Equatable {
     }
     public var forgetConfirmAction: String { pick("Oublier", "Forget") }
     /// Ends the current ADP session. The stored credential is kept.
-    public var logout: String { pick("Se déconnecter", "Log out") }
+    public var logout: String { pick("Se déconnecter", "Log Out") }
     /// Opens the login window so a manual sign-in can offer to save the password.
     public var saveCredentialsNow: String {
         pick("Enregistrer le mot de passe maintenant", "Save password now")

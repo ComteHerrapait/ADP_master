@@ -1,9 +1,10 @@
-// SettingsView.swift — the Settings and About window content and controllers.
+// SettingsView.swift — the Settings window content and controller.
 //
 // Settings live in a separate window, not in the popover. The window hosts
 // `SettingsView` in an `NSHostingController` and fits the SwiftUI content size.
 // The view uses a native grouped `Form`. It follows the system appearance and
-// accent color. The popover keeps its always-dark palette.
+// accent color. The popover keeps its always-dark palette. Settings is the only
+// separate window.
 //
 // All text comes from `state.strings` (FR default, EN or system language in
 // this window). Bindings go through `$state.settings`. Its `didSet` persists
@@ -24,6 +25,11 @@ struct SettingsView: View {
 
     @EnvironmentObject private var state: AppState
 
+    /// Sparkle-backed updater. It is inert in a DEBUG build, so previews and
+    /// dev runs never hit the network. This is `@ObservedObject`, not
+    /// `@StateObject`: the app delegate owns the single instance.
+    @ObservedObject private var updates = UpdateController.shared
+
     /// Text buffer for the account-id row. The user edits it freely. It commits
     /// on submit or when the field loses focus, never on every keystroke, because
     /// each commit refreshes the status.
@@ -40,22 +46,29 @@ struct SettingsView: View {
     @State private var launchAtLoginError: String?
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 0) {
             Form {
                 workDaySection
                 remindersSection
                 generalSection
                 accountSection
+                aboutSection
             }
             .formStyle(.grouped)
             .fixedSize(horizontal: false, vertical: true)
 
-            Button(state.strings.aboutButton) {
-                AboutWindowController.shared.show(state: state)
+            // Quit sits outside the Form, aligned with the grouped content inset.
+            HStack {
+                Button(state.strings.quit) {
+                    NSApp.terminate(nil)
+                }
+                .controlSize(.small)
+
+                Spacer()
             }
-            .controlSize(.small)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
         }
-        .padding(.bottom, 12)
         .frame(width: 480)
         .fixedSize(horizontal: false, vertical: true)
         .alert(state.strings.forgetConfirmTitle, isPresented: $showForgetConfirmation) {
@@ -77,29 +90,29 @@ struct SettingsView: View {
         Section {
             LabeledContent(state.strings.target) {
                 HStack(spacing: 12) {
-                    Stepper(value: $state.settings.targetHours, in: 0...23) {
-                        Text("\(state.settings.targetHours) h")
-                            .monospacedDigit()
-                    }
-                    .accessibilityLabel(state.strings.hoursLabel)
-                    .accessibilityValue("\(state.settings.targetHours) h")
-
-                    Stepper(value: $state.settings.targetMinutes, in: 0...59) {
-                        Text("\(state.settings.targetMinutes) \(state.strings.minutesShort)")
-                            .monospacedDigit()
-                    }
-                    .accessibilityLabel(state.strings.minutesLabel)
-                    .accessibilityValue("\(state.settings.targetMinutes) \(state.strings.minutesShort)")
+                    ValueStepper(
+                        valueText: "\(state.settings.targetHours) h",
+                        accessibilityLabel: state.strings.hoursLabel,
+                        value: $state.settings.targetHours,
+                        range: 0...23
+                    )
+                    ValueStepper(
+                        valueText: "\(state.settings.targetMinutes) \(state.strings.minutesShort)",
+                        accessibilityLabel: state.strings.minutesLabel,
+                        value: $state.settings.targetMinutes,
+                        range: 0...59
+                    )
                 }
             }
 
             LabeledContent(state.strings.lunchLabel) {
-                Stepper(value: $state.settings.lunchMinutes, in: 0...180, step: 5) {
-                    Text("\(state.settings.lunchMinutes) \(state.strings.minutesShort)")
-                        .monospacedDigit()
-                }
-                .accessibilityLabel(state.strings.lunchLabel)
-                .accessibilityValue("\(state.settings.lunchMinutes) \(state.strings.minutesShort)")
+                ValueStepper(
+                    valueText: "\(state.settings.lunchMinutes) \(state.strings.minutesShort)",
+                    accessibilityLabel: state.strings.lunchLabel,
+                    value: $state.settings.lunchMinutes,
+                    range: 0...180,
+                    step: 5
+                )
             }
         } header: {
             Text(state.strings.workDaySection)
@@ -250,18 +263,25 @@ struct SettingsView: View {
         }
     }
 
-    /// Actions that apply only when a credential or a session exists.
+    /// Actions that apply only when a credential or a session exists. Both
+    /// actions share one row. Log Out comes first, then the destructive forget
+    /// action in red.
     @ViewBuilder
     private var sessionActions: some View {
-        if state.hasStoredCredential {
-            Button(state.strings.forgetCredentials, role: .destructive) {
-                showForgetConfirmation = true
-            }
-        }
+        if state.hasStoredCredential || state.isSessionValid {
+            HStack(spacing: 16) {
+                if state.isSessionValid {
+                    Button(state.strings.logout) {
+                        state.logout()
+                    }
+                }
 
-        if state.isSessionValid {
-            Button(state.strings.logout) {
-                state.logout()
+                if state.hasStoredCredential {
+                    Button(state.strings.forgetCredentials, role: .destructive) {
+                        showForgetConfirmation = true
+                    }
+                    .foregroundStyle(.red)
+                }
             }
         }
     }
@@ -317,35 +337,21 @@ struct SettingsView: View {
             launchAtLoginError = state.strings.launchAtLoginError
         }
     }
-}
 
-// MARK: - About view
+    // MARK: - About
 
-/// About window content: app name, version stamp and the update check. The
-/// update row is hidden when this build cannot update itself (DEBUG or keyless).
-struct AboutView: View {
-
-    @EnvironmentObject private var state: AppState
-
-    /// Sparkle-backed updater. It is inert in a DEBUG build, so previews and
-    /// dev runs never hit the network. This is `@ObservedObject`, not
-    /// `@StateObject`: the app delegate owns the single instance.
-    @ObservedObject private var updates = UpdateController.shared
-
-    var body: some View {
-        VStack(spacing: 12) {
-            Text(state.strings.appName)
-                .font(.title2.weight(.semibold))
-
+    /// Version stamp and the update check. The update row is hidden when this
+    /// build cannot update itself (DEBUG or keyless).
+    private var aboutSection: some View {
+        Section {
             versionRow
 
             if updates.isAvailable {
                 updateRow
             }
+        } header: {
+            Text(state.strings.aboutSection)
         }
-        .padding(24)
-        .frame(width: 360)
-        .fixedSize(horizontal: false, vertical: true)
     }
 
     /// Build stamp, e.g. "Version 1.3 (44)".
@@ -435,6 +441,31 @@ struct AboutView: View {
     }
 }
 
+// MARK: - Value stepper
+
+/// Value text on the left followed by the native stepper arrows on the right.
+/// The stepper keeps the VoiceOver label and reads the value text.
+private struct ValueStepper: View {
+
+    let valueText: String
+    let accessibilityLabel: String
+    @Binding var value: Int
+    let range: ClosedRange<Int>
+    var step: Int = 1
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(valueText)
+                .monospacedDigit()
+
+            Stepper("", value: $value, in: range, step: step)
+                .labelsHidden()
+                .accessibilityLabel(accessibilityLabel)
+                .accessibilityValue(valueText)
+        }
+    }
+}
+
 // MARK: - Window controllers
 
 /// Hosts `SettingsView` in one reusable window.
@@ -501,57 +532,8 @@ final class SettingsWindowController {
     }
 }
 
-/// Hosts `AboutView` in one reusable window. Same activation rules as Settings.
-@MainActor
-final class AboutWindowController {
-
-    static let shared = AboutWindowController()
-
-    private(set) var window: NSWindow?
-    private var cancellables = Set<AnyCancellable>()
-
-    private init() {}
-
-    /// Shows the About window. The first call creates the window and centers it.
-    /// Later calls reuse the same window.
-    func show(state: AppState) {
-        let isNewWindow = window == nil
-        let window = self.window ?? makeWindow(state: state)
-        self.window = window
-
-        window.title = state.strings.aboutWindowTitle
-        NSApp.activate()
-        window.makeKeyAndOrderFront(nil)
-        if isNewWindow {
-            window.center()
-        }
-    }
-
-    private func makeWindow(state: AppState) -> NSWindow {
-        let hosting = NSHostingController(rootView: AboutView().environmentObject(state))
-        hosting.sizingOptions = [.preferredContentSize]
-
-        let window = NSWindow(contentViewController: hosting)
-        window.styleMask = [.titled, .closable]
-        window.isReleasedWhenClosed = false
-        window.tabbingMode = .disallowed
-        window.collectionBehavior.insert(.fullScreenNone)
-
-        state.$settings
-            .map { Strings(lang: $0.lang).aboutWindowTitle }
-            .removeDuplicates()
-            .sink { [weak self] title in self?.window?.title = title }
-            .store(in: &cancellables)
-        return window
-    }
-}
-
 // MARK: - Previews
 
 #Preview("Settings") {
     SettingsView().environmentObject(previewState(punchesAgo: [180]))
-}
-
-#Preview("About") {
-    AboutView().environmentObject(previewState(punchesAgo: [180]))
 }
