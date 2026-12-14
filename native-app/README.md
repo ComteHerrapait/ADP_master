@@ -5,7 +5,7 @@ macOS 14+. Install: root `README.md`.
 
 ## Architecture
 
-- Shell: SwiftUI `MenuBarExtra`. Settings open in a separate window.
+- Shell: AppKit `NSStatusItem` with an `NSPopover` hosting the SwiftUI popover. Settings open in a separate window.
 - Logic: local `ADPCore/` Swift package with `DayCore`, `AdpClient`, models, FR/EN strings and theme. Unit-tested.
 - Updates: Sparkle 2 with an EdDSA-signed appcast hosted on GitHub Releases.
 - Signing: local ad-hoc, no team, provisioning profile, Apple ID or entitlements. Rebuilds never expire.
@@ -16,8 +16,8 @@ macOS 14+. Install: root `README.md`.
 |---|---|
 | `ADPMaster.xcodeproj` | One target `ADPMaster`, shared scheme (⌘U runs `ADPCoreTests`), Debug/Release, ad-hoc signing. |
 | `App/Info-Release.plist` | `LSUIElement`, version, Sparkle keys. Used by Debug and Release. No entitlements file, no sandbox. |
-| `ADPCore/` | `Sources/ADPCore/`: `DayCore`, `PayPeriod`, `AdpClient`, models, `Strings`, `Theme`. `Tests/ADPCoreTests/`: 141 unit tests. |
-| `Sources/ADPMaster/ADPMasterApp.swift` | `@main` app, `MenuBarExtra` scene, accessory activation policy, notification delegate, menu-bar label. |
+| `ADPCore/` | `Sources/ADPCore/`: `DayCore`, `PayPeriod`, `AdpClient`, models, `Strings`, `Theme`. `Tests/ADPCoreTests/`: 156 unit tests. |
+| `Sources/ADPMaster/ADPMasterApp.swift` | `@main` app, `AppDelegate` owning `AppState`, the `NSStatusItem` and the `NSPopover`, accessory activation policy, notification delegate, menu-bar label, right-click Quit menu. |
 | `Sources/ADPMaster/AppState.swift` | `@MainActor` state: status, day, settings, 30/60 s tick, wake refresh, punch + reconcile, notification rules. |
 | `Sources/ADPMaster/LoginFlow.swift` | Transient login window (900×680), cookie hand-off, web-view teardown, auto-fill, manual capture, `[login][diag]` logs. |
 | `Sources/ADPMaster/DayTimelineView.swift` | Day timeline (first punch → end of day while open, first → last punch when closed): track geometry, solid/orange/hatched segments, faded projection, clamped captions, hover length capsule, times above (clock-in, break starts, last punch at its position while open / trailing when closed) and durations below, fixed-clock previews. `now` is injected. |
@@ -83,8 +83,9 @@ All day math lives in `ADPCore/DayCore` and is unit-tested. Rules, defaults and 
 
 ## Menu bar and popover
 
-- Label: `3h12` or `45m` while time remains, `OK` at target. Debug builds prefix it with `DEV`.
+- Label: `3h12` or `45m` while time remains, `+6m` / `+1h05` overtime once past target, `OK` at the exact target. Label and glyph turn green when the day is done. Debug builds prefix it with `DEV`.
 - Glyphs: `clock.fill` while working. `checkmark.circle.fill` within ±15 min of target. `clock.badge.exclamationmark` when overrun by ≥ 15 min. `clock.fill` with `!` on an invalid session.
+- Click: a left click toggles the popover. An outside click closes it. Right-click (or control-click) opens a menu with Quit.
 - Refresh: 30 s while clocked in, 60 s otherwise, plus on popover open and on wake from sleep.
 - Popover: fixed 340 pt, always dark. Palette from `docs/designs/punch-assist-revised-popover.html`: card `#1d1d20`, text `#f2f2f4` and `#a9a9b2`, blue `#4f9bff`, green `#34c759`, orange `#f5a524`.
 - Contents: status dot, 112 pt ring (`3h45` + Restant, green `Supplémentaire` once done, `Atteint` within ±10 min of the target), end-of-day time as the 22 pt headline with worked/target below.
@@ -127,8 +128,8 @@ xcodebuild -project ADPMaster.xcodeproj -scheme ADPMaster -destination 'platform
 - `deploy.sh` builds with DerivedData in `build/DerivedData`.
 - It quits the app, replaces the bundle, re-registers it with `lsregister`, then relaunches.
 - Check the signature with `codesign -dv "/Applications/ADP Master.app"`: `Signature=adhoc`.
-- Quit from the popover footer. Closing the login window does not quit the app. `open` detaches stdout, so for logs quit the app and run the binary: `"/Applications/ADP Master.app/Contents/MacOS/ADP Master"`.
-- The `#Preview` blocks in `PopoverView.swift`, `SettingsView.swift` and `ADPMasterApp.swift` use an offline fake `AppState` (`previewState`). Show the canvas with ⌥⌘↩.
+- Quit from the menu bar item's right-click menu (Quit). Closing the login window does not quit the app. `open` detaches stdout, so for logs quit the app and run the binary: `"/Applications/ADP Master.app/Contents/MacOS/ADP Master"`.
+- The `#Preview` blocks in `PopoverView.swift` and `SettingsView.swift` use an offline fake `AppState` (`previewState`). Show the canvas with ⌥⌘↩.
 
 ## Gotchas
 
@@ -139,5 +140,5 @@ xcodebuild -project ADPMaster.xcodeproj -scheme ADPMaster -destination 'platform
 - Keychain prompt after a rebuild: the ad-hoc signature changed. Click **Always Allow** once; the ACL records the new signature.
 - Notification not reposted: once-per-day gate. Delete `notify.target.<date>` in `dev.delcroix.adpmaster` defaults.
 - App does not start: deployment target is macOS 14.0. Built and tested on arm64.
-- `Menu bar icon without a popover`: it is Xcode's SwiftUI previews host, not a Run; the app no longer inserts a menu bar item in previews. Use ⌘R.
+- `Menu bar icon without a popover`: it is Xcode's SwiftUI previews host, not a Run; the app skips the status item in previews. Use ⌘R.
 - `Kill a stuck dev instance`: `pkill -f "DerivedData.*Debug/ADP Master.app"` (the installed Release app is not matched).

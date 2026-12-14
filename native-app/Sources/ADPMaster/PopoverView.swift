@@ -684,8 +684,8 @@ struct PopoverView: View {
 
     // MARK: - Footer
 
-    /// Footer row: settings, ADP link and quit. The settings button opens the
-    /// separate settings window.
+    /// Footer row: settings and ADP link. The settings button opens the separate
+    /// settings window. Quit lives in the menu bar right-click menu.
     private var footer: some View {
         HStack(spacing: 12) {
             Spacer()
@@ -709,16 +709,6 @@ struct PopoverView: View {
             }
             .buttonStyle(.plain)
             .help(state.strings.openAdp)
-
-            Button {
-                NSApp.terminate(nil)
-            } label: {
-                Image(systemName: "power")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(Palette.textSecondary)
-            }
-            .buttonStyle(.plain)
-            .help(state.strings.quit)
         }
     }
 

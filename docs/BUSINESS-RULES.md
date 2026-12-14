@@ -103,6 +103,8 @@ Invalid session (auth) → `!` · ADP unavailable (5xx/timeout) → `ADP` · rem
 
 The label and its glyph turn green when the day is done (valid session, day present, `remaining ≤ 0`). The tooltip shows the overtime duration when the day is done, and the remaining duration otherwise.
 
+Right-click (or control-click) on the menu bar item opens a menu with Quit.
+
 - 2xx HTML is the expired-session login page (auth, `!`); 2xx JSON is the only success.
   A 2xx with no or an unexpected content type is an outage, and a 5xx always stays an outage.
 - Outage and auth are distinct: an outage hides the day, shows an orange popover

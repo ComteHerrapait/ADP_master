@@ -184,7 +184,7 @@ final class AppState: ObservableObject {
     /// A 200 HTML page is the expired-session login page, i.e. `.expired`.
     var isOutage: Bool { sessionState == .unavailable }
 
-    /// Glyph selector for `MenuBarLabelView`; `.down` during an outage, `.none`
+    /// Glyph selector for the menu bar item; `.down` during an outage, `.none`
     /// when the session is invalid or the day has not been computed yet.
     var menuBarStatus: DayCore.MenuBarStatus {
         DayCore.menuBarStatus(valid: status?.valid == true, day: day, down: isOutage)

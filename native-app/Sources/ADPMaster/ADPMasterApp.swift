@@ -1,11 +1,13 @@
-// ADPMasterApp.swift — M3 entry point: menu-bar-only SwiftUI app.
+// ADPMasterApp.swift — M3 entry point: menu-bar-only app.
 //
-// No Dock icon (accessory activation policy + LSUIElement in the bundle):
-// the whole UI is the MenuBarExtra popover (settings live inline there).
+// No Dock icon (accessory activation policy + LSUIElement in the bundle).
+// AppKit owns the menu bar item (`NSStatusItem`) and hosts the popover in an
+// `NSPopover`. SwiftUI has no window scene; `Settings` is an empty placeholder.
 // The heavy WKWebView only exists during the transient login flow.
 
 import ADPCore
 import AppKit
+import Combine
 import Foundation
 import SwiftUI
 import UserNotifications
@@ -24,10 +26,6 @@ struct ADPMasterApp: App {
 
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
-    @StateObject private var state = AppState()
-
-    @State private var menuBarInserted = !AppEnvironment.isPreviewHost
-
     init() {
         // AppKit owns the .help delay and exposes no public API for it. The
         // undocumented default is in milliseconds; register it before launch.
@@ -35,21 +33,11 @@ struct ADPMasterApp: App {
     }
 
     var body: some Scene {
-        MenuBarExtra(isInserted: $menuBarInserted) {
-            PopoverView()
-                .environmentObject(state)
-                .onAppear {
-                    // Bootstraps the app if the launch notification was missed, and
-                    // refreshes whenever the popover is opened.
-                    state.start()
-                    state.refreshCredentialPresence()
-                    Task { await state.refreshStatus() }
-                }
-        } label: {
-            MenuBarLabelView(state: state)
-                .onAppear { state.start() }
+        // The app has no SwiftUI window. AppDelegate owns the status item and
+        // the popover. Settings open from SettingsWindowController.
+        Settings {
+            EmptyView()
         }
-        .menuBarExtraStyle(.window)
     }
 }
 
@@ -67,9 +55,21 @@ enum PunchNotification {
 /// Belt and braces with `LSUIElement`: a bare SwiftPM binary has no Info.plist,
 /// so the activation policy is set in code too.
 ///
+/// The delegate owns the single `AppState`, the status item and the popover.
 /// M4: also the `UNUserNotificationCenter` delegate, so a click on a
 /// notification banner is logged and dismissed (nothing opens).
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
+
+    /// Single app state. The popover and the settings window share it.
+    let state = AppState()
+
+    private var statusItem: NSStatusItem?
+    private var popover: NSPopover?
+    private var cancellables = Set<AnyCancellable>()
+    /// Time of the last popover close. A transient close on the status item
+    /// mouse-down must not reopen the popover on the mouse-up.
+    private var lastPopoverClose: Date?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -84,11 +84,192 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         // `SUScheduledCheckInterval` check must run for a login item the user
         // may never click. Inert in DEBUG / keyless builds.
         _ = UpdateController.shared
+
+        state.start()
+        installStatusItem()
+        observeStateChanges()
+        state.refreshCredentialPresence()
     }
 
     /// The login window closing must never quit the app.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false
+    }
+
+    // MARK: - Status item
+
+    /// Installs the menu bar item. The button handles left and right clicks.
+    private func installStatusItem() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        if let button = item.button {
+            button.target = self
+            button.action = #selector(handleStatusItemClick(_:))
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+            button.imagePosition = .imageLeading
+        }
+        statusItem = item
+        updateStatusItem()
+    }
+
+    /// Keeps the status item label, glyph and tooltip in sync with `state`.
+    private func observeStateChanges() {
+        state.objectWillChange
+            .sink { [weak self] _ in
+                // `objectWillChange` fires before the value changes. Update on
+                // the next main run loop turn to read the new value.
+                Task { @MainActor in
+                    self?.updateStatusItem()
+                }
+            }
+            .store(in: &cancellables)
+    }
+
+    /// Applies the current state to the status item button.
+    private func updateStatusItem() {
+        guard let button = statusItem?.button else { return }
+        let done = state.menuBarDone
+        let color: NSColor = done ? .systemGreen : .labelColor
+
+        button.attributedTitle = statusItemTitle(color: color)
+        button.image = statusGlyph()
+        // A nil tint keeps the default template color and adapts to light and
+        // dark menu bars.
+        button.contentTintColor = done ? .systemGreen : nil
+        button.toolTip = state.menuBarTooltip
+    }
+
+    /// Title text: an optional DEBUG "DEV" marker, then the monospaced label.
+    private func statusItemTitle(color: NSColor) -> NSAttributedString {
+        let title = NSMutableAttributedString()
+        #if DEBUG
+        title.append(NSAttributedString(
+            string: "DEV ",
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 9, weight: .semibold),
+                .foregroundColor: color,
+                .baselineOffset: 1,
+            ]
+        ))
+        #endif
+        title.append(NSAttributedString(
+            string: state.menuBarLabel,
+            attributes: [
+                .font: NSFont.monospacedDigitSystemFont(
+                    ofSize: NSFont.systemFontSize,
+                    weight: .regular
+                ),
+                .foregroundColor: color,
+            ]
+        ))
+        return title
+    }
+
+    /// Template glyph for `state.menuBarStatus`. The template image inverts
+    /// with the light and dark menu bar.
+    private func statusGlyph() -> NSImage? {
+        let configuration = NSImage.SymbolConfiguration(pointSize: 12, weight: .regular)
+        let image = NSImage(
+            systemSymbolName: glyphName,
+            accessibilityDescription: state.strings.appName
+        )?.withSymbolConfiguration(configuration)
+        image?.isTemplate = true
+        return image
+    }
+
+    /// Glyph name for each status. Same mapping as the old SwiftUI label.
+    private var glyphName: String {
+        switch state.menuBarStatus {
+        case .grinding: return "clock.fill"
+        case .okay: return "checkmark.circle.fill"
+        case .overtime: return "clock.badge.exclamationmark"
+        case .down: return "exclamationmark.triangle.fill"
+        case .none: return "clock.fill"
+        }
+    }
+
+    // MARK: - Click and menu
+
+    /// Left click toggles the popover. Right click and control-click open the
+    /// quit menu.
+    @objc private func handleStatusItemClick(_ sender: Any?) {
+        let event = NSApp.currentEvent
+        let isRightClick = event?.type == .rightMouseUp
+            || (event?.type == .leftMouseUp && event?.modifierFlags.contains(.control) == true)
+        if isRightClick {
+            closePopover()
+            showQuitMenu()
+        } else {
+            togglePopover()
+        }
+    }
+
+    /// Closes the popover when it is open. Otherwise it opens the popover.
+    private func togglePopover() {
+        if popover?.isShown == true {
+            closePopover()
+            return
+        }
+        // A transient popover can close on the mouse-down of the status item.
+        // The mouse-up action must not reopen it right away.
+        if let lastPopoverClose, Date().timeIntervalSince(lastPopoverClose) < 0.3 {
+            return
+        }
+        showPopover()
+    }
+
+    /// Opens the popover and runs the same bootstrap as the old popover onAppear.
+    private func showPopover() {
+        guard let button = statusItem?.button else { return }
+        let popover = self.popover ?? makePopover()
+
+        state.start()
+        state.refreshCredentialPresence()
+        Task { await state.refreshStatus() }
+
+        // Activate the accessory app so the controls and text fields accept input.
+        NSApp.activate()
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+    }
+
+    private func closePopover() {
+        popover?.performClose(nil)
+    }
+
+    /// Builds the popover. The hosting controller reports the SwiftUI content
+    /// size, so the popover resizes when the content changes.
+    private func makePopover() -> NSPopover {
+        let popover = NSPopover()
+        popover.behavior = .transient
+        let hosting = NSHostingController(
+            rootView: PopoverView().environmentObject(state)
+        )
+        hosting.sizingOptions = [.preferredContentSize]
+        popover.contentViewController = hosting
+        popover.delegate = self
+        self.popover = popover
+        return popover
+    }
+
+    /// Shows a one-item menu with Quit.
+    private func showQuitMenu() {
+        guard let statusItem else { return }
+        let menu = NSMenu()
+        let quitItem = NSMenuItem(
+            title: state.strings.quit,
+            action: #selector(quit(_:)),
+            keyEquivalent: "q"
+        )
+        quitItem.target = self
+        menu.addItem(quitItem)
+
+        // A temporary menu makes the status item button pop the menu on click.
+        statusItem.menu = menu
+        statusItem.button?.performClick(nil)
+        statusItem.menu = nil
+    }
+
+    @objc private func quit(_ sender: Any?) {
+        NSApp.terminate(nil)
     }
 
     // MARK: - Notifications
@@ -111,7 +292,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// Notifications carry no actions: they never punch and they never open
     /// anything. A plain click on the banner only dismisses it; a click never
     /// opens ADP.
-    func userNotificationCenter(
+    nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
@@ -122,7 +303,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     /// Keep banners visible while the app is frontmost (Settings open, say):
     /// the popover is never "foreground" enough to deserve silence.
-    func userNotificationCenter(
+    nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
@@ -131,46 +312,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 }
 
-/// Menu bar label text: `3h12` / `45m` / `+6m` / `OK` / `!` / `ADP`.
-///
-/// The clock glyph is the same motif as the app icon (artwork/AppIcon.icns), but
-/// it is the SF Symbol and deliberately not a bitmap: a menu bar item must stay
-/// template-adaptive (it inverts with the light/dark menu bar and the highlighted
-/// state), which a raster image cannot do without shipping two variants.
-///
-/// The glyph follows `state.menuBarStatus`: clock while work remains, check once
-/// the target is reached, exclamation-marked clock when the target is overrun,
-/// warning triangle while ADP is down. The glyph and the text turn green when
-/// the day is done (`state.menuBarDone`).
-struct MenuBarLabelView: View {
-    @ObservedObject var state: AppState
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 4) {
-            Image(systemName: glyphName)
-                .font(.system(size: 12))
-            #if DEBUG
-            Text("DEV")
-                .font(.system(size: 9, weight: .semibold))
-            #endif
-            Text(state.menuBarLabel)
-                .monospacedDigit()
-        }
-        .foregroundStyle(state.menuBarDone ? Palette.green : Color.primary)
-        .help(state.menuBarTooltip)
-    }
-
-    private var glyphName: String {
-        switch state.menuBarStatus {
-        case .grinding: return "clock.fill"
-        case .okay: return "checkmark.circle.fill"
-        case .overtime: return "clock.badge.exclamationmark"
-        case .down: return "exclamationmark.triangle.fill"
-        case .none: return "clock.fill"
-        }
+extension AppDelegate: NSPopoverDelegate {
+    func popoverDidClose(_ notification: Notification) {
+        lastPopoverClose = Date()
     }
 }
-
-// MARK: - Previews
-
-#Preview { MenuBarLabelView(state: previewState(punchesAgo: [180])).padding(120) }
