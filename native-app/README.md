@@ -5,7 +5,7 @@ macOS 14+. Install: root `README.md`.
 
 ## Architecture
 
-- Shell: SwiftUI `MenuBarExtra`. Settings live inline in the popover.
+- Shell: SwiftUI `MenuBarExtra`. Settings open in a separate window.
 - Logic: local `ADPCore/` Swift package with `DayCore`, `AdpClient`, models, FR/EN strings and theme. Unit-tested.
 - Updates: Sparkle 2 with an EdDSA-signed appcast hosted on GitHub Releases.
 - Signing: local ad-hoc, no team, provisioning profile, Apple ID or entitlements. Rebuilds never expire.
@@ -20,8 +20,9 @@ macOS 14+. Install: root `README.md`.
 | `Sources/ADPMaster/ADPMasterApp.swift` | `@main` app, `MenuBarExtra` scene, accessory activation policy, notification delegate, menu-bar label. |
 | `Sources/ADPMaster/AppState.swift` | `@MainActor` state: status, day, settings, 30/60 s tick, wake refresh, punch + reconcile, notification rules. |
 | `Sources/ADPMaster/LoginFlow.swift` | Transient login window (900×680), cookie hand-off, web-view teardown, auto-fill, manual capture, `[login][diag]` logs. |
-| `Sources/ADPMaster/DayTimelineView.swift` | Day timeline (first punch → now while open, first → last punch when closed): track geometry, solid/orange/hatched segments, clamped captions, times above (clock-in, break starts, last punch at its position while open / trailing when closed) and durations below, fixed-clock previews. `now` is injected. |
-| `Sources/ADPMaster/PopoverView.swift` | Popover UI: ring, hero, punch list, inline editor, settings, update row. |
+| `Sources/ADPMaster/DayTimelineView.swift` | Day timeline (first punch → end of day while open, first → last punch when closed): track geometry, solid/orange/hatched segments, faded projection, clamped captions, hover length capsule, times above (clock-in, break starts, last punch at its position while open / trailing when closed) and durations below, fixed-clock previews. `now` is injected. |
+| `Sources/ADPMaster/PopoverView.swift` | Popover UI: status header, save banner, ring hero, day timeline, punch button and inline editor, lunch return row, balance, footer. |
+| `Sources/ADPMaster/SettingsView.swift` | Settings window: `SettingsView` (settings rows, credentials, updates, version) and `SettingsWindowController`. |
 | `Sources/ADPMaster/AppSettings.swift` | Codable settings with legacy-compatible decode, plus `SettingsStore` (UserDefaults). |
 | `Sources/ADPMaster/UpdateController.swift` | Sparkle wrapper and status cases. Inert in DEBUG and keyless builds. |
 | `Sources/ADPMaster/Logging.swift` | Single stdout sink. Never receives cookie values. |
@@ -76,7 +77,7 @@ All day math lives in `ADPCore/DayCore` and is unit-tested. Rules, defaults and 
 - Installing is always user-confirmed. `SUAutomaticallyUpdate` and `SUAllowsAutomaticUpdates` are deliberately absent.
 - The standard Sparkle user driver is used. As `LSUIElement` has no Dock badge, a scheduled check surfaces through Sparkle's own alert.
 - The controller is inert in DEBUG builds and when `SUPublicEDKey` is missing or empty. A check from `/Volumes/...` is refused: Sparkle cannot replace a bundle on a read-only volume.
-- The popover row shows up to date, update available, failed, or "move to Applications".
+- The settings window update row shows up to date, update available, failed, or "move to Applications".
 - Installing writes to `/Applications`, so macOS may ask for admin authorization. Sparkle swaps the bundle, then relaunches.
 - Ad-hoc signing gives each build a new signature. After a rebuild or an update, macOS may ask for keychain access once: click **Always Allow**.
 
@@ -87,9 +88,9 @@ All day math lives in `ADPCore/DayCore` and is unit-tested. Rules, defaults and 
 - Refresh: 30 s while clocked in, 60 s otherwise, plus on popover open and on wake from sleep.
 - Popover: fixed 340 pt, always dark. Palette from `docs/designs/punch-assist-revised-popover.html`: card `#1d1d20`, text `#f2f2f4` and `#a9a9b2`, blue `#4f9bff`, green `#34c759`, orange `#f5a524`.
 - Contents: status dot, 112 pt ring (`3h45` + Restant, green `Supplémentaire` once done, `Atteint` within ±10 min of the target), end-of-day time as the 22 pt headline with worked/target below.
-- Timeline, 8 pt: blue worked pairs and open period to now, orange lunch gap with duration, gray other breaks, hatched orange auto-lunch block (the deducted 12:00–`lunchMinutes` slot, anticipated past 12:00 while open, or the minutes missing from a short punched lunch, right after it; "Pause auto" caption only in the no-lunch case); times above the track (clock-in, each break start, last punch at its position while open / trailing once closed), durations below (lunch in orange). Hovering a segment or a top-row time shows the punch direction and times.
-- Punch list is open by default, with in/out arrows and per-row durations. A full-width 32 pt split button sits below it: the wide segment names the next direction (`Pointer · Entrée` or `Pointer · Sortie`) and punches now, the clock segment opens the editor.
-- Settings: daily target, minimum lunch, language FR/EN (FR default), notifications, launch at login, account id, credentials, version line (`Version <short> (<build>)`).
+- Timeline, 8 pt: blue worked pairs and open period to now, faded blue projection from now to the end of day, orange lunch gap with duration, gray other breaks, hatched orange auto-lunch block (the deducted 12:00–`lunchMinutes` slot, anticipated past 12:00 while open, or the minutes missing from a short punched lunch, right after it; "Pause auto" caption only in the no-lunch case); times above the track (clock-in, each break start, last punch at its position while open / trailing once closed), durations below (lunch in orange). Hovering a segment shows its length in a capsule; hovering a top-row time shows the punch direction and times.
+- A full-width 32 pt split button: the wide segment names the next direction (`Pointer · Entrée` or `Pointer · Sortie`) and punches now, the clock segment opens the editor.
+- Settings (separate window, opened from the footer): daily target, minimum lunch, language FR/EN (FR default), notifications, launch at login, account id, credentials, updates, version line (`Version <short> (<build>)`).
 - Credential controls: *Connexion automatique* (needs a stored password), *Sans fenêtre (headless)*, *Oublier les identifiants*, *Enregistrer le mot de passe maintenant*, *Se déconnecter*.
 - Settings persist as one JSON blob in `UserDefaults` and apply live. Older blobs still load; `launchAtLogin` defaults to `false`.
 
@@ -127,7 +128,7 @@ xcodebuild -project ADPMaster.xcodeproj -scheme ADPMaster -destination 'platform
 - It quits the app, replaces the bundle, re-registers it with `lsregister`, then relaunches.
 - Check the signature with `codesign -dv "/Applications/ADP Master.app"`: `Signature=adhoc`.
 - Quit from the popover footer. Closing the login window does not quit the app. `open` detaches stdout, so for logs quit the app and run the binary: `"/Applications/ADP Master.app/Contents/MacOS/ADP Master"`.
-- The `#Preview` blocks in `PopoverView.swift` and `ADPMasterApp.swift` use an offline fake `AppState` (`previewState`). Show the canvas with ⌥⌘↩.
+- The `#Preview` blocks in `PopoverView.swift`, `SettingsView.swift` and `ADPMasterApp.swift` use an offline fake `AppState` (`previewState`). Show the canvas with ⌥⌘↩.
 
 ## Gotchas
 
