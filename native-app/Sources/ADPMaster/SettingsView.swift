@@ -457,6 +457,7 @@ final class SettingsWindowController {
         let isNewWindow = window == nil
         let window = self.window ?? makeWindow(state: state)
         self.window = window
+        let wasVisible = window.isVisible
 
         window.title = state.strings.settingsWindowTitle
         NotificationCenter.default.post(name: .adpSettingsDidOpen, object: nil)
@@ -464,6 +465,17 @@ final class SettingsWindowController {
         window.makeKeyAndOrderFront(nil)
         if isNewWindow {
             window.center()
+        }
+        // Only clear focus when the window opens. A show of the visible window
+        // keeps the current focus, so it does not interrupt the user.
+        guard !wasVisible else { return }
+        // AppKit selects the first key view when the window becomes key. Clear
+        // the first responder so no text field has focus on open.
+        window.makeFirstResponder(nil)
+        // AppKit can select a key view again during the show. Clear the first
+        // responder again on the next main run loop turn.
+        DispatchQueue.main.async { [weak window] in
+            window?.makeFirstResponder(nil)
         }
     }
 
