@@ -47,7 +47,7 @@ struct SettingsView: View {
         .padding(16)
         .frame(width: PopoverMetrics.width, alignment: .leading)
         .onAppear {
-            syncLaunchAtLogin()
+            syncLaunchAtLogin(clearingError: true)
         }
     }
 
@@ -79,7 +79,7 @@ struct SettingsView: View {
                     valueText: "\(state.settings.lunchMinutes) \(state.strings.minutesShort)",
                     accessibilityLabel: state.strings.lunchLabel,
                     value: $state.settings.lunchMinutes,
-                    range: 0...180,
+                    range: 0...600,
                     step: 5
                 )
             }
@@ -167,6 +167,7 @@ struct SettingsView: View {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(Palette.textSecondary)
+                        .accessibilityHidden(true)
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 10)
@@ -174,6 +175,7 @@ struct SettingsView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(state.strings.adpAccountSection)
         }
     }
 
@@ -267,7 +269,7 @@ struct SettingsView: View {
         return formatter.string(from: date)
     }
 
-    /// "1.4.1 (50)" from the bundle, or "dev" outside one (previews, bare binary).
+    /// "1.4.2 (51)" from the bundle, or "dev" outside one (previews, bare binary).
     private static var appVersion: String {
         let info = Bundle.main.infoDictionary
         let short = info?["CFBundleShortVersionString"] as? String
@@ -317,16 +319,21 @@ struct SettingsView: View {
             return
         }
 
-        syncLaunchAtLogin()
+        syncLaunchAtLogin(clearingError: true)
     }
 
     /// Reads the toggle state back from the system, the only source of truth.
-    private func syncLaunchAtLogin() {
+    /// `clearingError` drops a stale approval/error line once the system no
+    /// longer requires approval; a fresh register/unregister failure keeps its
+    /// error because it calls this with the default false.
+    private func syncLaunchAtLogin(clearingError: Bool = false) {
         guard isBundledApp else { return }
         let status = SMAppService.mainApp.status
         launchAtLogin = status == .enabled || status == .requiresApproval
         if status == .requiresApproval {
             launchAtLoginError = state.strings.launchAtLoginError
+        } else if clearingError {
+            launchAtLoginError = nil
         }
     }
 }
@@ -353,6 +360,7 @@ struct AccountSettingsView: View {
                 title: state.strings.adpAccountSection,
                 backLabel: state.strings.back
             ) {
+                commitAssociateOID()
                 router.goBack()
             }
 
@@ -376,6 +384,9 @@ struct AccountSettingsView: View {
             Button(state.strings.cancel, role: .cancel) {}
         } message: {
             Text(state.strings.forgetConfirmMessage)
+        }
+        .onDisappear {
+            commitAssociateOID()
         }
     }
 
@@ -516,7 +527,7 @@ private struct PopoverSubpageHeader: View {
         }
         .buttonStyle(.plain)
         .help(backLabel)
-        .accessibilityLabel(title)
+        .accessibilityLabel("\(backLabel) \(title)")
         .accessibilityHint(backLabel)
     }
 }

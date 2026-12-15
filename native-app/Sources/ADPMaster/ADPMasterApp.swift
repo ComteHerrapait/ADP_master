@@ -39,9 +39,13 @@ struct ADPMasterApp: App {
 
     var body: some Scene {
         // The app has no SwiftUI window. AppDelegate owns the status item and
-        // the popover, including the Settings pages.
+        // the popover, including the Settings pages. Remove the empty system
+        // Settings command so no blank window is reachable from the app menu.
         Settings {
             EmptyView()
+        }
+        .commands {
+            CommandGroup(replacing: .appSettings) {}
         }
     }
 }
@@ -81,7 +85,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// mouse-down must not reopen the popover on the mouse-up.
     private var lastPopoverClose: Date?
     /// Local key monitor for ⌘, (open Settings), ⌘[ (back), Esc (back or
-    /// close) and ⌘Q (quit while the popover is shown).
+    /// close), ⌘W (close the popover) and ⌘Q (quit while the popover is shown).
     private var keyMonitor: Any?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -114,7 +118,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     /// Esc and ⌘[ go back one level. Esc on Main closes the popover unless the
-    /// inline punch editor is open. ⌘, opens the popover on Settings. ⌘Q quits
+    /// inline punch editor is open. ⌘, opens the popover on Settings. ⌘W closes
+    /// the popover and leaves the login window its system shortcut. ⌘Q quits
     /// while the popover is shown. Other key events pass through unchanged.
     private func handleLocalKeyDown(_ event: NSEvent) -> NSEvent? {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
@@ -129,6 +134,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
         switch event.charactersIgnoringModifiers?.lowercased() {
         case ",":
+            guard !hasPresentedModal else { return event }
+            if popover?.isShown == true {
+                guard isPopoverKeyEvent(event) else { return event }
+                openSettings()
+                return nil
+            }
+            if isOtherAppWindowKey() { return event }
             openSettings()
             return nil
         case "[":
@@ -136,6 +148,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 return event
             }
             router.goBack()
+            return nil
+        case "w":
+            guard isPopoverKeyEvent(event), !hasPresentedModal else { return event }
+            closePopover()
             return nil
         case "q":
             guard popover?.isShown == true else { return event }
@@ -173,6 +189,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
               let window = popover.contentViewController?.view.window
         else { return false }
         return event.window === window
+    }
+
+    /// True when a visible app window other than the popover is key, such as
+    /// the login window. Popover-only commands leave the key event to it.
+    private func isOtherAppWindowKey() -> Bool {
+        guard let keyWindow = NSApp.keyWindow, keyWindow.isVisible else { return false }
+        if let popoverWindow = popover?.contentViewController?.view.window,
+           keyWindow === popoverWindow {
+            return false
+        }
+        return true
     }
 
     /// True when a modal alert or an attached sheet is up.

@@ -223,6 +223,10 @@ public struct Strings: Equatable {
     public var aboutSection: String { pick("À propos", "About") }
     /// Label for the automatically applied lunch break.
     public var virtualLunch: String { pick("Pause auto", "Auto break") }
+    /// Tooltip label for the faded projection span of the timeline.
+    public var projection: String { pick("Projection", "Projection") }
+    /// VoiceOver label of the popover footer ellipsis menu.
+    public var moreActions: String { pick("Plus d'actions", "More actions") }
     /// Balance row label in the popover ("débit/crédit" in ADP's own wording).
     public var debitCreditLabel: String { pick("Débit crédit", "Balance") }
     /// The pay period ends today.

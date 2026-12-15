@@ -91,6 +91,17 @@ struct DayTimelineView: View {
         // clock-in on an odd count, with the same parity as `computeDay`.
         // While open it is always a clock-in.
         let lastPunchLabel = times.count.isMultiple(of: 2) ? strings.subOut : strings.subIn
+        let startHelp = times.count >= 2
+            ? pairTooltip(inMinute: start, outMinute: times[1])
+            : "\(strings.subIn) \(DayCore.formatTime(start))"
+                + durationSuffix(openWorkedMinutes(from: start, end: end))
+        let openLastHelp = "\(strings.subIn) \(DayCore.formatTime(last))"
+            + durationSuffix(openWorkedMinutes(from: last, end: end))
+        let closedLastHelp = closedLastTooltip(
+            times: times,
+            end: end,
+            fallbackLabel: lastPunchLabel
+        )
 
         func fraction(_ t: Int) -> Double {
             min(max(Double(t - start) / span, 0), 1)
@@ -118,7 +129,7 @@ struct DayTimelineView: View {
                     Color.clear
 
                     Text(DayCore.formatTime(start))
-                        .help("\(strings.subIn) \(DayCore.formatTime(start))")
+                        .help(startHelp)
 
                     ForEach(breaks) { breakSpan in
                         let center = centers[breakSpan.id]
@@ -127,7 +138,10 @@ struct DayTimelineView: View {
                             .foregroundStyle(Palette.textSecondary)
                             .frame(width: Self.timelineTimeWidth, alignment: .center)
                             .offset(x: center - Self.timelineTimeWidth / 2)
-                            .help("\(strings.subOut) \(DayCore.formatTime(breakSpan.minute))")
+                            .help(breakTooltip(
+                                outMinute: breakSpan.minute,
+                                inMinute: breakSpan.endMinute
+                            ))
                     }
 
                     if day.open {
@@ -138,12 +152,12 @@ struct DayTimelineView: View {
                                 .lineLimit(1)
                                 .frame(width: Self.timelineTimeWidth, alignment: .center)
                                 .offset(x: center - Self.timelineTimeWidth / 2)
-                                .help("\(strings.subIn) \(DayCore.formatTime(last))")
+                                .help(openLastHelp)
                         }
                     } else {
                         Text(DayCore.formatTime(end))
                             .frame(width: width, alignment: .trailing)
-                            .help("\(lastPunchLabel) \(DayCore.formatTime(end))")
+                            .help(closedLastHelp)
                     }
                 }
                 .frame(width: width, height: Self.timelineLabelHeight, alignment: .topLeading)
@@ -184,6 +198,7 @@ struct DayTimelineView: View {
                             .offset(x: width * CGFloat(virtualBreak.from))
                             .contentShape(Rectangle())
                             .help(virtualBreak.tooltip)
+                            .accessibilityLabel(virtualBreak.tooltip)
                     }
 
                     // Hover readout: the hovered segment length over the track.
@@ -373,6 +388,45 @@ struct DayTimelineView: View {
         min(max(x, 0), max(0, width - Self.timelineLabelWidth - reserve))
     }
 
+    /// Tooltip for a paired clock-in → clock-out span, with its duration.
+    private func pairTooltip(inMinute: Int, outMinute: Int) -> String {
+        let duration = DayCore.wrapMinutes(outMinute - inMinute)
+        return "\(strings.subIn) \(DayCore.formatTime(inMinute)) → "
+            + "\(strings.subOut) \(DayCore.formatTime(outMinute)) · "
+            + DayCore.formatDuration(duration)
+    }
+
+    /// Tooltip for a break start: clock-out → clock-in, with its duration.
+    private func breakTooltip(outMinute: Int, inMinute: Int) -> String {
+        let duration = DayCore.wrapMinutes(inMinute - outMinute)
+        return "\(strings.subOut) \(DayCore.formatTime(outMinute)) → "
+            + "\(strings.subIn) \(DayCore.formatTime(inMinute)) · "
+            + DayCore.formatDuration(duration)
+    }
+
+    /// Tooltip for the trailing label of a closed day: the last pair.
+    private func closedLastTooltip(
+        times: [Int],
+        end: Int,
+        fallbackLabel: String
+    ) -> String {
+        guard times.count >= 2 else {
+            return "\(fallbackLabel) \(DayCore.formatTime(end))"
+        }
+        return pairTooltip(inMinute: times[times.count - 2], outMinute: end)
+    }
+
+    /// Worked minutes of the open period, clamped to the axis end.
+    private func openWorkedMinutes(from last: Int, end: Int) -> Int {
+        let workedEnd = min(max(now, last), end)
+        return DayCore.wrapMinutes(workedEnd - last)
+    }
+
+    /// Optional " · duration" suffix for direction + time tooltips.
+    private func durationSuffix(_ minutes: Int) -> String {
+        minutes > 0 ? " · \(DayCore.formatDuration(minutes))" : ""
+    }
+
     /// Collision-free centers for the top-row time labels.
     ///
     /// `ideals` holds the exact x positions in points, in chronological order:
@@ -440,9 +494,7 @@ struct DayTimelineView: View {
                 to: fraction(times[i + 1]),
                 color: Palette.blue,
                 duration: minutes,
-                tooltip: "\(strings.subIn) \(DayCore.formatTime(times[i])) → "
-                    + "\(strings.subOut) \(DayCore.formatTime(times[i + 1])) · "
-                    + DayCore.formatDuration(minutes)
+                tooltip: pairTooltip(inMinute: times[i], outMinute: times[i + 1])
             ))
         }
 
@@ -456,9 +508,7 @@ struct DayTimelineView: View {
                 to: fraction(times[g + 1]),
                 color: g == lunchGap ? Palette.orange : Palette.breakGrey,
                 duration: minutes,
-                tooltip: "\(strings.subOut) \(DayCore.formatTime(times[g])) → "
-                    + "\(strings.subIn) \(DayCore.formatTime(times[g + 1])) · "
-                    + DayCore.formatDuration(minutes)
+                tooltip: breakTooltip(outMinute: times[g], inMinute: times[g + 1])
             ))
         }
 
@@ -487,8 +537,8 @@ struct DayTimelineView: View {
                     to: fraction(end),
                     color: Palette.blue.opacity(0.35),
                     duration: minutes,
-                    tooltip: "\(strings.subIn) \(DayCore.formatTime(last)) · Projection · "
-                        + DayCore.formatDuration(minutes)
+                    tooltip: "\(strings.subIn) \(DayCore.formatTime(last)) · "
+                        + "\(strings.projection) · \(DayCore.formatDuration(minutes))"
                 ))
             }
         }
@@ -507,6 +557,7 @@ struct DayTimelineView: View {
             spans.append(BreakSpan(
                 id: spans.count,
                 minute: times[g],
+                endMinute: times[g + 1],
                 duration: duration,
                 isLunch: g == day.lunchGapIndex
             ))
@@ -605,6 +656,7 @@ private struct TimelineSegment: Identifiable {
 private struct BreakSpan: Identifiable {
     let id: Int
     let minute: Int
+    let endMinute: Int
     let duration: Int
     let isLunch: Bool
 }

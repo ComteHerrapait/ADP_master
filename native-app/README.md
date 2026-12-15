@@ -17,8 +17,8 @@ macOS 14+. Install: root `README.md`.
 |---|---|
 | `ADPMaster.xcodeproj` | One target `ADPMaster`, shared scheme (⌘U runs `ADPCoreTests`), Debug/Release, ad-hoc signing. |
 | `App/Info-Release.plist` | `LSUIElement`, version, Sparkle keys. Used by Debug and Release. No entitlements file, no sandbox. |
-| `ADPCore/` | `Sources/ADPCore/`: `DayCore`, `PayPeriod`, `AdpClient`, models, `Strings`, `Theme`. `Tests/ADPCoreTests/`: 165 unit tests. |
-| `Sources/ADPMaster/ADPMasterApp.swift` | `@main` app, `AppDelegate` owning `AppState`, the `NSStatusItem`, the `NSPopover` and the page router; accessory activation policy, notification delegate, measured menu-bar label, right-click Settings/Quit menu, key monitor (⌘, Settings, ⌘[ and Esc back, Esc close on Main, ⌘Q quit), `NSPopover.contentSize` height bridge with `NSAnimationContext`. |
+| `ADPCore/` | `Sources/ADPCore/`: `DayCore`, `PayPeriod`, `AdpClient`, models, `Strings`, `Theme`. `Tests/ADPCoreTests/`: 168 unit tests. |
+| `Sources/ADPMaster/ADPMasterApp.swift` | `@main` app, `AppDelegate` owning `AppState`, the `NSStatusItem`, the `NSPopover` and the page router; accessory activation policy, notification delegate, measured menu-bar label, right-click Settings/Quit menu, key monitor (⌘, Settings, ⌘[ and Esc back, Esc close on Main, ⌘W close popover, ⌘Q quit), `NSPopover.contentSize` height bridge with `NSAnimationContext`. |
 | `Sources/ADPMaster/AppState.swift` | `@MainActor` state: status, day, settings, 30/60 s tick, wake refresh, punch + reconcile, notification rules. |
 | `Sources/ADPMaster/LoginFlow.swift` | Transient login window (900×680), cookie hand-off, web-view teardown, auto-fill, manual capture, `[login][diag]` logs. |
 | `Sources/ADPMaster/DayTimelineView.swift` | Day timeline (first punch → end of day while open, first → last punch when closed): track geometry, solid/orange/hatched segments, faded projection, clamped captions, hover length capsule, times above (clock-in, break starts, last punch at its position while open / trailing when closed) and durations below, fixed-clock previews. `now` is injected. |
@@ -63,11 +63,12 @@ All day math lives in `ADPCore/DayCore` and is unit-tested. Rules, defaults and 
 
 ## Notifications
 
-- UserNotifications. Permission is asked once at launch; denied means a silent no-op.
-- One banner only: the end-of-day reminder. Rules in `docs/BUSINESS-RULES.md` §4. The path never touches cookies, and logs carry no session data.
+- UserNotifications. Permission is asked once at launch; denied means a silent no-op for automatic reminders. A manual "Me rappeler" click shows denied feedback.
+- End-of-day reminder rules in `docs/BUSINESS-RULES.md` §4. The path never touches cookies, and logs carry no session data.
 - Fires when `notifyEnabled` is on, the day is open and `remaining <= 0`.
 - Content: 🎯 Objectif atteint — `7h24 travaillées — pointez pour sortir.` Sound: the bundled `EndOfDayChime.caf`.
-- Evaluated after every successful refresh, at most once per local day.
+- Lunch return reminder: optional per lunch clock-out from "Me rappeler" or the `Rappel de reprise` setting. Sound: the bundled `LunchChime.caf`. Settings changes reschedule or cancel it; punch, open day and logout cancel it.
+- Evaluated after every successful refresh, at most once per local day for the end-of-day reminder.
 - The gate is `notify.target.<YYYY-MM-DD>` in `UserDefaults`. Delete it to retest: `defaults delete dev.delcroix.adpmaster "notify.target.<date>"`.
 - No action buttons. A banner click only dismisses it: it never opens ADP and never punches. Banners also show while the app is frontmost.
 
@@ -87,12 +88,12 @@ All day math lives in `ADPCore/DayCore` and is unit-tested. Rules, defaults and 
 
 - Label: `3h12` or `45m` while time remains, `+6m` / `+1h05` overtime once past target, `OK` at the exact target. Label and glyph turn green when the day is done. Debug builds prefix it with `DEV`.
 - Glyphs: `clock.fill` while working. `checkmark.circle.fill` within ±15 min of target. `clock.badge.exclamationmark` when overrun by ≥ 15 min. `clock.fill` with `!` on an invalid session.
-- Click: a left click toggles the popover; reopening always starts on Main. An outside click closes it. Right-click (or control-click) opens a menu with Settings (⌘,) and Quit (⌘Q). ⌘, opens the popover on Settings. Esc and ⌘[ go back one level. Esc on Main closes the popover (unless the inline punch editor is open). A subpage header is clickable on the whole row and goes back one level.
+- Click: a left click toggles the popover; reopening always starts on Main. An outside click closes it. Right-click (or control-click) opens a menu with Settings (⌘,) and Quit (⌘Q). ⌘, opens the popover on Settings. Esc and ⌘[ go back one level. Esc on Main closes the popover (unless the inline punch editor is open). ⌘W closes the popover; the login window keeps system ⌘W. A subpage header is clickable on the whole row and goes back one level.
 - Status item width is measured on every update: glyph width + 5 pt gap + attributed title width + 8 pt horizontal padding, rounded up. The image scales proportionally and hugs the title.
 - Refresh: 30 s while clocked in, 60 s otherwise, plus on popover open and on wake from sleep.
 - Popover: fixed 340 pt, always dark. Palette from `docs/designs/punch-assist-revised-popover.html`: card `#1d1d20`, text `#f2f2f4` and `#a9a9b2`, blue `#4f9bff`, green `#34c759`, orange `#f5a524`.
 - Contents: status dot, 112 pt ring (`3h45` + Restant, green `Supplémentaire` once done, `Atteint` within ±10 min of the target), end-of-day time as the 22 pt headline with worked/target below.
-- Timeline, 8 pt: blue worked pairs and open period to now, faded blue projection from now to the end of day, orange lunch gap with duration, gray other breaks, hatched orange auto-lunch block (the deducted 12:00–`lunchMinutes` slot, anticipated past 12:00 while open, or the minutes missing from a short punched lunch, right after it; "Pause auto" caption only in the no-lunch case); times above the track (clock-in, each break start, last punch at its position while open / trailing once closed), durations below (lunch in orange). Hovering a segment shows its length in a capsule; hovering a top-row time shows the punch direction and times.
+- Timeline, 8 pt: blue worked pairs and open period to now, faded blue projection from now to the end of day, orange lunch gap with duration, gray other breaks, hatched orange auto-lunch block (the deducted 12:00–`lunchMinutes` slot, anticipated past 12:00 while open, or the minutes missing from a short punched lunch, right after it; "Pause auto" caption only in the no-lunch case); times above the track (clock-in, each break start, last punch at its position while open / trailing once closed), durations below (lunch in orange). Hovering a segment shows its length in a capsule; hovering a top-row time shows the punch direction, its times and the duration when available.
 - A full-width 32 pt split button: the wide segment names the next direction (`Pointer · Entrée` or `Pointer · Sortie`) and punches now, the clock segment opens the editor.
 - Footer: `Ouvrir mon.adp.com` / `Open mon.adp.com` link with an external-link glyph on the left; ellipsis menu on the right with Settings (⌘,) and Quit (⌘Q). The old footer version and gear are removed.
 - Settings page (drill-in inside the popover, always dark, 340 pt, opened from the footer ellipsis menu, right-click menu or ⌘,): grouped sections with small semibold headers — work day (daily target, minimum lunch), reminders, general (launch at login, language FR/EN/system default), an ADP account drill-in row, and About (version line `Version <short> (<build>)`, update status and Check button; the update row is hidden when Sparkle is unavailable). Changes apply live. There is no Quit button in Settings.
@@ -126,8 +127,8 @@ All day math lives in `ADPCore/DayCore` and is unit-tested. Rules, defaults and 
 cd native-app
 open ADPMaster.xcodeproj       # scheme ADPMaster, destination My Mac, ⌘R
 ./deploy.sh                    # Release → /Applications/ADP Master.app, relaunched
-(cd ADPCore && swift build && swift test)   # 0 warnings, 165 / 165 green
-xcodebuild -project ADPMaster.xcodeproj -scheme ADPMaster -destination 'platform=macOS' test   # same 165, or ⌘U
+(cd ADPCore && swift build && swift test)   # 0 warnings, 168 / 168 green
+xcodebuild -project ADPMaster.xcodeproj -scheme ADPMaster -destination 'platform=macOS' test   # same 168, or ⌘U
 ```
 
 - `deploy.sh` builds with DerivedData in `build/DerivedData`.

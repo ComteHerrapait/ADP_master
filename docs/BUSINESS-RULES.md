@@ -1,7 +1,7 @@
 # Business rules — source of truth
 
 Spec the Swift implementation (`native-app/ADPCore/Sources/ADPCore/DayCore.swift`) must match.
-The unit tests in `ADPCoreTests` pin these rules (165 today). Any divergence is a bug.
+The unit tests in `ADPCoreTests` pin these rules (168 today). Any divergence is a bug.
 
 ## 1. Settings (defaults)
 
@@ -95,7 +95,14 @@ Punch button — the popover's only manual punch path, split in two segments:
 - No action buttons, never punch: clicking a banner only dismisses it.
 - The reminder plays the bundled `EndOfDayChime.caf`.
 - The lunch return reminder plays `LunchChime.caf` and fires once, at clock-out + `lunchMinutes`.
-  A successful punch, or a new open day, cancels it.
+  A successful punch, a new open day, logout, or a pending reminder that is stale, past, no
+  longer matches the return time or no longer applies cancels it.
+- Lunch settings apply immediately. Disabling `lunchReminderEnabled` cancels an automatic
+  pending reminder but keeps a manual `Me rappeler` reminder. Changing `lunchMinutes`
+  reschedules a pending reminder to the new return time, or cancels it when the rule no
+  longer applies. A denied permission stays silent for automatic attempts and shows
+  feedback only for a manual request. Dismissing a reminder suppresses automatic
+  rescheduling for that lunch.
 - Outage flag: set on the first `unavailable` probe, cleared by the next successful probe.
   No repeat notification until a probe succeeds.
 - Outage never opens the login window; only auth failures (401/403/302) do.
@@ -147,14 +154,16 @@ Both are **views of the same `DayResult`**; they never recompute `worked`, `rema
   `Retour possible depuis HH:MM` with no reminder button.
   - `Me rappeler` schedules one sound notification at last punch + `lunchMinutes`.
   - The `Rappel de reprise` setting schedules it automatically on every lunch clock-out.
-  - A successful punch, or a new open day, cancels the reminder.
+  - A successful punch, a new open day, logout or a lunch setting change cancels or
+    reschedules the reminder as in §4.
 - Duplicated arithmetic (display only): timeline lunch-gap identification mirrors §2's
   "longest out→in gap touching the window", cross-checked against `lunchDetected`.
 - "Fin de journée" (hero headline): `suggestedClockOut` while open and short of target, else the last punch.
 - Overnight spans not drawn (same limitation as §2).
 - Palette is **always dark**, from `docs/designs/punch-assist-revised-popover.html`, whatever the system appearance:
   card `#1d1d20`, text `#f2f2f4` / `#a9a9b2`, blue `#4f9bff`, green `#34c759`, orange `#f5a524`.
-  This palette applies to the popover only. Settings is the only separate native macOS window and follows the system appearance.
+  This palette applies to the popover and its in-popover Settings and ADP account pages.
+  There is no separate Settings window and no system-appearance variant.
 
 ## 7. Pay period
 

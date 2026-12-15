@@ -61,4 +61,14 @@ final class StringsTests: XCTestCase {
         XCTAssertEqual(fr.aboutSection, "À propos")
         XCTAssertEqual(en.aboutSection, "About")
     }
+
+    func testProjectionAndMoreActionsStrings() {
+        let fr = Strings(lang: "fr")
+        let en = Strings(lang: "en")
+
+        XCTAssertEqual(fr.projection, "Projection")
+        XCTAssertEqual(en.projection, "Projection")
+        XCTAssertEqual(fr.moreActions, "Plus d'actions")
+        XCTAssertEqual(en.moreActions, "More actions")
+    }
 }

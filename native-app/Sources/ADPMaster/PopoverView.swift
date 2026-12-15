@@ -103,6 +103,7 @@ struct PopoverView: View {
             .buttonStyle(.plain)
             .foregroundStyle(Palette.textSecondary)
             .help(state.strings.refresh)
+            .accessibilityLabel(state.strings.refresh)
             .disabled(state.isRefreshing || state.isPunching)
         }
     }
@@ -409,6 +410,7 @@ struct PopoverView: View {
             .foregroundStyle(Palette.textSecondary)
             .keyboardShortcut(.cancelAction)
             .help(state.strings.cancel)
+            .accessibilityLabel(state.strings.cancel)
         }
     }
 
@@ -516,6 +518,7 @@ struct PopoverView: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(Palette.textSecondary)
                 .help(state.strings.reminderCancel)
+                .accessibilityLabel(state.strings.reminderCancel)
             }
         } else {
             Button {
@@ -737,6 +740,7 @@ struct PopoverView: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
+            .accessibilityLabel(state.strings.moreActions)
         }
     }
 
