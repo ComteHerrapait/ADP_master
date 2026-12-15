@@ -54,8 +54,19 @@ final class AppState: ObservableObject {
         didSet {
             guard settings != oldValue else { return }
             SettingsStore.save(settings)
+            let lunchChanged = settings.lunchMinutes != oldValue.lunchMinutes
+                || settings.lunchReminderEnabled != oldValue.lunchReminderEnabled
             // Settings take effect immediately in the popover.
             recomputeDay()
+            if lunchChanged {
+                if isSessionValid, let day {
+                    evaluateLunchReminder(day: day)
+                } else if !settings.lunchReminderEnabled,
+                          lunchReminderIsAutomatic
+                              || lunchReminderPendingRequest?.automatic == true {
+                    cancelLunchReminder()
+                }
+            }
         }
     }
     @Published var isLoggingIn = false
@@ -71,6 +82,9 @@ final class AppState: ObservableObject {
     /// disk so the popover has something to show before the first fetch; nil
     /// until the first successful load. Kept stale on a transient failure.
     @Published var debitCredit: DebitCredit?
+    /// Return minute of the scheduled lunch reminder, in minutes since midnight.
+    /// nil when no reminder is pending.
+    @Published private(set) var lunchReminderAt: Int?
 
     // MARK: - Saved credentials (zero-input auto sign-in)
 
@@ -110,6 +124,29 @@ final class AppState: ObservableObject {
     /// Set on the transition into an outage so the notification is posted once;
     /// cleared by the next successful probe.
     private var outageNotified = false
+    private struct LunchReminderRequest {
+        let dayKey: String
+        let minutes: Int
+        let automatic: Bool
+    }
+
+    /// Identifier of the pending lunch reminder. Cancel needs the exact id of
+    /// the last schedule, because it carries the day key.
+    private var lunchReminderIdentifier: String?
+    /// True when the pending reminder was scheduled by the setting, not by the
+    /// user's "Remind me" button.
+    private var lunchReminderIsAutomatic = false
+    /// Return minute the user dismissed for the current lunch. The automatic
+    /// setting must not re-schedule it on the next refresh.
+    private var lunchReminderSuppressedAt: Int?
+    /// Latest requested schedule. Cleared when the operation finishes or is
+    /// cancelled.
+    private var lunchReminderPendingRequest: LunchReminderRequest?
+    /// Generation token. Every new schedule and every cancel increments it.
+    private var lunchReminderGeneration = 0
+    /// Last schedule operation. A new schedule awaits it before adding, so a
+    /// stale cleanup cannot remove a newer pending request.
+    private var lunchReminderOperation: Task<Void, Never>?
 
     // MARK: - Init
 
@@ -175,7 +212,7 @@ final class AppState: ObservableObject {
     /// A 200 HTML page is the expired-session login page, i.e. `.expired`.
     var isOutage: Bool { sessionState == .unavailable }
 
-    /// Glyph selector for `MenuBarLabelView`; `.down` during an outage, `.none`
+    /// Glyph selector for the menu bar item; `.down` during an outage, `.none`
     /// when the session is invalid or the day has not been computed yet.
     var menuBarStatus: DayCore.MenuBarStatus {
         DayCore.menuBarStatus(valid: status?.valid == true, day: day, down: isOutage)
@@ -190,9 +227,16 @@ final class AppState: ObservableObject {
     }
 
     /// Menu bar label content: "ADP" outage, "!" invalid, "3h12"/"45m"
-    /// remaining, "OK" done. "…" until the very first probe answers.
+    /// remaining, "+6m"/"+1h05" overtime, "OK" at the exact target. "…" until
+    /// the very first probe answers.
     var menuBarLabel: String {
         DayCore.menuBarLabel(valid: status?.valid, day: day, down: isOutage)
+    }
+
+    /// True when the menu bar shows a completed day. The menu bar tints the
+    /// label green in that case.
+    var menuBarDone: Bool {
+        DayCore.menuBarDone(valid: status?.valid, day: day, down: isOutage)
     }
 
     var menuBarTooltip: String {
@@ -202,6 +246,9 @@ final class AppState: ObservableObject {
             return "\(strings.appName) — \(strings.outageTooltip(status?.httpStatus ?? 0))"
         case .valid:
             guard let day else { return "\(strings.appName) — \(strings.sessionExpired)" }
+            if day.remaining <= 0 {
+                return "\(strings.appName) — \(strings.overtime) : \(DayCore.formatDuration(max(0, day.worked - day.target)))"
+            }
             return "\(strings.appName) — \(strings.remaining) : \(DayCore.formatDuration(day.remaining))"
         case .expired, .unknown:
             return "\(strings.appName) — \(strings.sessionExpired)"
@@ -489,6 +536,10 @@ final class AppState: ObservableObject {
 
     private func reportSuccess(_ result: PunchResult, nextAction: String) async {
         setFeedback(successMessage(result, nextAction: nextAction), isError: false)
+        // A new punch starts a new break; an earlier dismissal no longer applies.
+        lunchReminderSuppressedAt = nil
+        // Any successful punch ends the lunch break.
+        cancelLunchReminder()
         // The 60 s tick may be in flight; its result predates the punch, so wait
         // for it to land and fetch once more instead of showing stale times.
         await refreshStatusEventually()
@@ -530,6 +581,8 @@ final class AppState: ObservableObject {
         if check.entries.contains(where: { $0.entryDateTime == result.entryDateTime }) {
             let confirmed = successMessage(result, nextAction: nextAction)
             setFeedback("\(strings.punchConfirmedTimeout) \(confirmed)", isError: false)
+            // The punch landed, so the lunch break is over.
+            cancelLunchReminder()
         } else {
             setFeedback(strings.punchUnconfirmed, isError: true)
         }
@@ -539,6 +592,8 @@ final class AppState: ObservableObject {
 
     /// Once-per-day UserDefaults keys (existence is all that is checked).
     private static let targetNotifyPrefix = "notify.target."
+    /// Identifier prefix of the lunch reminder. The suffix is the local day key.
+    private static let lunchReminderPrefix = "lunchReturn."
 
     /// One notification per outage, posted on the transition into
     /// `.unavailable`. `outageNotified` is only cleared by a successful probe,
@@ -565,6 +620,8 @@ final class AppState: ObservableObject {
         guard PunchNotification.isAvailable else { return }
         guard status?.valid == true else { return }
 
+        evaluateLunchReminder(day: day)
+
         let strings = self.strings
         let defaults = UserDefaults.standard
         let due = DayCore.dueNotifications(day: day, notifyEnabled: settings.notifyEnabled)
@@ -585,6 +642,256 @@ final class AppState: ObservableObject {
                     defaults: defaults
                 )
             }
+        }
+    }
+
+    // MARK: - Lunch return reminder
+
+    /// Schedules the lunch return reminder at `minutes`, for the local day
+    /// `dayKey`. The user starts the schedule, or the setting starts it.
+    /// The reminder never punches.
+    ///
+    /// `automatic` marks a setting-driven reminder. `showDeniedFeedback` is
+    /// false for automatic attempts: a denied permission stays silent.
+    func scheduleLunchReminder(
+        at minutes: Int,
+        dayKey: String,
+        automatic: Bool = false,
+        showDeniedFeedback: Bool = true
+    ) async {
+        guard PunchNotification.isAvailable else { return }
+
+        lunchReminderGeneration += 1
+        let generation = lunchReminderGeneration
+        lunchReminderPendingRequest = LunchReminderRequest(
+            dayKey: dayKey,
+            minutes: minutes,
+            automatic: automatic
+        )
+        let previous = lunchReminderOperation
+        let operation = Task { @MainActor [weak self] in
+            await previous?.value
+            guard let self else { return }
+            await self.performScheduleLunchReminder(
+                at: minutes,
+                dayKey: dayKey,
+                automatic: automatic,
+                showDeniedFeedback: showDeniedFeedback,
+                generation: generation
+            )
+            if self.lunchReminderGeneration == generation {
+                self.lunchReminderPendingRequest = nil
+            }
+        }
+        lunchReminderOperation = operation
+        await operation.value
+    }
+
+    /// Runs one serialized schedule attempt. The generation checks drop a
+    /// request that a cancel or a newer schedule replaced.
+    private func performScheduleLunchReminder(
+        at minutes: Int,
+        dayKey: String,
+        automatic: Bool,
+        showDeniedFeedback: Bool,
+        generation: Int
+    ) async {
+        guard generation == lunchReminderGeneration else { return }
+        guard let date = DayCore.composeDate(minutes: minutes) else { return }
+        let interval = date.timeIntervalSinceNow
+        guard interval > 0 else { return }
+
+        let notificationSettings = await UNUserNotificationCenter.current().notificationSettings()
+        guard generation == lunchReminderGeneration else { return }
+        guard notificationSettings.authorizationStatus != .denied else {
+            if showDeniedFeedback {
+                setFeedback(strings.reminderDenied, isError: true)
+            }
+            return
+        }
+
+        let strings = self.strings
+        let identifier = Self.lunchReminderPrefix + dayKey
+        let content = UNMutableNotificationContent()
+        content.title = strings.notifLunchTitle
+        content.body = strings.notifLunchBody
+        // Custom chime: LunchChime.caf is bundled in Resources.
+        content.sound = UNNotificationSound(named: UNNotificationSoundName("LunchChime.caf"))
+
+        let trigger = UNTimeIntervalNotificationTrigger(
+            timeInterval: max(1, interval),
+            repeats: false
+        )
+        let request = UNNotificationRequest(
+            identifier: identifier,
+            content: content,
+            trigger: trigger
+        )
+
+        do {
+            try await UNUserNotificationCenter.current().add(request)
+        } catch {
+            logLine("[notif] lunch reminder failed: \(error.localizedDescription)")
+            return
+        }
+
+        guard generation == lunchReminderGeneration else {
+            // A cancel or a newer schedule superseded this add. Remove the late
+            // request and leave the published state to the newer generation.
+            let center = UNUserNotificationCenter.current()
+            center.removePendingNotificationRequests(withIdentifiers: [identifier])
+            center.removeDeliveredNotifications(withIdentifiers: [identifier])
+            logLine("[notif] stale lunch reminder discarded")
+            return
+        }
+
+        lunchReminderIdentifier = identifier
+        lunchReminderAt = minutes
+        lunchReminderIsAutomatic = automatic
+        if !automatic {
+            // A manual request overrides an earlier dismissal.
+            lunchReminderSuppressedAt = nil
+        }
+        logLine("[notif] lunch reminder scheduled at \(DayCore.formatTime(minutes))")
+    }
+
+    /// Removes the pending lunch reminder and its delivered banner.
+    /// The automatic setting may schedule it again on the next refresh.
+    func cancelLunchReminder() {
+        lunchReminderGeneration += 1
+        let identifier = lunchReminderIdentifier
+            ?? lunchReminderPendingRequest.map { Self.lunchReminderPrefix + $0.dayKey }
+            ?? day.map { Self.lunchReminderPrefix + $0.today }
+        let hadReminder = lunchReminderAt != nil
+        lunchReminderAt = nil
+        lunchReminderIdentifier = nil
+        lunchReminderIsAutomatic = false
+        lunchReminderPendingRequest = nil
+
+        guard PunchNotification.isAvailable, let identifier else { return }
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: [identifier])
+        center.removeDeliveredNotifications(withIdentifiers: [identifier])
+        if hadReminder {
+            logLine("[notif] lunch reminder cancelled")
+        }
+    }
+
+    /// Cancels the reminder on the user's request. The automatic setting must
+    /// not re-schedule it for the same lunch.
+    func dismissLunchReminder() {
+        lunchReminderSuppressedAt = lunchReminderAt
+        cancelLunchReminder()
+    }
+
+    /// Applies the lunch return rule after a successful refresh or a lunch
+    /// setting change.
+    ///
+    /// - An open day cancels the reminder and clears the dismissal.
+    /// - A pending reminder that is stale, past, no longer applies or no longer
+    ///   matches the return time is cancelled.
+    /// - Disabling the setting cancels an automatic reminder. A manual
+    ///   reminder keeps working.
+    /// - When the setting is on, a lunch clock-out schedules the reminder
+    ///   automatically.
+    private func evaluateLunchReminder(day: DayResult) {
+        if day.open {
+            lunchReminderSuppressedAt = nil
+            cancelLunchReminder()
+            return
+        }
+
+        let expectedIdentifier = Self.lunchReminderPrefix + day.today
+        let nowMinute = DayCore.minutesSinceMidnight(Date())
+        let returnMinute = DayCore.lunchReturnMinutes(
+            day,
+            lunchMinutes: settings.lunchMinutes
+        )
+        let returnIsFuture = returnMinute.map { $0 > nowMinute } ?? false
+
+        let manualPublished = lunchReminderAt != nil
+            && !lunchReminderIsAutomatic
+            && lunchReminderIdentifier == expectedIdentifier
+        let manualInFlight = lunchReminderPendingRequest.map {
+            !$0.automatic && $0.dayKey == day.today
+        } ?? false
+        let manualPending = manualPublished || manualInFlight
+
+        let publishedValid = lunchReminderAt != nil
+            && returnIsFuture
+            && lunchReminderAt == returnMinute
+            && lunchReminderIdentifier == expectedIdentifier
+        let inFlightValid = lunchReminderPendingRequest.map {
+            $0.dayKey == day.today && $0.minutes == returnMinute && returnIsFuture
+        } ?? false
+
+        if (lunchReminderAt != nil || lunchReminderIdentifier != nil) && !publishedValid {
+            cancelLunchReminder()
+        }
+        if lunchReminderPendingRequest != nil && !inFlightValid {
+            cancelLunchReminder()
+        }
+
+        guard settings.lunchReminderEnabled else {
+            if lunchReminderAt != nil, lunchReminderIsAutomatic {
+                cancelLunchReminder()
+            }
+            if lunchReminderPendingRequest?.automatic == true {
+                cancelLunchReminder()
+            }
+            if manualPending,
+               returnIsFuture,
+               let returnMinute,
+               lunchReminderAt != returnMinute,
+               lunchReminderPendingRequest?.minutes != returnMinute {
+                scheduleLunchReminderSilently(
+                    at: returnMinute,
+                    dayKey: day.today,
+                    automatic: false
+                )
+            }
+            return
+        }
+
+        guard returnIsFuture, let returnMinute else { return }
+        guard lunchReminderSuppressedAt != returnMinute else { return }
+        guard lunchReminderAt != returnMinute else { return }
+        if let request = lunchReminderPendingRequest,
+           request.dayKey == day.today,
+           request.minutes == returnMinute {
+            return
+        }
+
+        // A manual reminder follows the new lunch length, not the setting.
+        if manualPending {
+            scheduleLunchReminderSilently(
+                at: returnMinute,
+                dayKey: day.today,
+                automatic: false
+            )
+            return
+        }
+
+        scheduleLunchReminderSilently(
+            at: returnMinute,
+            dayKey: day.today,
+            automatic: true
+        )
+    }
+
+    private func scheduleLunchReminderSilently(
+        at minutes: Int,
+        dayKey: String,
+        automatic: Bool
+    ) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.scheduleLunchReminder(
+                at: minutes,
+                dayKey: dayKey,
+                automatic: automatic,
+                showDeniedFeedback: false
+            )
         }
     }
 
@@ -641,6 +948,8 @@ final class AppState: ObservableObject {
     /// untouched (auto sign-in keeps working) and no login window is opened —
     /// the popover's own "Se connecter" button handles that.
     func logout() {
+        cancelLunchReminder()
+        lunchReminderSuppressedAt = nil
         Task {
             // Off the main thread: `HTTPCookieStorage` syncs on a default-QoS
             // queue (priority inversion otherwise). Same domain filter as the

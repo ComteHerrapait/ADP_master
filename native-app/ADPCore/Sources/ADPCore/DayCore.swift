@@ -132,10 +132,12 @@ public enum DayCore {
         return "\(pad(m / 60)):\(pad(m % 60))"
     }
 
-    /// `d < 0 ? d + 1440 : d` — the +24h wrap used for pairs, gaps and the
-    /// open period. Exposed so the wrap arithmetic is testable on its own.
+    /// `delta mod 1440` — the clock wrap used for pairs, gaps, the open period
+    /// and lunch return times. Exposed so the wrap arithmetic is testable on
+    /// its own.
     public static func wrapMinutes(_ delta: Int) -> Int {
-        delta < 0 ? delta + 1440 : delta
+        let m = delta % 1440
+        return m < 0 ? m + 1440 : m
     }
 
     // MARK: - computeDay

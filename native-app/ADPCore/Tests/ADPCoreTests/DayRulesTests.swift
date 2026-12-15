@@ -1,5 +1,5 @@
 // DayRulesTests — the app-side rules in DayRules.swift: ring, menu bar, end of
-// day, notifications, strict parsing and punch date.
+// day, timeline, lunch return, notifications, strict parsing and punch date.
 // Fixtures use Europe/Paris, a 444 min target, a 45 min lunch and 11:30–14:15.
 
 import XCTest
@@ -87,9 +87,42 @@ final class DayRulesTests: XCTestCase {
         XCTAssertEqual(DayCore.menuBarLabel(valid: nil, day: nil), "…")
         XCTAssertEqual(DayCore.menuBarLabel(valid: false, day: day(worked: 0, remaining: 444)), "!")
         XCTAssertEqual(DayCore.menuBarLabel(valid: true, day: nil), "!")
-        XCTAssertEqual(DayCore.menuBarLabel(valid: true, day: day(worked: 450, remaining: 0)), "OK")
+        XCTAssertEqual(DayCore.menuBarLabel(valid: true, day: day(worked: 444, remaining: 0)), "OK")
         XCTAssertEqual(DayCore.menuBarLabel(valid: true, day: day(worked: 259, remaining: 185)), "3h05")
         XCTAssertEqual(DayCore.menuBarLabel(valid: true, day: day(worked: 399, remaining: 45)), "45m")
+    }
+
+    func testMenuBarLabelOvertime() {
+        XCTAssertEqual(DayCore.menuBarLabel(valid: true, day: day(worked: 450, remaining: 0)), "+6m")
+        XCTAssertEqual(DayCore.menuBarLabel(valid: true, day: day(worked: 504, remaining: 0)), "+1h00")
+    }
+
+    func testMenuBarLabelInvalidAndOutageUnchanged() {
+        XCTAssertEqual(DayCore.menuBarLabel(valid: nil, day: nil, down: true), "ADP")
+        XCTAssertEqual(DayCore.menuBarLabel(valid: false, day: nil, down: true), "ADP")
+        XCTAssertEqual(
+            DayCore.menuBarLabel(valid: true, day: day(worked: 504, remaining: 0), down: true),
+            "ADP"
+        )
+        XCTAssertEqual(
+            DayCore.menuBarLabel(valid: false, day: day(worked: 504, remaining: 0)),
+            "!"
+        )
+        XCTAssertEqual(DayCore.menuBarLabel(valid: true, day: nil), "!")
+    }
+
+    func testMenuBarDone() {
+        let done = day(worked: 444, remaining: 0)
+        let overtime = day(worked: 450, remaining: 0)
+        let notDone = day(worked: 259, remaining: 185)
+        XCTAssertTrue(DayCore.menuBarDone(valid: true, day: done))
+        XCTAssertTrue(DayCore.menuBarDone(valid: true, day: overtime))
+        XCTAssertFalse(DayCore.menuBarDone(valid: true, day: notDone))
+        XCTAssertFalse(DayCore.menuBarDone(valid: false, day: done))
+        XCTAssertFalse(DayCore.menuBarDone(valid: nil, day: done))
+        XCTAssertFalse(DayCore.menuBarDone(valid: true, day: done, down: true))
+        XCTAssertFalse(DayCore.menuBarDone(valid: true, day: nil))
+        XCTAssertFalse(DayCore.menuBarDone(valid: nil, day: nil))
     }
 
     // MARK: - End of day
@@ -114,6 +147,154 @@ final class DayRulesTests: XCTestCase {
     func testEndOfDayNoPunchIsNil() {
         let day = Fixtures.day([], now: "2026-11-02T09:30:00+01:00")
         XCTAssertNil(DayCore.endOfDayMinutes(day))
+    }
+
+    // MARK: - Timeline
+
+    /// Reads an ISO punch like the default `DayCore` helpers: the embedded
+    /// offset, then the hour in the machine time zone. Expectations therefore
+    /// hold in any time zone, as in `testEndOfDayDoneIsLastPunch`.
+    private func isoMinutes(_ iso: String) -> Int {
+        DayCore.toMinutes(iso: iso)
+    }
+
+    func testTimelineEndEmptyDayIsNil() {
+        let now = "2026-11-02T09:30:00+01:00"
+        let day = Fixtures.day([], now: now)
+        XCTAssertNil(DayCore.timelineEndMinutes(day, nowMinutes: isoMinutes(now)))
+    }
+
+    func testTimelineEndClosedDayIsLastPunch() {
+        let last = "2026-11-02T17:30:00+01:00"
+        let day = Fixtures.day(
+            ["2026-11-02T09:00:00+01:00", last],
+            now: "2026-11-02T18:00:00+01:00"
+        )
+        let now = isoMinutes("2026-11-02T18:00:00+01:00")
+        XCTAssertFalse(day.open)
+        XCTAssertEqual(day.entries.last?.time, "17:30")
+        // 17:30 = 1050 on a Europe/Paris host.
+        XCTAssertEqual(DayCore.timelineEndMinutes(day, nowMinutes: now), isoMinutes(last))
+        XCTAssertLessThan(DayCore.timelineEndMinutes(day, nowMinutes: now) ?? 0, now)
+    }
+
+    func testTimelineEndOpenDayUsesSuggestion() {
+        let now = "2026-11-02T09:30:00+01:00"
+        let day = Fixtures.day(["2026-11-02T09:00:00+01:00"], now: now)
+        let end = DayCore.timelineEndMinutes(day, nowMinutes: isoMinutes(now))
+        XCTAssertEqual(end, day.suggestedClockOut)
+        XCTAssertGreaterThan(end ?? 0, isoMinutes(now))
+    }
+
+    func testTimelineEndOpenTargetReachedEndsAtNow() {
+        let now = "2026-11-02T17:45:00+01:00"
+        let day = Fixtures.day(
+            ["2026-11-02T09:00:00+01:00",
+             "2026-11-02T12:00:00+01:00",
+             "2026-11-02T12:45:00+01:00"],
+            now: now
+        )
+        XCTAssertTrue(day.open)
+        XCTAssertEqual(day.remaining, 0)
+        XCTAssertNil(day.suggestedClockOut)
+        XCTAssertEqual(DayCore.timelineEndMinutes(day, nowMinutes: isoMinutes(now)), isoMinutes(now))
+        XCTAssertGreaterThan(isoMinutes(now), isoMinutes("2026-11-02T12:45:00+01:00"))
+    }
+
+    func testTimelineEndOpenSinglePunchIsSuggestionNotPunch() {
+        let punch = "2026-11-02T08:30:00+01:00"
+        let now = "2026-11-02T09:00:00+01:00"
+        let day = Fixtures.day([punch], now: now)
+        let end = DayCore.timelineEndMinutes(day, nowMinutes: isoMinutes(now))
+        XCTAssertEqual(end, day.suggestedClockOut)
+        XCTAssertNotEqual(end, isoMinutes(punch))
+        XCTAssertGreaterThan(end ?? 0, isoMinutes(now))
+    }
+
+    // MARK: - Lunch return
+
+    func testLunchReturnAfterWindowClockOut() {
+        let last = "2026-11-02T12:30:00+01:00"
+        let day = Fixtures.day(
+            ["2026-11-02T09:00:00+01:00", last],
+            now: "2026-11-02T13:00:00+01:00"
+        )
+        XCTAssertFalse(day.open)
+        XCTAssertEqual(day.entries.map(\.time), ["09:00", "12:30"])
+        // 12:30 + 45 = 13:15 (795 on a Europe/Paris host).
+        XCTAssertEqual(
+            DayCore.lunchReturnMinutes(day, lunchMinutes: 45),
+            DayCore.wrapMinutes(isoMinutes(last) + 45)
+        )
+    }
+
+    func testLunchReturnOutsideWindowIsNil() {
+        let day = Fixtures.day(
+            ["2026-11-02T09:00:00+01:00", "2026-11-02T10:00:00+01:00"],
+            now: "2026-11-02T10:30:00+01:00"
+        )
+        XCTAssertNil(DayCore.lunchReturnMinutes(day, lunchMinutes: 45))
+    }
+
+    func testLunchReturnOpenDayIsNil() {
+        let day = Fixtures.day(
+            ["2026-11-02T09:00:00+01:00"],
+            now: "2026-11-02T09:30:00+01:00"
+        )
+        XCTAssertTrue(day.open)
+        XCTAssertNil(DayCore.lunchReturnMinutes(day, lunchMinutes: 45))
+    }
+
+    func testLunchReturnSinglePunchIsNil() {
+        let day = Fixtures.day(
+            ["2026-11-02T12:30:00+01:00"],
+            now: "2026-11-02T13:00:00+01:00"
+        )
+        XCTAssertNil(DayCore.lunchReturnMinutes(day, lunchMinutes: 45))
+    }
+
+    func testLunchReturnZeroLunchIsNil() {
+        let day = Fixtures.day(
+            ["2026-11-02T09:00:00+01:00", "2026-11-02T12:30:00+01:00"],
+            now: "2026-11-02T13:00:00+01:00"
+        )
+        XCTAssertNil(DayCore.lunchReturnMinutes(day, lunchMinutes: 0))
+    }
+
+    func testLunchReturnLateWindowClockOut() {
+        let last = "2026-11-02T14:00:00+01:00"
+        let day = Fixtures.day(
+            ["2026-11-02T09:00:00+01:00", last],
+            now: "2026-11-02T14:30:00+01:00"
+        )
+        // 14:00 + 45 = 14:45 (885 on a Europe/Paris host).
+        XCTAssertEqual(
+            DayCore.lunchReturnMinutes(day, lunchMinutes: 45),
+            DayCore.wrapMinutes(isoMinutes(last) + 45)
+        )
+    }
+
+    func testLunchReturnStartedAfterWindowEndIsNil() {
+        let day = Fixtures.day(
+            ["2026-11-02T15:00:00+01:00", "2026-11-02T15:30:00+01:00"],
+            now: "2026-11-02T16:00:00+01:00"
+        )
+        XCTAssertFalse(day.startedBeforeLunch)
+        XCTAssertNil(DayCore.lunchReturnMinutes(day, lunchMinutes: 45))
+    }
+
+    func testLunchReturnWithLargeLunchCrossesMidnight() {
+        let last = "2026-11-02T14:15:00+01:00"
+        let day = Fixtures.day(
+            ["2026-11-02T09:00:00+01:00", last],
+            now: "2026-11-02T14:30:00+01:00"
+        )
+        // 14:15 + 600 = 1455 → 00:15 (15) on a Europe/Paris host, wrapped
+        // through the clock on hosts where the parsed local time lands earlier.
+        XCTAssertEqual(
+            DayCore.lunchReturnMinutes(day, lunchMinutes: 600),
+            DayCore.wrapMinutes(isoMinutes(last) + 600)
+        )
     }
 
     // MARK: - Notifications

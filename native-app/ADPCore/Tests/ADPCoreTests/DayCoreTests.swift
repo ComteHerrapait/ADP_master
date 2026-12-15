@@ -197,6 +197,12 @@ final class DayCoreTests: XCTestCase {
         XCTAssertEqual(DayCore.wrapMinutes(540 - 600), 1380) // -60 → +1440
     }
 
+    func testWrapMinutesModuloBeyondOneDay() {
+        XCTAssertEqual(DayCore.wrapMinutes(1440), 0)
+        XCTAssertEqual(DayCore.wrapMinutes(1500), 60)
+        XCTAssertEqual(DayCore.wrapMinutes(-1500), 1380)
+    }
+
     // 11c. Reachable wrap through computeDay: clocked in at 22:00 and "now" is
     // 01:00 on the same local date (replayed clock), open period wraps to 180.
     func testOpenPeriodWrapsPastMidnight() {

@@ -1,7 +1,9 @@
 // DayTimelineView.swift — the day timeline.
 //
-// The axis runs from the first punch to now while the day is open. It runs from
-// the first punch to the last punch once the day is closed.
+// The axis runs from the first punch to the advertised "Fin de journée" while the
+// day is open. That end is the suggested clock-out until the target is reached.
+// Once the target is reached, the axis ends at now. The axis runs from the first
+// punch to the last punch once the day is closed.
 //
 // The file holds the track geometry, the segment types and the fixed-clock
 // previews. `PopoverView.dayTimeline(_:)` is the only caller. It passes the live
@@ -10,6 +12,9 @@
 // This is a pure derived view of `DayResult`. It recomputes no rule. The per-row
 // durations only feed the labels; they mirror `DayCore.computeDay` arithmetic
 // and do not replace it. The lunch gap comes from `DayResult.lunchGapIndex`.
+//
+// Hovering a segment shows its length in a floating capsule over the track.
+// The capsule sits on the segment midpoint and stays inside the track width.
 
 import ADPCore
 import SwiftUI
@@ -18,9 +23,14 @@ import SwiftUI
 
 /// The day timeline, self-contained for previews without an `AppState`.
 ///
-/// The axis runs from the first punch to now while the day is open. It runs to
-/// the last punch once the day is closed. `now` is injected in minutes since
-/// midnight, so previews stay deterministic.
+/// The axis start is the first punch. The axis end comes from
+/// `DayCore.timelineEndMinutes`: the suggested clock-out while the day is open
+/// and short of target, now once the target is reached, the last punch once the
+/// day is closed. `now` is injected in minutes since midnight, so previews stay
+/// deterministic.
+///
+/// While open and short of target, the work done runs solid blue to now. The
+/// remaining span to the axis end shows as a faded blue projection.
 ///
 /// The view renders only when punches exist. It skips degenerate axes
 /// (`end <= start`). Times are rebuilt from `day.entries` with
@@ -33,7 +43,13 @@ struct DayTimelineView: View {
     /// Minutes since midnight.
     let now: Int
 
+    /// Segment under the pointer. Nil when no segment is hovered.
+    @State private var hovered: TimelineHover?
+
     private static let timelineTrackHeight: CGFloat = 8
+    /// Fixed width for the hover duration capsule. It fits durations like "12h34".
+    private static let durationPillWidth: CGFloat = 56
+    private static let durationPillHeight: CGFloat = 18
     private static let timelineLabelHeight: CGFloat = 14
     /// Reserved width for every timeline caption. The leading edge can then be
     /// clamped without measuring text at runtime.
@@ -52,7 +68,9 @@ struct DayTimelineView: View {
         let times = day.entries.map { DayCore.toMinutes(iso: $0.iso) }
         if let start = times.first {
             let last = times.last ?? start
-            let end = day.open ? max(last, now) : last
+            // The advertised end of day. It falls back to the last punch when
+            // `timelineEndMinutes` has no answer.
+            let end = DayCore.timelineEndMinutes(day, nowMinutes: now) ?? last
             if end > start {
                 timelineTrack(times: times, start: start, end: end)
             }
@@ -73,6 +91,17 @@ struct DayTimelineView: View {
         // clock-in on an odd count, with the same parity as `computeDay`.
         // While open it is always a clock-in.
         let lastPunchLabel = times.count.isMultiple(of: 2) ? strings.subOut : strings.subIn
+        let startHelp = times.count >= 2
+            ? pairTooltip(inMinute: start, outMinute: times[1])
+            : "\(strings.subIn) \(DayCore.formatTime(start))"
+                + durationSuffix(openWorkedMinutes(from: start, end: end))
+        let openLastHelp = "\(strings.subIn) \(DayCore.formatTime(last))"
+            + durationSuffix(openWorkedMinutes(from: last, end: end))
+        let closedLastHelp = closedLastTooltip(
+            times: times,
+            end: end,
+            fallbackLabel: lastPunchLabel
+        )
 
         func fraction(_ t: Int) -> Double {
             min(max(Double(t - start) / span, 0), 1)
@@ -100,7 +129,7 @@ struct DayTimelineView: View {
                     Color.clear
 
                     Text(DayCore.formatTime(start))
-                        .help("\(strings.subIn) \(DayCore.formatTime(start))")
+                        .help(startHelp)
 
                     ForEach(breaks) { breakSpan in
                         let center = centers[breakSpan.id]
@@ -109,7 +138,10 @@ struct DayTimelineView: View {
                             .foregroundStyle(Palette.textSecondary)
                             .frame(width: Self.timelineTimeWidth, alignment: .center)
                             .offset(x: center - Self.timelineTimeWidth / 2)
-                            .help("\(strings.subOut) \(DayCore.formatTime(breakSpan.minute))")
+                            .help(breakTooltip(
+                                outMinute: breakSpan.minute,
+                                inMinute: breakSpan.endMinute
+                            ))
                     }
 
                     if day.open {
@@ -120,12 +152,12 @@ struct DayTimelineView: View {
                                 .lineLimit(1)
                                 .frame(width: Self.timelineTimeWidth, alignment: .center)
                                 .offset(x: center - Self.timelineTimeWidth / 2)
-                                .help("\(strings.subIn) \(DayCore.formatTime(last))")
+                                .help(openLastHelp)
                         }
                     } else {
                         Text(DayCore.formatTime(end))
                             .frame(width: width, alignment: .trailing)
-                            .help("\(lastPunchLabel) \(DayCore.formatTime(end))")
+                            .help(closedLastHelp)
                     }
                 }
                 .frame(width: width, height: Self.timelineLabelHeight, alignment: .topLeading)
@@ -151,7 +183,7 @@ struct DayTimelineView: View {
                                     height: Self.timelineTrackHeight
                                 )
                                 .offset(x: width * CGFloat(segment.from))
-                                .help(segment.tooltip)
+                                .accessibilityLabel(segment.tooltip)
                         }
                     }
 
@@ -164,10 +196,46 @@ struct DayTimelineView: View {
                                 height: Self.timelineTrackHeight
                             )
                             .offset(x: width * CGFloat(virtualBreak.from))
+                            .contentShape(Rectangle())
                             .help(virtualBreak.tooltip)
+                            .accessibilityLabel(virtualBreak.tooltip)
+                    }
+
+                    // Hover readout: the hovered segment length over the track.
+                    if let readout = hoverReadout(in: segments, virtualBreak: virtualBreak) {
+                        durationPill(color: readout.color, duration: readout.duration)
+                            .frame(
+                                width: Self.durationPillWidth,
+                                height: Self.durationPillHeight
+                            )
+                            .offset(
+                                x: pillX(
+                                    midpoint: width * CGFloat((readout.from + readout.to) / 2),
+                                    width: width
+                                ),
+                                y: (Self.timelineTrackHeight - Self.durationPillHeight) / 2
+                            )
+                            .allowsHitTesting(false)
+                            .transition(.opacity)
                     }
                 }
                 .frame(width: width, height: Self.timelineTrackHeight, alignment: .topLeading)
+                .contentShape(Rectangle())
+                .onContinuousHover(coordinateSpace: .local) { phase in
+                    switch phase {
+                    case .active(let location):
+                        let target = hoverTarget(
+                            atX: location.x,
+                            width: width,
+                            segments: segments,
+                            virtualBreak: virtualBreak
+                        )
+                        if target != hovered { hovered = target }
+                    case .ended:
+                        if hovered != nil { hovered = nil }
+                    }
+                }
+                .animation(.easeInOut(duration: 0.12), value: hovered)
             }
             .frame(height: Self.timelineTrackHeight)
 
@@ -209,6 +277,98 @@ struct DayTimelineView: View {
         .accessibilityLabel(strings.punches)
     }
 
+    /// Resolves the hover target from the pointer x inside the track. The
+    /// hatched auto-lunch block sits on top, so it wins where it overlaps a
+    /// segment. Segments cover the rest of the axis.
+    private func hoverTarget(
+        atX x: CGFloat,
+        width: CGFloat,
+        segments: [TimelineSegment],
+        virtualBreak: VirtualBreak?
+    ) -> TimelineHover? {
+        guard width > 0 else { return nil }
+        let fraction = min(max(Double(x / width), 0), 1)
+        if let virtualBreak,
+           contains(fraction, from: virtualBreak.from, to: virtualBreak.to) {
+            return .virtualBreak
+        }
+        if let segment = segments.first(where: {
+            contains(fraction, from: $0.from, to: $0.to)
+        }) {
+            return .segment(segment.id)
+        }
+        if fraction >= 1, let last = segments.last {
+            return .segment(last.id)
+        }
+        return nil
+    }
+
+    /// Half-open segment match, except at the right edge where the last span
+    /// must stay reachable.
+    private func contains(_ value: Double, from: Double, to: Double) -> Bool {
+        value >= from && (value < to || (value == 1 && to == 1))
+    }
+
+    /// Readout under the pointer. The auto-lunch block reuses the capsule with
+    /// its visible duration and the orange dot.
+    private func hoverReadout(
+        in segments: [TimelineSegment],
+        virtualBreak: VirtualBreak?
+    ) -> HoverReadout? {
+        switch hovered {
+        case .segment(let id):
+            guard let segment = segments.first(where: { $0.id == id }) else { return nil }
+            return HoverReadout(
+                from: segment.from,
+                to: segment.to,
+                color: segment.color,
+                duration: segment.duration
+            )
+        case .virtualBreak:
+            guard let virtualBreak else { return nil }
+            return HoverReadout(
+                from: virtualBreak.from,
+                to: virtualBreak.to,
+                color: Palette.orange,
+                duration: virtualBreak.duration
+            )
+        case nil:
+            return nil
+        }
+    }
+
+    /// Leading x of the duration capsule. The capsule centers on the segment
+    /// midpoint and stays inside the track width.
+    private func pillX(midpoint: CGFloat, width: CGFloat) -> CGFloat {
+        let half = Self.durationPillWidth / 2
+        let center = min(max(midpoint, half), max(half, width - half))
+        return center - half
+    }
+
+    /// Floating capsule with a segment-colored dot and the segment length.
+    private func durationPill(color: Color, duration: Int) -> some View {
+        HStack(spacing: 4) {
+            Circle()
+                .fill(color)
+                .frame(width: 5, height: 5)
+            Text(DayCore.formatDuration(duration))
+                .font(.system(size: 10, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(Palette.textPrimary)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 6)
+        .frame(width: Self.durationPillWidth, height: Self.durationPillHeight)
+        .background(
+            Capsule()
+                .fill(Palette.surfaceRaised)
+                .overlay(
+                    Capsule()
+                        .strokeBorder(Palette.border, lineWidth: 1)
+                )
+        )
+    }
+
     /// One label under the bar. The label is leading-aligned in a fixed slot, so
     /// its x can be clamped without measuring it.
     private func timelineCaption(_ text: String, color: Color) -> some View {
@@ -226,6 +386,45 @@ struct DayTimelineView: View {
         reserve: CGFloat = 0
     ) -> CGFloat {
         min(max(x, 0), max(0, width - Self.timelineLabelWidth - reserve))
+    }
+
+    /// Tooltip for a paired clock-in → clock-out span, with its duration.
+    private func pairTooltip(inMinute: Int, outMinute: Int) -> String {
+        let duration = DayCore.wrapMinutes(outMinute - inMinute)
+        return "\(strings.subIn) \(DayCore.formatTime(inMinute)) → "
+            + "\(strings.subOut) \(DayCore.formatTime(outMinute)) · "
+            + DayCore.formatDuration(duration)
+    }
+
+    /// Tooltip for a break start: clock-out → clock-in, with its duration.
+    private func breakTooltip(outMinute: Int, inMinute: Int) -> String {
+        let duration = DayCore.wrapMinutes(inMinute - outMinute)
+        return "\(strings.subOut) \(DayCore.formatTime(outMinute)) → "
+            + "\(strings.subIn) \(DayCore.formatTime(inMinute)) · "
+            + DayCore.formatDuration(duration)
+    }
+
+    /// Tooltip for the trailing label of a closed day: the last pair.
+    private func closedLastTooltip(
+        times: [Int],
+        end: Int,
+        fallbackLabel: String
+    ) -> String {
+        guard times.count >= 2 else {
+            return "\(fallbackLabel) \(DayCore.formatTime(end))"
+        }
+        return pairTooltip(inMinute: times[times.count - 2], outMinute: end)
+    }
+
+    /// Worked minutes of the open period, clamped to the axis end.
+    private func openWorkedMinutes(from last: Int, end: Int) -> Int {
+        let workedEnd = min(max(now, last), end)
+        return DayCore.wrapMinutes(workedEnd - last)
+    }
+
+    /// Optional " · duration" suffix for direction + time tooltips.
+    private func durationSuffix(_ minutes: Int) -> String {
+        minutes > 0 ? " · \(DayCore.formatDuration(minutes))" : ""
     }
 
     /// Collision-free centers for the top-row time labels.
@@ -269,9 +468,10 @@ struct DayTimelineView: View {
     /// Colored spans of the timeline, as fractions of the whole axis.
     ///
     /// The spans mirror `computeDay`: the same pair parity, the same out→in gap
-    /// scan and the same open period (last punch → now). Overnight spans
-    /// (end < start) are skipped, not wrapped. DayCore splits the day at
-    /// midnight, so the UI has the same limitation.
+    /// scan and the same open period. The open period runs solid to now. It then
+    /// continues as a faded projection to the axis end while the target is not
+    /// reached. Overnight spans (end < start) are skipped, not wrapped. DayCore
+    /// splits the day at midnight, so the UI has the same limitation.
     private func timelineSegments(
         times: [Int],
         start: Int,
@@ -293,9 +493,8 @@ struct DayTimelineView: View {
                 from: fraction(times[i]),
                 to: fraction(times[i + 1]),
                 color: Palette.blue,
-                tooltip: "\(strings.subIn) \(DayCore.formatTime(times[i])) → "
-                    + "\(strings.subOut) \(DayCore.formatTime(times[i + 1])) · "
-                    + DayCore.formatDuration(minutes)
+                duration: minutes,
+                tooltip: pairTooltip(inMinute: times[i], outMinute: times[i + 1])
             ))
         }
 
@@ -308,22 +507,40 @@ struct DayTimelineView: View {
                 from: fraction(times[g]),
                 to: fraction(times[g + 1]),
                 color: g == lunchGap ? Palette.orange : Palette.breakGrey,
-                tooltip: "\(strings.subOut) \(DayCore.formatTime(times[g])) → "
-                    + "\(strings.subIn) \(DayCore.formatTime(times[g + 1])) · "
-                    + DayCore.formatDuration(minutes)
+                duration: minutes,
+                tooltip: breakTooltip(outMinute: times[g], inMinute: times[g + 1])
             ))
         }
 
-        // Open period (odd count): last punch → now.
-        if day.open, let last = times.last, end > last {
-            segments.append(TimelineSegment(
-                id: segments.count,
-                from: fraction(last),
-                to: fraction(end),
-                color: Palette.blue,
-                tooltip: "\(strings.subIn) \(DayCore.formatTime(last)) · "
-                    + DayCore.formatDuration(DayCore.wrapMinutes(end - last))
-            ))
+        // Open period (odd count): the last punch → now is solid. The rest of the
+        // axis shows as a faded projection to the advertised end of day. The end
+        // equals now once the target is reached, so no projection is drawn then.
+        if day.open, let last = times.last {
+            let workedEnd = min(max(now, last), end)
+            if workedEnd > last {
+                let minutes = DayCore.wrapMinutes(workedEnd - last)
+                segments.append(TimelineSegment(
+                    id: segments.count,
+                    from: fraction(last),
+                    to: fraction(workedEnd),
+                    color: Palette.blue,
+                    duration: minutes,
+                    tooltip: "\(strings.subIn) \(DayCore.formatTime(last)) · "
+                        + DayCore.formatDuration(minutes)
+                ))
+            }
+            if end > workedEnd {
+                let minutes = DayCore.wrapMinutes(end - workedEnd)
+                segments.append(TimelineSegment(
+                    id: segments.count,
+                    from: fraction(workedEnd),
+                    to: fraction(end),
+                    color: Palette.blue.opacity(0.35),
+                    duration: minutes,
+                    tooltip: "\(strings.subIn) \(DayCore.formatTime(last)) · "
+                        + "\(strings.projection) · \(DayCore.formatDuration(minutes))"
+                ))
+            }
         }
 
         return segments
@@ -340,6 +557,7 @@ struct DayTimelineView: View {
             spans.append(BreakSpan(
                 id: spans.count,
                 minute: times[g],
+                endMinute: times[g + 1],
                 duration: duration,
                 isLunch: g == day.lunchGapIndex
             ))
@@ -398,11 +616,26 @@ struct DayTimelineView: View {
         return VirtualBreak(
             from: from,
             to: to,
+            duration: visibleEnd - visibleStart,
             showsCaption: day.lunchGapIndex == nil,
             tooltip: "\(DayCore.formatTime(visibleStart)) → \(DayCore.formatTime(visibleEnd)) · "
                 + "\(strings.virtualLunch) · \(DayCore.formatDuration(visibleEnd - visibleStart))"
         )
     }
+}
+
+/// Hover target under the pointer on the track.
+private enum TimelineHover: Equatable {
+    case segment(Int)
+    case virtualBreak
+}
+
+/// Values the hover capsule needs for one target.
+private struct HoverReadout {
+    let from: Double
+    let to: Double
+    let color: Color
+    let duration: Int
 }
 
 /// One colored span of the day timeline. Its bounds are fractions (0…1) of the
@@ -412,7 +645,9 @@ private struct TimelineSegment: Identifiable {
     let from: Double
     let to: Double
     let color: Color
-    /// Hover text: direction, the two punch times and the segment length.
+    /// Segment length in minutes. The hover capsule shows it.
+    let duration: Int
+    /// Accessibility text: direction, the two punch times and the segment length.
     let tooltip: String
 }
 
@@ -421,6 +656,7 @@ private struct TimelineSegment: Identifiable {
 private struct BreakSpan: Identifiable {
     let id: Int
     let minute: Int
+    let endMinute: Int
     let duration: Int
     let isLunch: Bool
 }
@@ -429,6 +665,8 @@ private struct BreakSpan: Identifiable {
 private struct VirtualBreak {
     let from: Double
     let to: Double
+    /// Visible length in minutes. The hover capsule shows it.
+    let duration: Int
     /// Kept for the full auto-lunch only. The short-lunch complement stays bare.
     let showsCaption: Bool
     /// Hover text built from the clamped visible bounds.
@@ -500,8 +738,8 @@ private let previewTimelineCalendar: Calendar = {
     )
 }
 
-/// `now` feeds both `DayCore.computeDay` and the view's axis (first punch → now
-/// while open).
+/// `now` feeds both `DayCore.computeDay` and the view's axis (first punch →
+/// advertised end of day while open).
 @MainActor private func previewTimeline(_ punches: [(Int, Int)], now: (Int, Int)) -> some View {
     DayTimelineView(
         day: previewDay(punches, now: now),
@@ -519,8 +757,15 @@ private let previewTimelineCalendar: Calendar = {
     previewTimeline([(9, 2), (12, 30), (13, 15), (17, 48)], now: (18, 5))
 }
 
-#Preview("Timeline – open, ends at now") {
+#Preview("Timeline – open, axis to suggested clock-out") {
+    // The axis now reaches the suggested clock-out (17:09) instead of now.
     previewTimeline([(9, 0), (12, 30), (13, 15)], now: (15, 0))
+}
+
+#Preview("Timeline – open, target reached") {
+    // Worked exceeds the target, so the axis ends at now and the projection
+    // band is not drawn.
+    previewTimeline([(8, 0), (12, 0), (12, 45)], now: (17, 0))
 }
 
 #Preview("Timeline – open, auto lunch") {

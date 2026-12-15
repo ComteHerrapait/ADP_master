@@ -23,8 +23,21 @@ public struct Strings: Equatable {
 
     public let lang: Lang
 
-    public init(lang: String) {
-        self.lang = Lang(rawValue: lang) ?? .fr
+    /// Resolves the stored language setting. "system" follows the first system
+    /// preferred language: French when it starts with "fr", English otherwise.
+    /// Any other unknown value falls back to French.
+    public init(lang: String, preferredLanguages: [String] = Locale.preferredLanguages) {
+        switch lang {
+        case "fr":
+            self.lang = .fr
+        case "en":
+            self.lang = .en
+        case "system":
+            let first = preferredLanguages.first?.lowercased() ?? ""
+            self.lang = first.hasPrefix("fr") ? .fr : .en
+        default:
+            self.lang = .fr
+        }
     }
 
     private func pick(_ fr: String, _ en: String) -> String {
@@ -189,13 +202,33 @@ public struct Strings: Equatable {
     // MARK: - Footer / settings
 
     public var settings: String { pick("Réglages", "Settings") }
+    /// Settings menu item and popover footer title.
+    public var settingsMenuItem: String { settings }
+    /// Back label of a popover subpage header.
+    public var back: String { pick("Retour", "Back") }
+    /// Popover footer link label. The external-link glyph shows that the link
+    /// opens the ADP site in a browser.
     public var openAdp: String { pick("Ouvrir mon.adp.com", "Open mon.adp.com") }
     public var quit: String { pick("Quitter", "Quit") }
     public var lunchLabel: String { pick("Pause déjeuner min.", "Min. lunch break") }
+    /// VoiceOver labels for the daily target steppers.
+    public var hoursLabel: String { pick("Heures", "Hours") }
+    public var minutesLabel: String { pick("Minutes", "Minutes") }
+    /// Section headers of the grouped Settings page.
+    public var workDaySection: String { pick("Journée de travail", "Work day") }
+    public var remindersSection: String { pick("Rappels", "Reminders") }
+    public var generalSection: String { pick("Général", "General") }
+    public var adpAccountSection: String { pick("Compte ADP", "ADP account") }
+    /// Section header of the About section in Settings.
+    public var aboutSection: String { pick("À propos", "About") }
     /// Label for the automatically applied lunch break.
     public var virtualLunch: String { pick("Pause auto", "Auto break") }
+    /// Tooltip label for the faded projection span of the timeline.
+    public var projection: String { pick("Projection", "Projection") }
+    /// VoiceOver label of the popover footer ellipsis menu.
+    public var moreActions: String { pick("Plus d'actions", "More actions") }
     /// Balance row label in the popover ("débit/crédit" in ADP's own wording).
-    public var debitCreditLabel: String { pick("Débit crédit", "Debit credit") }
+    public var debitCreditLabel: String { pick("Débit crédit", "Balance") }
     /// The pay period ends today.
     public var periodEndsToday: String { pick("Fin aujourd'hui", "Ends today") }
     /// The pay period ends tomorrow.
@@ -205,7 +238,40 @@ public struct Strings: Equatable {
         pick("Fin dans \(days) j", "Ends in \(days) d")
     }
     public var langLabel: String { pick("Langue", "Language") }
+    /// Language picker option that follows the system preferred language.
+    public var langSystemDefault: String { pick("Langue du système", "System default") }
     public var notifyLabel: String { pick("Rappel de fin de journée", "End-of-day reminder") }
+
+    // MARK: - Lunch return
+
+    /// Lunch return row: the computed return time is still in the future.
+    public func lunchReturnAt(_ time: String) -> String {
+        pick("Retour possible à \(time)", "You can clock in at \(time)")
+    }
+    /// Lunch return row: the computed return time has passed.
+    public func lunchReturnPast(_ time: String) -> String {
+        pick("Retour possible depuis \(time)", "You can clock in since \(time)")
+    }
+    /// Trailing button of the lunch return row.
+    public var remindMe: String { pick("Me rappeler", "Remind me") }
+    /// Trailing label once the reminder is scheduled.
+    public func reminderScheduled(_ time: String) -> String {
+        pick("Rappel à \(time)", "Reminder at \(time)")
+    }
+    /// Tooltip of the small button that cancels the scheduled reminder.
+    public var reminderCancel: String { pick("Annuler le rappel", "Cancel reminder") }
+    /// Feedback when the user denied the notification permission.
+    public var reminderDenied: String {
+        pick("Notifications désactivées", "Notifications are off")
+    }
+    /// Settings toggle: schedule the lunch return reminder automatically.
+    public var lunchReminderSetting: String { pick("Rappel de reprise", "Lunch return reminder") }
+    /// One line under the lunch reminder toggle.
+    public func lunchReminderSettingHint(_ minutes: Int) -> String {
+        pick("Prévient \(minutes) min après la sortie déjeuner.",
+             "Alerts \(minutes) min after the lunch clock-out.")
+    }
+
     public var minutesShort: String { pick("min", "min") }
     public var launchAtLoginLabel: String { pick("Lancer au démarrage", "Launch at login") }
     /// Shown in place of the toggle help when the executable is not bundled:
@@ -236,31 +302,46 @@ public struct Strings: Equatable {
 
     // MARK: - Settings: saved credentials (zero-input auto sign-in)
 
-    public var autoLogin: String { pick("Connexion automatique", "Auto sign-in") }
+    public var autoLogin: String { pick("Connexion automatique", "Sign in automatically") }
     /// Shown under the auto sign-in toggle while no Keychain item exists.
     public var autoLoginNeedsCredential: String {
         pick("Enregistrez un mot de passe pour activer", "Save a password to enable")
     }
-    /// Help text for the "headless" mode of the auto sign-in toggle.
-    public var autoLoginHeadless: String { pick("Sans fenêtre (headless)", "Headless (no window)") }
-    public var forgetCredentials: String {
-        pick("Oublier les identifiants", "Forget saved credentials")
+    /// Toggle for auto sign-in without showing the browser window.
+    public var autoLoginHeadless: String {
+        pick("Connexion en arrière-plan", "Sign in in the background")
     }
+    /// Subtitle under the background sign-in toggle.
+    public var autoLoginHeadlessHint: String {
+        pick("Aucune fenêtre de navigateur n'est affichée", "No browser window is shown")
+    }
+    public var forgetCredentials: String {
+        pick("Oublier les identifiants…", "Forget Saved Credentials…")
+    }
+    /// Confirmation dialog shown before the stored credential is deleted.
+    public var forgetConfirmTitle: String {
+        pick("Oublier les identifiants enregistrés ?", "Forget saved credentials?")
+    }
+    public var forgetConfirmMessage: String {
+        pick("Le mot de passe enregistré sera supprimé du trousseau.",
+             "The saved password will be removed from the keychain.")
+    }
+    public var forgetConfirmAction: String { pick("Oublier", "Forget") }
     /// Ends the current ADP session. The stored credential is kept.
-    public var logout: String { pick("Se déconnecter", "Log out") }
+    public var logout: String { pick("Se déconnecter", "Log Out") }
     /// Opens the login window so a manual sign-in can offer to save the password.
     public var saveCredentialsNow: String {
         pick("Enregistrer le mot de passe maintenant", "Save password now")
     }
 
-    /// Version footer in Settings, e.g. "Version 1.0 (3)".
+    /// Version line in Settings About, e.g. "Version 1.0 (3)".
     public func versionLabel(_ version: String) -> String {
         pick("Version \(version)", "Version \(version)")
     }
 
     // MARK: - Updates (Sparkle, in-app)
 
-    /// Caption of the update row in Settings.
+    /// Caption of the update row in Settings About.
     public var updatesTitle: String { pick("Mises à jour", "Updates") }
     /// The row's only action. The label also changes while the check runs, so the
     /// button never looks dead.
@@ -297,6 +378,13 @@ public struct Strings: Equatable {
     public func notifTargetBody(_ target: String) -> String {
         pick("\(target) travaillées — pointez pour sortir.",
              "\(target) worked — punch out now.")
+    }
+
+    /// Lunch return reminder: the lunch break is over.
+    public var notifLunchTitle: String { pick("Pause déjeuner terminée", "Lunch break over") }
+    /// Lunch return reminder body. The notification never punches.
+    public var notifLunchBody: String {
+        pick("Vous pouvez pointer votre retour.", "You can clock back in now.")
     }
 
     // MARK: - Login window

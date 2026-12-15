@@ -16,7 +16,7 @@ struct AppSettings: Codable, Equatable {
     var targetHours: Int
     var targetMinutes: Int
     var lunchMinutes: Int
-    /// "fr" (default) or "en".
+    /// "fr" (default), "en", or "system" (follow the system language).
     var lang: String
     var notifyEnabled: Bool
     /// Auto-fill the real ADP sign-in form with the saved Keychain credential.
@@ -26,6 +26,8 @@ struct AppSettings: Codable, Equatable {
     /// then completely invisible). Only meaningful when `autoLoginEnabled` is
     /// true.
     var headlessLogin: Bool
+    /// Schedule the lunch return reminder automatically after a lunch clock-out.
+    var lunchReminderEnabled: Bool
 
     static let `default` = AppSettings(
         targetHours: 7,
@@ -34,7 +36,8 @@ struct AppSettings: Codable, Equatable {
         lang: "fr",
         notifyEnabled: true,
         autoLoginEnabled: false,
-        headlessLogin: false
+        headlessLogin: false,
+        lunchReminderEnabled: false
     )
 
     // MARK: - Coding (legacy-compatible)
@@ -45,6 +48,7 @@ struct AppSettings: Codable, Equatable {
         case targetHours, targetMinutes, lunchMinutes
         case lang, notifyEnabled
         case autoLoginEnabled, headlessLogin
+        case lunchReminderEnabled
     }
 
     /// Settings blobs written before the credential fields existed decode with
@@ -62,6 +66,8 @@ struct AppSettings: Codable, Equatable {
             ?? fallback.autoLoginEnabled
         headlessLogin = try container.decodeIfPresent(Bool.self, forKey: .headlessLogin)
             ?? fallback.headlessLogin
+        lunchReminderEnabled = try container.decodeIfPresent(Bool.self, forKey: .lunchReminderEnabled)
+            ?? fallback.lunchReminderEnabled
     }
 
     /// Memberwise init (the custom `init(from:)` above removes the synthesized one).
@@ -72,7 +78,8 @@ struct AppSettings: Codable, Equatable {
         lang: String,
         notifyEnabled: Bool,
         autoLoginEnabled: Bool = false,
-        headlessLogin: Bool = false
+        headlessLogin: Bool = false,
+        lunchReminderEnabled: Bool = false
     ) {
         self.targetHours = targetHours
         self.targetMinutes = targetMinutes
@@ -81,6 +88,7 @@ struct AppSettings: Codable, Equatable {
         self.notifyEnabled = notifyEnabled
         self.autoLoginEnabled = autoLoginEnabled
         self.headlessLogin = headlessLogin
+        self.lunchReminderEnabled = lunchReminderEnabled
     }
 
     /// Conversion to the ADPCore value type consumed by `DayCore.computeDay`.
@@ -98,7 +106,7 @@ struct AppSettings: Codable, Equatable {
         copy.targetHours = min(max(targetHours, 0), 23)
         copy.targetMinutes = min(max(targetMinutes, 0), 59)
         copy.lunchMinutes = min(max(lunchMinutes, 0), 600)
-        copy.lang = (lang == "en") ? "en" : "fr"
+        copy.lang = ["system", "fr", "en"].contains(lang) ? lang : "fr"
         return copy
     }
 }

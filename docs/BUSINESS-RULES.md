@@ -1,7 +1,7 @@
 # Business rules — source of truth
 
 Spec the Swift implementation (`native-app/ADPCore/Sources/ADPCore/DayCore.swift`) must match.
-The unit tests in `ADPCoreTests` pin these rules (141 today). Any divergence is a bug.
+The unit tests in `ADPCoreTests` pin these rules (168 today). Any divergence is a bug.
 
 ## 1. Settings (defaults)
 
@@ -9,11 +9,15 @@ The unit tests in `ADPCoreTests` pin these rules (141 today). Any divergence is 
 |---|---|---|
 | Daily target | 7h24 = 444 min (stored as h + min) | h 0–23, min 0–59 |
 | Minimum lunch | 45 min | 0–600 |
-| Language | `fr` (FR default, EN) | — |
+| Language | `fr` (FR default, EN or `system`) | — |
 | Notifications / end-of-day reminder | on | — |
+| Lunch return reminder | off | — |
 
 - Lunch window is fixed, not a setting: **11:30–14:15** (`lunchStartMinutes` / `lunchEndMinutes` in `DayCore`).
 - Stored in `UserDefaults` as JSON blob `adpMaster.settings.v1`, legacy-compatible decode. Applied live.
+- Language values: `fr`, `en`, `system`. `system` resolves to `fr` when the first system preferred language starts with `fr`, else `en` (`Strings.init(lang:preferredLanguages:)`). Any other unknown value falls back to `fr`.
+- Settings are drill-in pages inside the popover (Main → Settings → ADP account). They use the always-dark popover palette and width (340 pt). Changes apply immediately with no Save button.
+- The Settings page ends with an About section (version line, update check hidden when updates are unavailable). There is no Quit button in Settings.
 
 ## 2. Day computation — `computeDay(entries, now, settings)`
 
@@ -83,19 +87,33 @@ Punch button — the popover's only manual punch path, split in two segments:
 |---|---|---|
 | 🎯 End-of-day reminder | session valid, clocked in (`day.open`), `remaining ≤ 0`, notifyEnabled | `{target} travaillées — pointez pour sortir.` |
 | ⚠️ ADP outage | probe fails as `unavailable` (5xx/timeout/unexpected body), once per outage | ADP indisponible + code, retries are automatic |
+| 🍽️ Lunch return (optional) | clocked out in the lunch window, reminder requested by the button or `lunchReminderEnabled` | `Vous pouvez pointer votre retour.` at clock-out + `lunchMinutes` |
 
 - Trigger: target reached. Gate: once/day, `notify.target.<YYYY-MM-DD>`.
 - Gates reset each local day; the gate is written even if delivery fails.
 - Permission asked once at launch; denied → silent no-op. Bundle-only (no notifications under `swift run`).
 - No action buttons, never punch: clicking a banner only dismisses it.
 - The reminder plays the bundled `EndOfDayChime.caf`.
+- The lunch return reminder plays `LunchChime.caf` and fires once, at clock-out + `lunchMinutes`.
+  A successful punch, a new open day, logout, or a pending reminder that is stale, past, no
+  longer matches the return time or no longer applies cancels it.
+- Lunch settings apply immediately. Disabling `lunchReminderEnabled` cancels an automatic
+  pending reminder but keeps a manual `Me rappeler` reminder. Changing `lunchMinutes`
+  reschedules a pending reminder to the new return time, or cancels it when the rule no
+  longer applies. A denied permission stays silent for automatic attempts and shows
+  feedback only for a manual request. Dismissing a reminder suppresses automatic
+  rescheduling for that lunch.
 - Outage flag: set on the first `unavailable` probe, cleared by the next successful probe.
   No repeat notification until a probe succeeds.
 - Outage never opens the login window; only auth failures (401/403/302) do.
 
 ## 5. Menu-bar label
 
-Invalid session (auth) → `!` · ADP unavailable (5xx/timeout) → `ADP` · remaining > 0 → `3h12` / `45m` · target reached → `OK`.
+Invalid session (auth) → `!` · ADP unavailable (5xx/timeout) → `ADP` · remaining > 0 → `3h12` / `45m` · done with overtime → `+6m` / `+1h05` · exact target → `OK`.
+
+The label and its glyph turn green when the day is done (valid session, day present, `remaining ≤ 0`). The tooltip shows the overtime duration when the day is done, and the remaining duration otherwise.
+
+Right-click (or control-click) on the menu bar item opens a menu with Quit.
 
 - 2xx HTML is the expired-session login page (auth, `!`); 2xx JSON is the only success.
   A 2xx with no or an unexpected content type is an outage, and a 5xx always stays an outage.
@@ -113,24 +131,39 @@ Both are **views of the same `DayResult`**; they never recompute `worked`, `rema
   caption is "Atteint". Same `formatDuration` as everywhere (`7h24`, `45m`).
 - Hero right column: "Fin de journée" + end-of-day time as the 22 pt headline,
   worked figure + "sur 7h24 de cible" underneath. `--:--` when unknown.
-- Timeline span: first punch → `max(last punch, now)` while open, first punch → last punch once closed. §2 pairs and the open period blue, lunch gap orange, other breaks gray.
+- Timeline span: first punch → EOD ("Fin de journée"). While open, the axis ends at
+  `max(now, suggestedClockOut)`. A reached target has no suggestion and ends the axis at now.
+  Once closed, it ends at the last punch. §2 pairs and the open period blue, lunch gap orange,
+  other breaks gray.
+- Timeline projection: while open, last punch → now is solid blue. Now → axis end is blue at
+  35 % opacity. The projected part has no end label; the hero shows the EOD time.
 - Timeline labels: times above the track (clock-in leading, every break start at its x, last punch at its position while open — not at the right edge — and trailing once closed);
   durations below, each at its break's start x (lunch duration in orange, other breaks neutral gray).
-- Timeline hover tooltips: hovering a segment or a top-row time shows the punch direction,
-  its times and the segment / automatic-break duration.
+- Timeline hover: hovering a segment shows its length in a floating capsule over the track;
+  hovering a top-row time shows the punch direction, its times and the length. The automatic
+  lunch block keeps its tooltip (time range, label and duration) and shows its visible duration
+  in the same hover capsule.
 - Automatic lunch: hatched orange block; the "Pause auto" caption is shown only when no lunch was punched.
   - Shown when `lunchDetected == nil` and (`lunchAdjust > 0` or the morning-anticipation case
     holds: `open`, `startedBeforeLunch`, `now < lunchEndMinutes`): block at 12:00 spanning
     `lunchMinutes` (lunch deducted automatically or anticipated).
   - A detected lunch shorter than `lunchMinutes` shows the missing minutes hatched right after
     the punched gap (`times[lunchGapIndex + 1]` → `+ lunchAdjust`), clipped at the axis end. No caption.
+- Lunch return row: shown while clocked out after a lunch clock-out (last punch in 11:30–14:15,
+  day started before 14:15). `Retour possible à HH:MM` until the return time, then
+  `Retour possible depuis HH:MM` with no reminder button.
+  - `Me rappeler` schedules one sound notification at last punch + `lunchMinutes`.
+  - The `Rappel de reprise` setting schedules it automatically on every lunch clock-out.
+  - A successful punch, a new open day, logout or a lunch setting change cancels or
+    reschedules the reminder as in §4.
 - Duplicated arithmetic (display only): timeline lunch-gap identification mirrors §2's
   "longest out→in gap touching the window", cross-checked against `lunchDetected`.
-- Punch-list row durations: pair length after a clock-out, break length before a clock-in, same wrap.
 - "Fin de journée" (hero headline): `suggestedClockOut` while open and short of target, else the last punch.
 - Overnight spans not drawn (same limitation as §2).
 - Palette is **always dark**, from `docs/designs/punch-assist-revised-popover.html`, whatever the system appearance:
   card `#1d1d20`, text `#f2f2f4` / `#a9a9b2`, blue `#4f9bff`, green `#34c759`, orange `#f5a524`.
+  This palette applies to the popover and its in-popover Settings and ADP account pages.
+  There is no separate Settings window and no system-appearance variant.
 
 ## 7. Pay period
 

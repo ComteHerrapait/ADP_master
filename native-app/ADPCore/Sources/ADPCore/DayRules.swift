@@ -56,8 +56,9 @@ extension DayCore {
     }
 
     /// Returns the menu-bar label: `ADP` for an outage, `!` for an invalid
-    /// session, a duration for time remaining, `OK` at target. Returns `…` until
-    /// the first probe answers; unknown is not invalid.
+    /// session, a duration for time remaining, `+` and the overtime duration
+    /// once past target, `OK` at the exact target. Returns `…` until the first
+    /// probe answers; unknown is not invalid.
     public static func menuBarLabel(
         valid: Bool?,
         day: DayResult?,
@@ -66,8 +67,24 @@ extension DayCore {
         if down { return "ADP" }
         guard let valid else { return "…" }
         guard valid, let day else { return "!" }
-        guard day.remaining > 0 else { return "OK" }
-        return formatDuration(day.remaining)
+        if day.remaining > 0 { return formatDuration(day.remaining) }
+        if day.worked > day.target {
+            return "+" + formatDuration(day.worked - day.target)
+        }
+        return "OK"
+    }
+
+    /// Returns true when the menu bar shows a completed day.
+    /// The day is done when the session is valid, a day exists and nothing
+    /// remains. An outage or an invalid session is never done.
+    public static func menuBarDone(
+        valid: Bool?,
+        day: DayResult?,
+        down: Bool = false
+    ) -> Bool {
+        if down { return false }
+        guard valid == true, let day else { return false }
+        return day.remaining <= 0
     }
 
     // MARK: - End of day
@@ -80,6 +97,38 @@ extension DayCore {
             return suggested
         }
         return day.entries.last.map { toMinutes(iso: $0.iso) }
+    }
+
+    // MARK: - Timeline
+
+    /// Axis end of the day timeline, in minutes since midnight.
+    ///
+    /// A closed day ends at the last punch. An open day ends at
+    /// `max(now, endOfDayMinutes)`. A future end-of-day extends the axis. A
+    /// reached target (remaining == 0, no suggestion) ends it at now. Returns
+    /// nil when the day has no punch.
+    public static func timelineEndMinutes(_ day: DayResult, nowMinutes: Int) -> Int? {
+        guard let last = day.entries.last else { return nil }
+        guard day.open else { return toMinutes(iso: last.iso) }
+        return max(nowMinutes, endOfDayMinutes(day) ?? nowMinutes)
+    }
+
+    // MARK: - Lunch return
+
+    /// Return time after a lunch clock-out, in minutes since midnight.
+    ///
+    /// Returns nil unless the day is closed, has at least two punches, the last
+    /// punch is a clock-out inside the fixed lunch window
+    /// (`lunchStartMinutes...lunchEndMinutes`), and the day started before the
+    /// window ends. Uses wrap math for a return past midnight. Returns nil when
+    /// `lunchMinutes` is 0 or less.
+    public static func lunchReturnMinutes(_ day: DayResult, lunchMinutes: Int) -> Int? {
+        guard lunchMinutes > 0, !day.open, day.entries.count >= 2 else { return nil }
+        let times = day.entries.map { toMinutes(iso: $0.iso) }
+        guard let last = times.last, let first = times.first else { return nil }
+        guard (lunchStartMinutes...lunchEndMinutes).contains(last) else { return nil }
+        guard first < lunchEndMinutes else { return nil }
+        return wrapMinutes(last + lunchMinutes)
     }
 
     // MARK: - Notifications
