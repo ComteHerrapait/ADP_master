@@ -35,4 +35,30 @@ final class StringsTests: XCTestCase {
         XCTAssertEqual(Strings(lang: "de-DE", preferredLanguages: ["en-US"]).lang, .fr)
         XCTAssertEqual(Strings(lang: "", preferredLanguages: ["en-US"]).lang, .fr)
     }
+
+    func testPopoverFooterMenuAndSubpageStrings() {
+        let fr = Strings(lang: "fr")
+        let en = Strings(lang: "en")
+
+        XCTAssertEqual(fr.openAdp, "Ouvrir mon.adp.com")
+        XCTAssertEqual(en.openAdp, "Open mon.adp.com")
+        XCTAssertEqual(fr.settings, "Réglages")
+        XCTAssertEqual(en.settings, "Settings")
+        XCTAssertEqual(fr.settingsMenuItem, "Réglages")
+        XCTAssertEqual(en.settingsMenuItem, "Settings")
+        XCTAssertEqual(fr.quit, "Quitter")
+        XCTAssertEqual(en.quit, "Quit")
+        XCTAssertEqual(fr.back, "Retour")
+        XCTAssertEqual(en.back, "Back")
+        XCTAssertEqual(fr.workDaySection, "Journée de travail")
+        XCTAssertEqual(en.workDaySection, "Work day")
+        XCTAssertEqual(fr.remindersSection, "Rappels")
+        XCTAssertEqual(en.remindersSection, "Reminders")
+        XCTAssertEqual(fr.generalSection, "Général")
+        XCTAssertEqual(en.generalSection, "General")
+        XCTAssertEqual(fr.adpAccountSection, "Compte ADP")
+        XCTAssertEqual(en.adpAccountSection, "ADP account")
+        XCTAssertEqual(fr.aboutSection, "À propos")
+        XCTAssertEqual(en.aboutSection, "About")
+    }
 }

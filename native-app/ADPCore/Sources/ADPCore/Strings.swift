@@ -202,19 +202,19 @@ public struct Strings: Equatable {
     // MARK: - Footer / settings
 
     public var settings: String { pick("Réglages", "Settings") }
-    /// Title of the settings window.
-    public var settingsWindowTitle: String { pick("Réglages ADP Master", "ADP Master Settings") }
-    /// Right-click menu item that opens the settings window.
-    public var settingsMenuItem: String { pick("Réglages…", "Settings…") }
+    /// Settings menu item and popover footer title.
+    public var settingsMenuItem: String { settings }
+    /// Back label of a popover subpage header.
+    public var back: String { pick("Retour", "Back") }
     /// Popover footer link label. The external-link glyph shows that the link
     /// opens the ADP site in a browser.
-    public var openAdp: String { "adp.com" }
+    public var openAdp: String { pick("Ouvrir mon.adp.com", "Open mon.adp.com") }
     public var quit: String { pick("Quitter", "Quit") }
     public var lunchLabel: String { pick("Pause déjeuner min.", "Min. lunch break") }
     /// VoiceOver labels for the daily target steppers.
     public var hoursLabel: String { pick("Heures", "Hours") }
     public var minutesLabel: String { pick("Minutes", "Minutes") }
-    /// Section headers of the grouped Settings form.
+    /// Section headers of the grouped Settings page.
     public var workDaySection: String { pick("Journée de travail", "Work day") }
     public var remindersSection: String { pick("Rappels", "Reminders") }
     public var generalSection: String { pick("Général", "General") }
@@ -330,14 +330,14 @@ public struct Strings: Equatable {
         pick("Enregistrer le mot de passe maintenant", "Save password now")
     }
 
-    /// Version footer in Settings, e.g. "Version 1.0 (3)".
+    /// Version line in Settings About, e.g. "Version 1.0 (3)".
     public func versionLabel(_ version: String) -> String {
         pick("Version \(version)", "Version \(version)")
     }
 
     // MARK: - Updates (Sparkle, in-app)
 
-    /// Caption of the update row in Settings.
+    /// Caption of the update row in Settings About.
     public var updatesTitle: String { pick("Mises à jour", "Updates") }
     /// The row's only action. The label also changes while the check runs, so the
     /// button never looks dead.

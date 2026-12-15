@@ -2,13 +2,18 @@
 //
 // No Dock icon (accessory activation policy + LSUIElement in the bundle).
 // AppKit owns the menu bar item (`NSStatusItem`) and hosts the popover in an
-// `NSPopover`. SwiftUI has no window scene; `Settings` is an empty placeholder.
+// `NSPopover`. Settings are drill-in pages inside the same popover. SwiftUI
+// has no window scene; `Settings` is an empty placeholder.
 // The heavy WKWebView only exists during the transient login flow.
+//
+// The app delegate bridges SwiftUI page heights to `NSPopover.contentSize`.
+// `NSAnimationContext` animates the resize with the shared motion duration.
 
 import ADPCore
 import AppKit
 import Combine
 import Foundation
+import QuartzCore
 import SwiftUI
 import UserNotifications
 
@@ -34,7 +39,7 @@ struct ADPMasterApp: App {
 
     var body: some Scene {
         // The app has no SwiftUI window. AppDelegate owns the status item and
-        // the popover. Settings open from SettingsWindowController.
+        // the popover, including the Settings pages.
         Settings {
             EmptyView()
         }
@@ -61,16 +66,22 @@ enum PunchNotification {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
 
-    /// Single app state. The popover and the settings window share it.
+    /// Single app state. Every popover page observes it.
     let state = AppState()
 
     private var statusItem: NSStatusItem?
     private var popover: NSPopover?
+    /// Router of the current popover. It owns the active page.
+    private var router = PopoverRouter()
+    /// Last content height applied to the popover. It filters duplicate
+    /// SwiftUI height reports.
+    private var lastContentHeight: CGFloat = 0
     private var cancellables = Set<AnyCancellable>()
     /// Time of the last popover close. A transient close on the status item
     /// mouse-down must not reopen the popover on the mouse-up.
     private var lastPopoverClose: Date?
-    /// Local key monitor for ⌘, (open Settings) and ⌘W (close Settings).
+    /// Local key monitor for ⌘, (open Settings), ⌘[ (back), Esc (back or
+    /// close) and ⌘Q (quit while the popover is shown).
     private var keyMonitor: Any?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -90,20 +101,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         state.start()
         installStatusItem()
         observeStateChanges()
-        observeSettingsOpen()
         installKeyMonitor()
         state.refreshCredentialPresence()
-    }
-
-    /// Closes the popover when the settings window opens from any path.
-    private func observeSettingsOpen() {
-        NotificationCenter.default.publisher(for: .adpSettingsDidOpen)
-            .sink { [weak self] _ in
-                Task { @MainActor in
-                    self?.closePopover()
-                }
-            }
-            .store(in: &cancellables)
     }
 
     /// Local key monitor: it only receives events while the app is active.
@@ -114,34 +113,78 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
     }
 
-    /// ⌘, opens Settings and closes the popover. ⌘W closes the key Settings
-    /// window. Other key events pass through unchanged.
+    /// Esc and ⌘[ go back one level. Esc on Main closes the popover unless the
+    /// inline punch editor is open. ⌘, opens the popover on Settings. ⌘Q quits
+    /// while the popover is shown. Other key events pass through unchanged.
     private func handleLocalKeyDown(_ event: NSEvent) -> NSEvent? {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        guard flags.intersection([.command, .option, .control, .shift]) == .command else {
-            return event
+        let commandFlags = flags.intersection([.command, .option, .control, .shift])
+
+        // Escape key.
+        if event.keyCode == 53, commandFlags.isEmpty {
+            return handleEscapeInPopover(event)
         }
+
+        guard commandFlags == .command else { return event }
 
         switch event.charactersIgnoringModifiers?.lowercased() {
         case ",":
-            closePopover()
-            SettingsWindowController.shared.show(state: state)
+            openSettings()
             return nil
-        case "w":
-            if let window = NSApp.keyWindow, isSettingsWindow(window) {
-                window.performClose(nil)
-                return nil
+        case "[":
+            guard isPopoverKeyEvent(event), !hasPresentedModal, router.page != .main else {
+                return event
             }
-            return event
+            router.goBack()
+            return nil
+        case "q":
+            guard popover?.isShown == true else { return event }
+            NSApp.terminate(nil)
+            return nil
         default:
             return event
         }
     }
 
-    /// True only for the Settings window. Other windows keep the system close
-    /// behavior for ⌘W.
-    private func isSettingsWindow(_ window: NSWindow) -> Bool {
-        window === SettingsWindowController.shared.window
+    /// Escape handling for the popover. On a subpage it goes back one level. On
+    /// Main it closes the popover, unless the inline punch-time editor is open:
+    /// that editor owns Escape and cancels itself.
+    private func handleEscapeInPopover(_ event: NSEvent) -> NSEvent? {
+        guard isPopoverKeyEvent(event) else { return event }
+        // A displayed alert or sheet owns Escape and other keys.
+        if hasPresentedModal {
+            return event
+        }
+        if router.page != .main {
+            router.goBack()
+            return nil
+        }
+        if router.isEditingPunchTime {
+            return event
+        }
+        closePopover()
+        return nil
+    }
+
+    /// True when the popover is shown and the key event targets its window.
+    /// Keys for the login window or another window pass through.
+    private func isPopoverKeyEvent(_ event: NSEvent) -> Bool {
+        guard let popover, popover.isShown,
+              let window = popover.contentViewController?.view.window
+        else { return false }
+        return event.window === window
+    }
+
+    /// True when a modal alert or an attached sheet is up.
+    private var hasPresentedModal: Bool {
+        if NSApp.modalWindow != nil {
+            return true
+        }
+        if let window = popover?.contentViewController?.view.window,
+           window.attachedSheet != nil {
+            return true
+        }
+        return false
     }
 
     /// The login window closing must never quit the app.
@@ -279,17 +322,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         if let lastPopoverClose, Date().timeIntervalSince(lastPopoverClose) < 0.3 {
             return
         }
-        showPopover()
+        // A menu-bar click always starts on Main.
+        showPopover(startingAt: .main)
     }
 
-    /// Opens the popover and runs the same bootstrap as the old popover onAppear.
-    private func showPopover() {
+    /// Opens a fresh popover on `page`. A new popover starts on Main unless the
+    /// caller asks for Settings. The initial content size is measured before
+    /// the show, so the first frame has no jump.
+    private func showPopover(startingAt page: PopoverPage) {
         guard let button = statusItem?.button else { return }
-        let popover = self.popover ?? makePopover()
 
         state.start()
         state.refreshCredentialPresence()
         Task { await state.refreshStatus() }
+
+        let router = PopoverRouter(page: page)
+        self.router = router
+
+        let root = PopoverHostView(router: router) { [weak self] height in
+            self?.contentHeightDidChange(height)
+        }
+        .environmentObject(state)
+        let hosting = NSHostingController(rootView: root)
+        // The bridge owns the height. Automatic preferred-content sizing would
+        // fight the SwiftUI slide and double-resize the popover.
+        hosting.sizingOptions = []
+
+        let fitted = hosting.sizeThatFits(
+            in: CGSize(width: PopoverMetrics.width, height: 0)
+        )
+        let initialHeight = max(1, fitted.height)
+
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.appearance = NSAppearance(named: .darkAqua)
+        popover.contentViewController = hosting
+        popover.contentSize = NSSize(width: PopoverMetrics.width, height: initialHeight)
+        popover.delegate = self
+        self.popover = popover
+        lastContentHeight = initialHeight
 
         // Activate the accessory app so the controls and text fields accept input.
         NSApp.activate()
@@ -300,19 +371,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         popover?.performClose(nil)
     }
 
-    /// Builds the popover. The hosting controller reports the SwiftUI content
-    /// size, so the popover resizes when the content changes.
-    private func makePopover() -> NSPopover {
-        let popover = NSPopover()
-        popover.behavior = .transient
-        let hosting = NSHostingController(
-            rootView: PopoverView().environmentObject(state)
-        )
-        hosting.sizingOptions = [.preferredContentSize]
-        popover.contentViewController = hosting
-        popover.delegate = self
-        self.popover = popover
-        return popover
+    /// Bridges a SwiftUI page height to `NSPopover.contentSize`. The resize runs
+    /// in the same layout turn as the page transition and uses the shared
+    /// duration. The timing curve is monotonic: it never overshoots the height.
+    private func contentHeightDidChange(_ height: CGFloat) {
+        guard let popover, popover.isShown else { return }
+        let target = max(1, height)
+        guard abs(target - lastContentHeight) > 0.5 else { return }
+        lastContentHeight = target
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let size = NSSize(width: PopoverMetrics.width, height: target)
+
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = PopoverMotion.resolvedDuration(reduceMotion: reduceMotion)
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            context.allowsImplicitAnimation = true
+            popover.contentSize = size
+        }
+    }
+
+    /// Opens the popover on Settings. An open popover navigates to Settings. A
+    /// closed popover is shown directly on Settings.
+    private func openSettings() {
+        if popover?.isShown == true {
+            router.navigate(to: .settings)
+        } else {
+            showPopover(startingAt: .settings)
+        }
     }
 
     /// Shows a menu with Settings and Quit.
@@ -342,8 +427,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     @objc private func openSettingsFromMenu(_ sender: Any?) {
-        closePopover()
-        SettingsWindowController.shared.show(state: state)
+        // The right-click handler closes the popover before showing the menu.
+        // Drop any popover still animating out and open a fresh one on Settings.
+        if let old = popover {
+            old.close()
+            popover = nil
+        }
+        lastContentHeight = 0
+        showPopover(startingAt: .settings)
     }
 
     @objc private func quit(_ sender: Any?) {
@@ -379,7 +470,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         completionHandler()
     }
 
-    /// Keep banners visible while the app is frontmost (Settings open, say):
+    /// Keep banners visible while the app is frontmost (the popover open, say):
     /// the popover is never "foreground" enough to deserve silence.
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
@@ -393,5 +484,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 extension AppDelegate: NSPopoverDelegate {
     func popoverDidClose(_ notification: Notification) {
         lastPopoverClose = Date()
+        guard let closed = notification.object as? NSPopover, closed === popover else {
+            return
+        }
+        popover = nil
+        router = PopoverRouter()
+        lastContentHeight = 0
     }
 }

@@ -4,7 +4,7 @@
 // The card is always dark on the fixed `Palette` (ADPCore/Theme.swift). It holds
 // a 112 pt ring hero, a thin day timeline, a split punch button with the live
 // state under it, the lunch return and balance lines, and a footer.
-// Settings open in a separate window (SettingsView.swift).
+// Settings open as drill-in pages in the same popover (SettingsView.swift).
 //
 // Order: status line, save banner, ring hero, day timeline, punch button and
 // state line, lunch return row, debit/credit balance, footer.
@@ -12,8 +12,7 @@
 // The view is forced dark. The design has one appearance, so system light mode
 // must not recolor it.
 //
-// All text comes from `state.strings` (FR default, EN toggle in the settings
-// window).
+// All text comes from `state.strings` (FR default, EN toggle in Settings).
 //
 // The visualizations are pure derived views of the same `DayResult`. They
 // recompute no rule. The per-row durations only feed the timeline labels; they
@@ -27,6 +26,7 @@ import SwiftUI
 struct PopoverView: View {
 
     @EnvironmentObject private var state: AppState
+    @EnvironmentObject private var router: PopoverRouter
 
     /// Inline punch-time editor. It replaces the Pointer button. The popover is
     /// the app's only manual punch path.
@@ -51,9 +51,18 @@ struct PopoverView: View {
             footer
         }
         .padding(16)
-        .frame(width: 340, alignment: .leading)
+        .frame(width: PopoverMetrics.width, alignment: .leading)
         .background(Palette.background)
         .preferredColorScheme(.dark)
+        .onAppear {
+            router.isEditingPunchTime = isEditingPunchTime
+        }
+        .onChange(of: isEditingPunchTime) { _, editing in
+            router.isEditingPunchTime = editing
+        }
+        .onDisappear {
+            router.isEditingPunchTime = false
+        }
     }
 
     /// The design's single separator color. Every rule in the card uses it.
@@ -684,33 +693,12 @@ struct PopoverView: View {
 
     // MARK: - Footer
 
-    /// Footer row: version, settings and ADP link. The version sits on the
-    /// leading edge. The settings button opens the separate settings window.
-    /// The ADP link opens the ADP landing page with an external-link glyph.
-    /// Quit lives in the menu bar right-click menu. The row stays on one line.
+    /// Footer row: ADP link on the leading edge, ellipsis menu on the trailing
+    /// edge. The link opens the ADP landing page with an external-link glyph.
+    /// The menu holds Settings and Quit with their shortcuts. The row stays on
+    /// one line.
     private var footer: some View {
-        HStack(spacing: 12) {
-            Text(state.strings.versionLabel(appVersion))
-                .font(.system(size: 10))
-                .monospacedDigit()
-                .foregroundStyle(Palette.textSecondary.opacity(0.8))
-                .lineLimit(1)
-                .fixedSize()
-                .accessibilityLabel(state.strings.versionLabel(appVersion))
-
-            Spacer(minLength: 4)
-
-            Button {
-                SettingsWindowController.shared.show(state: state)
-            } label: {
-                Label(state.strings.settings, systemImage: "gearshape")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Palette.textSecondary)
-                    .lineLimit(1)
-            }
-            .buttonStyle(.plain)
-            .help(state.strings.settings)
-
+        HStack(alignment: .center, spacing: 12) {
             Button {
                 openADP()
             } label: {
@@ -726,18 +714,30 @@ struct PopoverView: View {
             }
             .buttonStyle(.plain)
             .help(state.strings.openAdp)
-        }
-    }
 
-    /// "1.3 (44)" from the bundle, or "dev" outside one (previews, bare binary).
-    private var appVersion: String {
-        let info = Bundle.main.infoDictionary
-        let short = info?["CFBundleShortVersionString"] as? String
-        let build = info?["CFBundleVersion"] as? String
-        if let short, let build {
-            return "\(short) (\(build))"
+            Spacer(minLength: 4)
+
+            Menu {
+                Button(state.strings.settingsMenuItem) {
+                    router.navigate(to: .settings)
+                }
+                .keyboardShortcut(",", modifiers: .command)
+
+                Button(state.strings.quit) {
+                    NSApp.terminate(nil)
+                }
+                .keyboardShortcut("q", modifiers: .command)
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Palette.textSecondary)
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
         }
-        return "dev"
     }
 
     /// Opens the ADP landing page (mon.adp.com redbox).
@@ -785,9 +785,23 @@ private struct PunchSegmentStyle: ButtonStyle {
 
 // MARK: - Previews
 
-#Preview("Signed out") { PopoverView().environmentObject(previewState(valid: false)) }
-#Preview("Clocked in") { PopoverView().environmentObject(previewState(punchesAgo: [180])) }
-#Preview("After lunch") { PopoverView().environmentObject(previewState(punchesAgo: [300, 120, 60])) }
+#Preview("Signed out") {
+    PopoverView()
+        .environmentObject(previewState(valid: false))
+        .environmentObject(PopoverRouter())
+}
+
+#Preview("Clocked in") {
+    PopoverView()
+        .environmentObject(previewState(punchesAgo: [180]))
+        .environmentObject(PopoverRouter())
+}
+
+#Preview("After lunch") {
+    PopoverView()
+        .environmentObject(previewState(punchesAgo: [300, 120, 60]))
+        .environmentObject(PopoverRouter())
+}
 
 /// Fake state for previews: punches given as minutes before now. The ephemeral
 /// session carries no ADP cookie, so a click in a live preview cannot punch.
@@ -803,9 +817,13 @@ private struct PunchSegmentStyle: ButtonStyle {
 }
 
 #Preview("Popover – no punches") {
-    PopoverView().environmentObject(previewState())
+    PopoverView()
+        .environmentObject(previewState())
+        .environmentObject(PopoverRouter())
 }
 
 #Preview("Overtime") {
-    PopoverView().environmentObject(previewState(punchesAgo: [500, 60, 30]))
+    PopoverView()
+        .environmentObject(previewState(punchesAgo: [500, 60, 30]))
+        .environmentObject(PopoverRouter())
 }

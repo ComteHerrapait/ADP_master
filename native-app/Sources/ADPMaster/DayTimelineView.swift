@@ -43,8 +43,8 @@ struct DayTimelineView: View {
     /// Minutes since midnight.
     let now: Int
 
-    /// Identifier of the segment under the pointer. Nil when no segment is hovered.
-    @State private var hoveredSegment: Int?
+    /// Segment under the pointer. Nil when no segment is hovered.
+    @State private var hovered: TimelineHover?
 
     private static let timelineTrackHeight: CGFloat = 8
     /// Fixed width for the hover duration capsule. It fits durations like "12h34".
@@ -169,9 +169,6 @@ struct DayTimelineView: View {
                                     height: Self.timelineTrackHeight
                                 )
                                 .offset(x: width * CGFloat(segment.from))
-                                .onHover { hovering in
-                                    setHover(segment.id, hovering: hovering)
-                                }
                                 .accessibilityLabel(segment.tooltip)
                         }
                     }
@@ -185,20 +182,20 @@ struct DayTimelineView: View {
                                 height: Self.timelineTrackHeight
                             )
                             .offset(x: width * CGFloat(virtualBreak.from))
+                            .contentShape(Rectangle())
                             .help(virtualBreak.tooltip)
                     }
 
                     // Hover readout: the hovered segment length over the track.
-                    if let hovered = hoveredSegment,
-                       let segment = segments.first(where: { $0.id == hovered }) {
-                        durationPill(segment)
+                    if let readout = hoverReadout(in: segments, virtualBreak: virtualBreak) {
+                        durationPill(color: readout.color, duration: readout.duration)
                             .frame(
                                 width: Self.durationPillWidth,
                                 height: Self.durationPillHeight
                             )
                             .offset(
                                 x: pillX(
-                                    midpoint: width * CGFloat((segment.from + segment.to) / 2),
+                                    midpoint: width * CGFloat((readout.from + readout.to) / 2),
                                     width: width
                                 ),
                                 y: (Self.timelineTrackHeight - Self.durationPillHeight) / 2
@@ -209,12 +206,21 @@ struct DayTimelineView: View {
                 }
                 .frame(width: width, height: Self.timelineTrackHeight, alignment: .topLeading)
                 .contentShape(Rectangle())
-                .onHover { hovering in
-                    if !hovering {
-                        hoveredSegment = nil
+                .onContinuousHover(coordinateSpace: .local) { phase in
+                    switch phase {
+                    case .active(let location):
+                        let target = hoverTarget(
+                            atX: location.x,
+                            width: width,
+                            segments: segments,
+                            virtualBreak: virtualBreak
+                        )
+                        if target != hovered { hovered = target }
+                    case .ended:
+                        if hovered != nil { hovered = nil }
                     }
                 }
-                .animation(.easeInOut(duration: 0.12), value: hoveredSegment)
+                .animation(.easeInOut(duration: 0.12), value: hovered)
             }
             .frame(height: Self.timelineTrackHeight)
 
@@ -256,13 +262,63 @@ struct DayTimelineView: View {
         .accessibilityLabel(strings.punches)
     }
 
-    /// Sets or clears the hovered segment. An exit clears only its own segment,
-    /// so a direct move to a neighbour keeps the new hover.
-    private func setHover(_ id: Int, hovering: Bool) {
-        if hovering {
-            hoveredSegment = id
-        } else if hoveredSegment == id {
-            hoveredSegment = nil
+    /// Resolves the hover target from the pointer x inside the track. The
+    /// hatched auto-lunch block sits on top, so it wins where it overlaps a
+    /// segment. Segments cover the rest of the axis.
+    private func hoverTarget(
+        atX x: CGFloat,
+        width: CGFloat,
+        segments: [TimelineSegment],
+        virtualBreak: VirtualBreak?
+    ) -> TimelineHover? {
+        guard width > 0 else { return nil }
+        let fraction = min(max(Double(x / width), 0), 1)
+        if let virtualBreak,
+           contains(fraction, from: virtualBreak.from, to: virtualBreak.to) {
+            return .virtualBreak
+        }
+        if let segment = segments.first(where: {
+            contains(fraction, from: $0.from, to: $0.to)
+        }) {
+            return .segment(segment.id)
+        }
+        if fraction >= 1, let last = segments.last {
+            return .segment(last.id)
+        }
+        return nil
+    }
+
+    /// Half-open segment match, except at the right edge where the last span
+    /// must stay reachable.
+    private func contains(_ value: Double, from: Double, to: Double) -> Bool {
+        value >= from && (value < to || (value == 1 && to == 1))
+    }
+
+    /// Readout under the pointer. The auto-lunch block reuses the capsule with
+    /// its visible duration and the orange dot.
+    private func hoverReadout(
+        in segments: [TimelineSegment],
+        virtualBreak: VirtualBreak?
+    ) -> HoverReadout? {
+        switch hovered {
+        case .segment(let id):
+            guard let segment = segments.first(where: { $0.id == id }) else { return nil }
+            return HoverReadout(
+                from: segment.from,
+                to: segment.to,
+                color: segment.color,
+                duration: segment.duration
+            )
+        case .virtualBreak:
+            guard let virtualBreak else { return nil }
+            return HoverReadout(
+                from: virtualBreak.from,
+                to: virtualBreak.to,
+                color: Palette.orange,
+                duration: virtualBreak.duration
+            )
+        case nil:
+            return nil
         }
     }
 
@@ -275,12 +331,12 @@ struct DayTimelineView: View {
     }
 
     /// Floating capsule with a segment-colored dot and the segment length.
-    private func durationPill(_ segment: TimelineSegment) -> some View {
+    private func durationPill(color: Color, duration: Int) -> some View {
         HStack(spacing: 4) {
             Circle()
-                .fill(segment.color)
+                .fill(color)
                 .frame(width: 5, height: 5)
-            Text(DayCore.formatDuration(segment.duration))
+            Text(DayCore.formatDuration(duration))
                 .font(.system(size: 10, weight: .medium))
                 .monospacedDigit()
                 .foregroundStyle(Palette.textPrimary)
@@ -509,11 +565,26 @@ struct DayTimelineView: View {
         return VirtualBreak(
             from: from,
             to: to,
+            duration: visibleEnd - visibleStart,
             showsCaption: day.lunchGapIndex == nil,
             tooltip: "\(DayCore.formatTime(visibleStart)) → \(DayCore.formatTime(visibleEnd)) · "
                 + "\(strings.virtualLunch) · \(DayCore.formatDuration(visibleEnd - visibleStart))"
         )
     }
+}
+
+/// Hover target under the pointer on the track.
+private enum TimelineHover: Equatable {
+    case segment(Int)
+    case virtualBreak
+}
+
+/// Values the hover capsule needs for one target.
+private struct HoverReadout {
+    let from: Double
+    let to: Double
+    let color: Color
+    let duration: Int
 }
 
 /// One colored span of the day timeline. Its bounds are fractions (0…1) of the
@@ -542,6 +613,8 @@ private struct BreakSpan: Identifiable {
 private struct VirtualBreak {
     let from: Double
     let to: Double
+    /// Visible length in minutes. The hover capsule shows it.
+    let duration: Int
     /// Kept for the full auto-lunch only. The short-lunch complement stays bare.
     let showsCaption: Bool
     /// Hover text built from the clamped visible bounds.

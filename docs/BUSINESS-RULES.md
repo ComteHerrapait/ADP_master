@@ -1,7 +1,7 @@
 # Business rules — source of truth
 
 Spec the Swift implementation (`native-app/ADPCore/Sources/ADPCore/DayCore.swift`) must match.
-The unit tests in `ADPCoreTests` pin these rules (164 today). Any divergence is a bug.
+The unit tests in `ADPCoreTests` pin these rules (165 today). Any divergence is a bug.
 
 ## 1. Settings (defaults)
 
@@ -16,8 +16,8 @@ The unit tests in `ADPCoreTests` pin these rules (164 today). Any divergence is 
 - Lunch window is fixed, not a setting: **11:30–14:15** (`lunchStartMinutes` / `lunchEndMinutes` in `DayCore`).
 - Stored in `UserDefaults` as JSON blob `adpMaster.settings.v1`, legacy-compatible decode. Applied live.
 - Language values: `fr`, `en`, `system`. `system` resolves to `fr` when the first system preferred language starts with `fr`, else `en` (`Strings.init(lang:preferredLanguages:)`). Any other unknown value falls back to `fr`.
-- The settings window is a native grouped form. It follows the system appearance and accent color. Changes apply immediately with no Save button.
-- Settings is the only separate window. It ends with an About section (version line, update check hidden when updates are unavailable) and a Quit button.
+- Settings are drill-in pages inside the popover (Main → Settings → ADP account). They use the always-dark popover palette and width (340 pt). Changes apply immediately with no Save button.
+- The Settings page ends with an About section (version line, update check hidden when updates are unavailable). There is no Quit button in Settings.
 
 ## 2. Day computation — `computeDay(entries, now, settings)`
 
@@ -134,7 +134,8 @@ Both are **views of the same `DayResult`**; they never recompute `worked`, `rema
   durations below, each at its break's start x (lunch duration in orange, other breaks neutral gray).
 - Timeline hover: hovering a segment shows its length in a floating capsule over the track;
   hovering a top-row time shows the punch direction, its times and the length. The automatic
-  lunch block keeps its tooltip (time range, label and duration).
+  lunch block keeps its tooltip (time range, label and duration) and shows its visible duration
+  in the same hover capsule.
 - Automatic lunch: hatched orange block; the "Pause auto" caption is shown only when no lunch was punched.
   - Shown when `lunchDetected == nil` and (`lunchAdjust > 0` or the morning-anticipation case
     holds: `open`, `startedBeforeLunch`, `now < lunchEndMinutes`): block at 12:00 spanning
