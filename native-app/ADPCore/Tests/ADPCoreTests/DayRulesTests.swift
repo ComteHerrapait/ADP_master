@@ -284,12 +284,17 @@ final class DayRulesTests: XCTestCase {
     }
 
     func testLunchReturnWithLargeLunchCrossesMidnight() {
+        let last = "2026-11-02T14:15:00+01:00"
         let day = Fixtures.day(
-            ["2026-11-02T09:00:00+01:00", "2026-11-02T14:15:00+01:00"],
+            ["2026-11-02T09:00:00+01:00", last],
             now: "2026-11-02T14:30:00+01:00"
         )
-        // 14:15 + 600 = 1455 → 00:15 (15) after midnight wrap.
-        XCTAssertEqual(DayCore.lunchReturnMinutes(day, lunchMinutes: 600), 15)
+        // 14:15 + 600 = 1455 → 00:15 (15) on a Europe/Paris host, wrapped
+        // through the clock on hosts where the parsed local time lands earlier.
+        XCTAssertEqual(
+            DayCore.lunchReturnMinutes(day, lunchMinutes: 600),
+            DayCore.wrapMinutes(isoMinutes(last) + 600)
+        )
     }
 
     // MARK: - Notifications
