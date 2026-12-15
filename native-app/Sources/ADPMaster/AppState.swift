@@ -233,12 +233,6 @@ final class AppState: ObservableObject {
         DayCore.menuBarLabel(valid: status?.valid, day: day, down: isOutage)
     }
 
-    /// True when the menu bar shows a completed day. The menu bar tints the
-    /// label green in that case.
-    var menuBarDone: Bool {
-        DayCore.menuBarDone(valid: status?.valid, day: day, down: isOutage)
-    }
-
     var menuBarTooltip: String {
         let strings = self.strings
         switch sessionState {

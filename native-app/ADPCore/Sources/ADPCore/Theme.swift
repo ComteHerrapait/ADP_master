@@ -33,8 +33,8 @@ public enum Palette {
 }
 
 /// Continuous-curve radii ("squarcles") for surfaces the app draws itself.
-/// The popover panel is system-drawn. Only cards, controls and chips use these
-/// values.
+/// The popover panel clips its own 12 pt continuous corners. Cards, controls
+/// and chips use these values.
 public enum Radius {
     /// Banners and raised cards.
     public static let card: CGFloat = 12

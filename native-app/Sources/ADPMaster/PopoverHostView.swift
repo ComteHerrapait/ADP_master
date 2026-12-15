@@ -9,7 +9,7 @@
 // A transition has two phases. `preparing` lays out the new page offscreen and
 // measures its height. `sliding` animates the slide and reports the measured
 // height to the app delegate in the same update. The delegate bridges that
-// height to `NSPopover.contentSize` with the same duration. Reduce Motion
+// height to the panel frame height with the same duration. Reduce Motion
 // replaces the slide with a short cross-fade.
 
 import ADPCore
@@ -70,7 +70,7 @@ enum PopoverMotion {
         reduceMotion ? .easeInOut(duration: reduceMotionDuration) : slide
     }
 
-    /// Duration for `NSPopover.contentSize` animation.
+    /// Duration for the panel frame height animation.
     static func resolvedDuration(reduceMotion: Bool) -> TimeInterval {
         reduceMotion ? reduceMotionDuration : duration
     }

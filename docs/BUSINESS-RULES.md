@@ -111,7 +111,7 @@ Punch button — the popover's only manual punch path, split in two segments:
 
 Invalid session (auth) → `!` · ADP unavailable (5xx/timeout) → `ADP` · remaining > 0 → `3h12` / `45m` · done with overtime → `+6m` / `+1h05` · exact target → `OK`.
 
-The label and its glyph turn green when the day is done (valid session, day present, `remaining ≤ 0`). The tooltip shows the overtime duration when the day is done, and the remaining duration otherwise.
+The label and its glyph keep the adaptive system menu-bar color (white in a dark menu bar), including the done/OK state. The tooltip shows the overtime duration when the day is done, and the remaining duration otherwise.
 
 Right-click (or control-click) on the menu bar item opens a menu with Quit.
 
