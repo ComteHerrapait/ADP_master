@@ -40,8 +40,8 @@ final class StringsTests: XCTestCase {
         let fr = Strings(lang: "fr")
         let en = Strings(lang: "en")
 
-        XCTAssertEqual(fr.openAdp, "Ouvrir mon.adp.com")
-        XCTAssertEqual(en.openAdp, "Open mon.adp.com")
+        XCTAssertEqual(fr.openAdp, "adp.com")
+        XCTAssertEqual(en.openAdp, "adp.com")
         XCTAssertEqual(fr.settings, "Réglages")
         XCTAssertEqual(en.settings, "Settings")
         XCTAssertEqual(fr.settingsMenuItem, "Réglages")

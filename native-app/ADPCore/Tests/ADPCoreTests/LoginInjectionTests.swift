@@ -484,8 +484,8 @@ final class LoginInjectionTests: XCTestCase {
         XCTAssertEqual(en.back, "Back")
         XCTAssertEqual(fr.aboutSection, "À propos")
         XCTAssertEqual(en.aboutSection, "About")
-        XCTAssertEqual(fr.openAdp, "Ouvrir mon.adp.com")
-        XCTAssertEqual(en.openAdp, "Open mon.adp.com")
+        XCTAssertEqual(fr.openAdp, "adp.com")
+        XCTAssertEqual(en.openAdp, "adp.com")
         XCTAssertEqual(fr.langSystemDefault, "Langue du système")
         XCTAssertEqual(en.langSystemDefault, "System default")
         XCTAssertEqual(fr.hoursLabel, "Heures")
@@ -500,6 +500,16 @@ final class LoginInjectionTests: XCTestCase {
         XCTAssertEqual(en.generalSection, "General")
         XCTAssertEqual(fr.adpAccountSection, "Compte ADP")
         XCTAssertEqual(en.adpAccountSection, "ADP account")
+        XCTAssertEqual(fr.mcpAccessLabel, "Accès MCP")
+        XCTAssertEqual(en.mcpAccessLabel, "MCP access")
+        XCTAssertEqual(
+            fr.mcpAccessHint,
+            "Serveur local pour les assistants IA. Désactivé par défaut. Aucune activité quand il est désactivé."
+        )
+        XCTAssertEqual(
+            en.mcpAccessHint,
+            "Local server for AI assistants. Off by default. No activity while disabled."
+        )
     }
 
     /// Outage wording must be distinct from the auth wording, in both languages.

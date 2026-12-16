@@ -147,6 +147,19 @@ struct SettingsView: View {
                 .pickerStyle(.menu)
                 .fixedSize()
             }
+
+            SettingsDivider()
+
+            // The toggle is the explicit consent for local MCP access.
+            SettingsBlock {
+                Toggle(state.strings.mcpAccessLabel, isOn: $state.settings.mcpEnabled)
+                    .font(.system(size: 13))
+
+                Text(state.strings.mcpAccessHint)
+                    .font(.system(size: 11))
+                    .foregroundStyle(Palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -186,11 +199,11 @@ struct SettingsView: View {
     private var aboutSection: some View {
         SettingsSection(title: state.strings.aboutSection) {
             SettingsBlock {
-                Text(state.strings.versionLabel(Self.appVersion))
+                Text(state.strings.versionLabel(AppVersion.display))
                     .font(.system(size: 12))
                     .monospacedDigit()
                     .foregroundStyle(Palette.textSecondary)
-                    .accessibilityLabel(state.strings.versionLabel(Self.appVersion))
+                    .accessibilityLabel(state.strings.versionLabel(AppVersion.display))
             }
 
             if updates.isAvailable {
@@ -267,17 +280,6 @@ struct SettingsView: View {
             formatter.timeStyle = .none
         }
         return formatter.string(from: date)
-    }
-
-    /// "1.4.4 (53)" from the bundle, or "dev" outside one (previews, bare binary).
-    private static var appVersion: String {
-        let info = Bundle.main.infoDictionary
-        let short = info?["CFBundleShortVersionString"] as? String
-        let build = info?["CFBundleVersion"] as? String
-        if let short, let build {
-            return "\(short) (\(build))"
-        }
-        return "dev"
     }
 
     // MARK: - Launch at login

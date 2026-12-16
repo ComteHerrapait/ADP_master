@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "adp-master": {
+      "command": "/Applications/ADP Master.app/Contents/MacOS/ADP Master",
+      "args": ["--mcp"]
+    }
+  }
+}

@@ -13,6 +13,7 @@
 		A6000000000000000000001F /* DayTimelineView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5000000000000000000001F /* DayTimelineView.swift */; };
 		A60000000000000000000006 /* Logging.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000006 /* Logging.swift */; };
 		A60000000000000000000007 /* LoginFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000007 /* LoginFlow.swift */; };
+		A60000000000000000000023 /* MCPAppServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5000000000000000000002E /* MCPAppServer.swift */; };
 		A60000000000000000000008 /* PopoverView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000008 /* PopoverView.swift */; };
 		A60000000000000000000022 /* PopoverHostView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5000000000000000000002D /* PopoverHostView.swift */; };
 		A60000000000000000000021 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5000000000000000000002C /* SettingsView.swift */; };
@@ -32,6 +33,7 @@
 		A5000000000000000000001F /* DayTimelineView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayTimelineView.swift; sourceTree = "<group>"; };
 		A50000000000000000000006 /* Logging.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Logging.swift; sourceTree = "<group>"; };
 		A50000000000000000000007 /* LoginFlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginFlow.swift; sourceTree = "<group>"; };
+		A5000000000000000000002E /* MCPAppServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPAppServer.swift; sourceTree = "<group>"; };
 		A50000000000000000000008 /* PopoverView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopoverView.swift; sourceTree = "<group>"; };
 		A5000000000000000000002D /* PopoverHostView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopoverHostView.swift; sourceTree = "<group>"; };
 		A5000000000000000000002C /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
@@ -93,6 +95,7 @@
 				A5000000000000000000001F /* DayTimelineView.swift */,
 				A50000000000000000000006 /* Logging.swift */,
 				A50000000000000000000007 /* LoginFlow.swift */,
+				A5000000000000000000002E /* MCPAppServer.swift */,
 				A50000000000000000000008 /* PopoverView.swift */,
 				A5000000000000000000002D /* PopoverHostView.swift */,
 				A5000000000000000000002C /* SettingsView.swift */,
@@ -212,6 +215,7 @@
 				A60000000000000000000001 /* ADPMasterApp.swift in Sources */,
 				A60000000000000000000006 /* Logging.swift in Sources */,
 				A60000000000000000000007 /* LoginFlow.swift in Sources */,
+				A60000000000000000000023 /* MCPAppServer.swift in Sources */,
 				A60000000000000000000008 /* PopoverView.swift in Sources */,
 				A60000000000000000000022 /* PopoverHostView.swift in Sources */,
 				A60000000000000000000021 /* SettingsView.swift in Sources */,

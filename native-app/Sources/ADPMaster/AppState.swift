@@ -24,6 +24,22 @@ import Foundation
 import UserNotifications
 import WebKit
 
+/// Typed result of one punch attempt.
+enum PunchOutcome: Equatable, Sendable {
+    case success(message: String)
+    case failure(message: String)
+    case sessionExpired
+    case alreadyPunching
+}
+
+/// Typed result of one lunch reminder schedule attempt.
+enum LunchReminderOutcome: Equatable, Sendable {
+    case scheduled
+    case denied
+    case unavailable
+    case failed
+}
+
 @MainActor
 final class AppState: ObservableObject {
 
@@ -146,7 +162,7 @@ final class AppState: ObservableObject {
     private var lunchReminderGeneration = 0
     /// Last schedule operation. A new schedule awaits it before adding, so a
     /// stale cleanup cannot remove a newer pending request.
-    private var lunchReminderOperation: Task<Void, Never>?
+    private var lunchReminderOperation: Task<LunchReminderOutcome, Never>?
 
     // MARK: - Init
 
@@ -314,6 +330,16 @@ final class AppState: ObservableObject {
         logLine("[app] refresh → valid: \(result.valid) · HTTP \(result.httpStatus) · entries: \(result.entries.count)")
     }
 
+    /// Waits for an in-flight refresh, then returns true. Starts one refresh
+    /// when none runs. Never starts a duplicate probe.
+    func refreshStatusWaiting() async -> Bool {
+        if isRefreshing {
+            return await waitForRefreshToEnd(attempts: 100)
+        }
+        await refreshStatus()
+        return true
+    }
+
     /// Re-reads the stored id into the published value (no network, no logging
     /// of the value itself).
     private func refreshAssociateOIDFromStorage() {
@@ -475,26 +501,37 @@ final class AppState: ObservableObject {
     ///
     /// `nextAction` is the direction the popover editor showed the user;
     /// nil → predicted from the current day (notification path).
-    func punch(at date: Date, nextAction captured: String? = nil) async {
-        guard !isPunching else { return }
+    /// `presentLoginOnAuthFailure` is false for MCP callers: they get a typed
+    /// outcome and never open the login window.
+    @discardableResult
+    func punch(
+        at date: Date,
+        nextAction captured: String? = nil,
+        presentLoginOnAuthFailure: Bool = true
+    ) async -> PunchOutcome {
+        guard !isPunching else { return .alreadyPunching }
 
         switch sessionState {
         case .valid:
             break
         case .expired:
             lastError = strings.sessionExpired
-            presentLogin()
-            return
+            if presentLoginOnAuthFailure {
+                presentLogin()
+            }
+            return .sessionExpired
         case .unavailable, .unknown:
             // Never a login prompt for an outage: no request was sent.
             setFeedback(strings.punchUnavailable, isError: true)
-            return
+            return .failure(message: strings.punchUnavailable)
         }
 
         if day == nil {
             recomputeDay()
         }
-        guard let nextAction = captured ?? day?.nextAction else { return }
+        guard let nextAction = captured ?? day?.nextAction else {
+            return .failure(message: strings.notComplete)
+        }
 
         isPunching = true
         clearFeedback()
@@ -503,23 +540,31 @@ final class AppState: ObservableObject {
         logLine("[app] punch → ok: \(result.ok) · HTTP \(result.status.map(String.init) ?? "-") · error: \(result.error ?? "none")")
 
         if result.ok {
-            await reportSuccess(result, nextAction: nextAction)
-            return
+            let message = await reportSuccess(result, nextAction: nextAction)
+            return .success(message: message)
         }
 
         switch result.error {
         case "session_expired":
-            await handleExpiredSession()
+            return await handleExpiredSession(presentLoginOnAuthFailure: presentLoginOnAuthFailure)
         case "server_unavailable":
             // 5xx or timeout: the POST may have landed. Reconcile with
             // clock-entries, never re-send it.
-            await reconcileUncertainPunch(result, nextAction: nextAction)
+            return await reconcileUncertainPunch(
+                result,
+                nextAction: nextAction,
+                presentLoginOnAuthFailure: presentLoginOnAuthFailure
+            )
         case "no_xsrf":
             lastError = strings.noXsrf
             setFeedback(strings.noXsrf, isError: true)
-            presentLogin()
+            if presentLoginOnAuthFailure {
+                presentLogin()
+            }
+            return .failure(message: strings.noXsrf)
         default:
             setFeedback(strings.notComplete, isError: true)
+            return .failure(message: strings.notComplete)
         }
     }
 
@@ -528,8 +573,9 @@ final class AppState: ObservableObject {
         return nextAction == "in" ? strings.punchOkIn(time) : strings.punchOkOut(time)
     }
 
-    private func reportSuccess(_ result: PunchResult, nextAction: String) async {
-        setFeedback(successMessage(result, nextAction: nextAction), isError: false)
+    private func reportSuccess(_ result: PunchResult, nextAction: String) async -> String {
+        let message = successMessage(result, nextAction: nextAction)
+        setFeedback(message, isError: false)
         // A new punch starts a new break; an earlier dismissal no longer applies.
         lunchReminderSuppressedAt = nil
         // Any successful punch ends the lunch break.
@@ -537,6 +583,7 @@ final class AppState: ObservableObject {
         // The 60 s tick may be in flight; its result predates the punch, so wait
         // for it to land and fetch once more instead of showing stale times.
         await refreshStatusEventually()
+        return message
     }
 
     /// Refresh, waiting out a concurrent refresh (which `refreshStatus` drops).
@@ -546,17 +593,24 @@ final class AppState: ObservableObject {
         }
     }
 
-    private func handleExpiredSession() async {
+    private func handleExpiredSession(presentLoginOnAuthFailure: Bool) async -> PunchOutcome {
         setFeedback(strings.sessionExpired, isError: true)
         lastError = strings.sessionExpired
         await refreshStatus()
-        presentLogin()
+        if presentLoginOnAuthFailure {
+            presentLogin()
+        }
+        return .sessionExpired
     }
 
     /// Uncertain-punch recovery (timeout or 5xx): check whether the sent
     /// timestamp landed. Never auto-retry the POST, and never report a
     /// definitive failure while the answer is unknown.
-    private func reconcileUncertainPunch(_ result: PunchResult, nextAction: String) async {
+    private func reconcileUncertainPunch(
+        _ result: PunchResult,
+        nextAction: String,
+        presentLoginOnAuthFailure: Bool
+    ) async -> PunchOutcome {
         let check = await client.status()
         apply(check)
 
@@ -564,21 +618,27 @@ final class AppState: ObservableObject {
             if check.failure == .auth {
                 setFeedback(strings.sessionExpired, isError: true)
                 lastError = strings.sessionExpired
-                presentLogin()
+                if presentLoginOnAuthFailure {
+                    presentLogin()
+                }
+                return .sessionExpired
             } else {
                 // ADP still unreachable: the punch is unconfirmed, not failed.
                 setFeedback(strings.punchUnconfirmed, isError: true)
+                return .failure(message: strings.punchUnconfirmed)
             }
-            return
         }
 
         if check.entries.contains(where: { $0.entryDateTime == result.entryDateTime }) {
             let confirmed = successMessage(result, nextAction: nextAction)
-            setFeedback("\(strings.punchConfirmedTimeout) \(confirmed)", isError: false)
+            let message = "\(strings.punchConfirmedTimeout) \(confirmed)"
+            setFeedback(message, isError: false)
             // The punch landed, so the lunch break is over.
             cancelLunchReminder()
+            return .success(message: message)
         } else {
             setFeedback(strings.punchUnconfirmed, isError: true)
+            return .failure(message: strings.punchUnconfirmed)
         }
     }
 
@@ -647,13 +707,14 @@ final class AppState: ObservableObject {
     ///
     /// `automatic` marks a setting-driven reminder. `showDeniedFeedback` is
     /// false for automatic attempts: a denied permission stays silent.
+    @discardableResult
     func scheduleLunchReminder(
         at minutes: Int,
         dayKey: String,
         automatic: Bool = false,
         showDeniedFeedback: Bool = true
-    ) async {
-        guard PunchNotification.isAvailable else { return }
+    ) async -> LunchReminderOutcome {
+        guard PunchNotification.isAvailable else { return .unavailable }
 
         lunchReminderGeneration += 1
         let generation = lunchReminderGeneration
@@ -664,9 +725,9 @@ final class AppState: ObservableObject {
         )
         let previous = lunchReminderOperation
         let operation = Task { @MainActor [weak self] in
-            await previous?.value
-            guard let self else { return }
-            await self.performScheduleLunchReminder(
+            _ = await previous?.value
+            guard let self else { return LunchReminderOutcome.failed }
+            let outcome = await self.performScheduleLunchReminder(
                 at: minutes,
                 dayKey: dayKey,
                 automatic: automatic,
@@ -676,9 +737,10 @@ final class AppState: ObservableObject {
             if self.lunchReminderGeneration == generation {
                 self.lunchReminderPendingRequest = nil
             }
+            return outcome
         }
         lunchReminderOperation = operation
-        await operation.value
+        return await operation.value
     }
 
     /// Runs one serialized schedule attempt. The generation checks drop a
@@ -689,19 +751,19 @@ final class AppState: ObservableObject {
         automatic: Bool,
         showDeniedFeedback: Bool,
         generation: Int
-    ) async {
-        guard generation == lunchReminderGeneration else { return }
-        guard let date = DayCore.composeDate(minutes: minutes) else { return }
+    ) async -> LunchReminderOutcome {
+        guard generation == lunchReminderGeneration else { return .failed }
+        guard let date = DayCore.composeDate(minutes: minutes) else { return .failed }
         let interval = date.timeIntervalSinceNow
-        guard interval > 0 else { return }
+        guard interval > 0 else { return .failed }
 
         let notificationSettings = await UNUserNotificationCenter.current().notificationSettings()
-        guard generation == lunchReminderGeneration else { return }
+        guard generation == lunchReminderGeneration else { return .failed }
         guard notificationSettings.authorizationStatus != .denied else {
             if showDeniedFeedback {
                 setFeedback(strings.reminderDenied, isError: true)
             }
-            return
+            return .denied
         }
 
         let strings = self.strings
@@ -726,7 +788,7 @@ final class AppState: ObservableObject {
             try await UNUserNotificationCenter.current().add(request)
         } catch {
             logLine("[notif] lunch reminder failed: \(error.localizedDescription)")
-            return
+            return .failed
         }
 
         guard generation == lunchReminderGeneration else {
@@ -736,7 +798,7 @@ final class AppState: ObservableObject {
             center.removePendingNotificationRequests(withIdentifiers: [identifier])
             center.removeDeliveredNotifications(withIdentifiers: [identifier])
             logLine("[notif] stale lunch reminder discarded")
-            return
+            return .failed
         }
 
         lunchReminderIdentifier = identifier
@@ -747,6 +809,7 @@ final class AppState: ObservableObject {
             lunchReminderSuppressedAt = nil
         }
         logLine("[notif] lunch reminder scheduled at \(DayCore.formatTime(minutes))")
+        return .scheduled
     }
 
     /// Removes the pending lunch reminder and its delivered banner.

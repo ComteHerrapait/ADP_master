@@ -240,6 +240,13 @@ public struct Strings: Equatable {
     public var langLabel: String { pick("Langue", "Language") }
     /// Language picker option that follows the system preferred language.
     public var langSystemDefault: String { pick("Langue du système", "System default") }
+    /// Settings toggle: local MCP control server. Enabling it is explicit consent.
+    public var mcpAccessLabel: String { pick("Accès MCP", "MCP access") }
+    /// Hint under the MCP toggle. The server does no work while disabled.
+    public var mcpAccessHint: String {
+        pick("Serveur local pour les assistants IA. Désactivé par défaut. Aucune activité quand il est désactivé.",
+             "Local server for AI assistants. Off by default. No activity while disabled.")
+    }
     public var notifyLabel: String { pick("Rappel de fin de journée", "End-of-day reminder") }
 
     // MARK: - Lunch return
