@@ -12,6 +12,15 @@ ADP Master includes an optional MCP server. It lets a local MCP client read stat
 - `initialize` echoes a supported requested version. Other values fall back to `2025-06-18`.
 - Server name: `adp-master`. Capabilities: `tools` with `listChanged: false`.
 
+## Endpoint
+
+- Transport: MCP stdio. Newline-delimited JSON-RPC 2.0 on stdin and stdout.
+- URL: none. There is no HTTP/SSE URL, TCP port, or browser-openable endpoint. The MCP client starts the proxy command and speaks JSON-RPC over stdin and stdout.
+- Installed command: `/Applications/ADP Master.app/Contents/MacOS/ADP Master --mcp`
+- Dev command: `/path/to/adp_master/native-app/build/DerivedData/Build/Products/Debug/ADP Master.app/Contents/MacOS/ADP Master --mcp`
+- Internal local socket path (app to proxy, not a client URL): `~/Library/Application Support/ADPMaster/mcp.sock` (mode `0600`; parent `0700`).
+- Requirements: the GUI app is running, MCP access is enabled in Settings → General → MCP access, and an updated app build is installed and running. Repo root `.mcp.json` uses the installed path. Use the dev path until the new build is deployed.
+
 ## Setup
 
 1. Open ADP Master from the menu bar.
@@ -38,7 +47,21 @@ Installed app (root `.mcp.json`):
 }
 ```
 
-The path contains spaces. Keep the JSON string exact. The proxy speaks MCP over stdin and stdout. It exits on EOF. It prints no logs.
+The path contains spaces. Keep the JSON string exact. The proxy speaks MCP over stdin and stdout. It exits on EOF. It prints no logs. Match this config in your MCP client: use the same `command` and `args` entries.
+
+## Quick check
+
+Use the installed path, or the dev path for an undeployed build. The GUI app must be running with MCP access enabled:
+
+```bash
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' | "/Applications/ADP Master.app/Contents/MacOS/ADP Master" --mcp
+```
+
+Expected response: one newline-terminated JSON-RPC line. The `result` contains `protocolVersion`, `capabilities.tools`, and `serverInfo`:
+
+```json
+{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{"listChanged":false}},"serverInfo":{"name":"adp-master","title":"ADP Master","version":"<app version>"},"instructions":"..."}}
+```
 
 ## Dev config
 
@@ -149,8 +172,4 @@ cd native-app
 xcodebuild -project ADPMaster.xcodeproj -scheme ADPMaster -destination 'platform=macOS' build
 ```
 
-Smoke test the proxy with the GUI app running and MCP access enabled:
-
-```bash
-printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' | "/Applications/ADP Master.app/Contents/MacOS/ADP Master" --mcp
-```
+For the proxy smoke test command and expected `initialize` response, see [Quick check](#quick-check).
