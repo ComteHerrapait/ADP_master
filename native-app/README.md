@@ -8,7 +8,7 @@ macOS 14+. Install: root `README.md`.
 - Shell: AppKit `NSStatusItem` with a borderless `PopoverPanel` (no arrow) hosting the SwiftUI popover in an `NSHostingController`. Settings are drill-in pages inside the same popover: Main → Settings → ADP account. The popover width is fixed at 340 pt. Settings uses the always-dark popover palette.
 - Motion: forward navigation slides the new page from the trailing edge; the old page slides toward the leading edge and fades. Back navigation reverses both. The slide is clipped to the popover. Reduce Motion uses a short cross-fade. SwiftUI page heights are bridged to the panel frame height with `NSAnimationContext` and the same `.smooth(duration: 0.35)` duration, without `preferredContentSize` automatic sizing. The top edge stays fixed below the menu bar.
 - Logic: local `ADPCore/` Swift package with `DayCore`, `AdpClient`, models, FR/EN strings and theme. Unit-tested.
-- MCP: opt-in local control server, off by default. Settings → General → MCP access starts an `AF_UNIX` server at `~/Library/Application Support/ADPMaster/mcp.sock` (socket mode `0600`, directory `0700`). Clients connect by starting the stdio command `"/Applications/ADP Master.app/Contents/MacOS/ADP Master" --mcp`; there is no HTTP/SSE URL or TCP port. `--mcp` runs a newline-delimited JSON-RPC stdio proxy only; it never launches the GUI app. `ADP_MASTER_MCP_SOCKET` overrides the socket path for dev and tests in a user-owned directory. MCP tools never open login UI; punch and reminder calls return typed outcomes. Details: `docs/MCP.md` (`docs/MCP.md#endpoint` for connection details).
+- MCP: opt-in local control server, off by default. Settings → General → MCP access starts an `AF_UNIX` server at `~/Library/Application Support/ADPMaster/mcp.sock` (socket mode `0600`, directory `0700`). Clients connect by starting the stdio command `"/Applications/ADP Master.app/Contents/MacOS/ADP Master" --mcp`; there is no HTTP/SSE URL or TCP port. `--mcp` runs a newline-delimited JSON-RPC stdio proxy only; it never launches the GUI app. The proxy answers `initialize`, `ping` and `tools/list` locally, so the MCP handshake works before the app opens. `tools/call` requires the GUI app running with MCP access enabled; until then the proxy returns a normal tool result with `isError: true` and a model-readable message. No client reconnect is needed after the app opens. `ADP_MASTER_MCP_SOCKET` overrides the socket path for dev and tests in a user-owned directory. MCP tools never open login UI; punch and reminder calls return typed outcomes. Details: `docs/MCP.md` (`docs/MCP.md#endpoint` for connection details).
 - Updates: Sparkle 2 with an EdDSA-signed appcast hosted on GitHub Releases.
 - Signing: local ad-hoc, no team, provisioning profile, Apple ID or entitlements. Rebuilds never expire.
 
@@ -18,12 +18,13 @@ macOS 14+. Install: root `README.md`.
 |---|---|
 | `ADPMaster.xcodeproj` | One target `ADPMaster`, shared scheme (⌘U runs `ADPCoreTests`), Debug/Release, ad-hoc signing. |
 | `App/Info-Release.plist` | `LSUIElement`, version, Sparkle keys. Used by Debug and Release. No entitlements file, no sandbox. |
-| `ADPCore/` | `Sources/ADPCore/`: `DayCore`, `PayPeriod`, `AdpClient`, models, `Strings`, `Theme`. `Tests/ADPCoreTests/`: 232 unit tests. |
+| `ADPCore/` | `Sources/ADPCore/`: `DayCore`, `PayPeriod`, `AdpClient`, models, `Strings`, `Theme`. `Tests/ADPCoreTests/`: 233 unit tests. |
 | `ADPCore/Sources/ADPCore/MCPModels.swift` | MCP payload structs and the `MCPAppBackend` protocol. |
+| `ADPCore/Sources/ADPCore/MCPProtocol.swift` | Shared static MCP protocol: `initialize`/`ping`/`tools/list` results, 7 tool schemas and annotations, protocol version negotiation (`2024-11-05` to `2025-06-18`), and `MCPAppInfo.version` (`<short> (<build>)`, or `dev`). |
 | `ADPCore/Sources/ADPCore/MCPJSONRPC.swift` | Shared JSON-RPC 2.0 line classifier, id rules and error encoding. |
-| `ADPCore/Sources/ADPCore/MCPDispatcher.swift` | Protocol methods, 7 tool schemas and annotations, argument validation, protocol version negotiation (`2024-11-05` to `2025-06-18`). |
-| `ADPCore/Sources/ADPCore/MCPTransport.swift` | Exclusive `AF_UNIX` control server, newline framing limits, `ADP_MASTER_MCP_SOCKET` config, stdio proxy with `-32002`, `-32003` and `-32004` failure codes. |
-| `Sources/ADPMaster/ADPMasterApp.swift` | `@main` `ADPMasterMain` with the `--mcp` stdio proxy branch before AppKit, `ADPMasterApp` SwiftUI app, and `AppDelegate` owning `AppState`, the `NSStatusItem`, the borderless key-capable `PopoverPanel` and the page router; accessory activation policy, notification delegate, measured menu-bar label, right-click Settings/Quit menu, key monitor (⌘, Settings, ⌘[ and Esc back, Esc close on Main, ⌘W close popover, ⌘Q quit), outside-click close via local and global mouse-down monitors (plus close on app deactivation), panel frame height bridge with `NSAnimationContext`. |
+| `ADPCore/Sources/ADPCore/MCPDispatcher.swift` | `tools/call` argument validation, tool result encoding and backend calls; static methods come from `MCPProtocol.swift`. |
+| `ADPCore/Sources/ADPCore/MCPTransport.swift` | Exclusive `AF_UNIX` control server, newline framing limits, `ADP_MASTER_MCP_SOCKET` config, and stdio proxy that answers static methods locally and forwards `tools/call` to the app socket (unavailable, timeout and closed-connection failures return `isError: true` tool results). |
+| `Sources/ADPMaster/ADPMasterApp.swift` | `@main` `ADPMasterMain` with the `--mcp` stdio proxy branch before AppKit, `ADPMasterApp` SwiftUI app, shared `AppVersion` display helper (delegates to core `MCPAppInfo.version`), and `AppDelegate` owning `AppState`, the `NSStatusItem`, the borderless key-capable `PopoverPanel` and the page router; accessory activation policy, notification delegate, measured menu-bar label, right-click Settings/Quit menu, key monitor (⌘, Settings, ⌘[ and Esc back, Esc close on Main, ⌘W close popover, ⌘Q quit), outside-click close via local and global mouse-down monitors (plus close on app deactivation), panel frame height bridge with `NSAnimationContext`. |
 | `Sources/ADPMaster/AppState.swift` | `@MainActor` state: status, day, settings, 30/60 s tick, wake refresh, punch + reconcile, notification rules. |
 | `Sources/ADPMaster/LoginFlow.swift` | Transient login window (900×680), cookie hand-off, web-view teardown, auto-fill, manual capture, `[login][diag]` logs. |
 | `Sources/ADPMaster/DayTimelineView.swift` | Day timeline (first punch → end of day while open, first → last punch when closed): track geometry, solid/orange/hatched segments, faded projection, clamped captions, hover length capsule, times above (clock-in, break starts, last punch at its position while open / trailing when closed) and durations below, fixed-clock previews. `now` is injected. |
@@ -136,8 +137,8 @@ All day math lives in `ADPCore/DayCore` and is unit-tested. Rules, defaults and 
 cd native-app
 open ADPMaster.xcodeproj       # scheme ADPMaster, destination My Mac, ⌘R
 ./deploy.sh                    # Release → /Applications/ADP Master.app, relaunched
-(cd ADPCore && swift build && swift test)   # 0 warnings, 232 / 232 green
-xcodebuild -project ADPMaster.xcodeproj -scheme ADPMaster -destination 'platform=macOS' test   # same 232, or ⌘U
+(cd ADPCore && swift build && swift test)   # 0 warnings, 233 / 233 green
+xcodebuild -project ADPMaster.xcodeproj -scheme ADPMaster -destination 'platform=macOS' test   # same 233, or ⌘U
 ```
 
 - `deploy.sh` builds with DerivedData in `build/DerivedData`.
@@ -157,4 +158,4 @@ xcodebuild -project ADPMaster.xcodeproj -scheme ADPMaster -destination 'platform
 - App does not start: deployment target is macOS 14.0. Built and tested on arm64.
 - `Menu bar icon without a popover`: it is Xcode's SwiftUI previews host, not a Run; the app skips the status item in previews. Use ⌘R.
 - `Kill a stuck dev instance`: `pkill -f "DerivedData.*Debug/ADP Master.app"` (the installed Release app is not matched).
-- `MCP -32002 unavailable`: the GUI app is not running or MCP access is off. Open ADP Master, enable Settings → General → MCP access, then retry. `--mcp` is a stdio proxy only and never starts the app.
+- `MCP tools/call` returns `isError: true` with "ADP Master is not running or MCP access is disabled": the GUI app is not running or MCP access is off. Open ADP Master, enable Settings → General → MCP access, then retry. No client reconnect is needed. `--mcp` is a stdio proxy only and never starts the app. Static methods (`initialize`, `ping`, `tools/list`) still work locally while the app is closed.

@@ -32,17 +32,9 @@ enum ADPMasterMain {
     }
 }
 
-/// App version display: "1.5.0 (54)" from the bundle, or "dev" outside one.
+/// App version display: "1.5.0 (55)" from the bundle, or "dev" outside one.
 enum AppVersion {
-    static var display: String {
-        let info = Bundle.main.infoDictionary
-        let short = info?["CFBundleShortVersionString"] as? String
-        let build = info?["CFBundleVersion"] as? String
-        if let short, let build {
-            return "\(short) (\(build))"
-        }
-        return "dev"
-    }
+    static var display: String { MCPAppInfo.version }
 }
 
 /// Runtime environment of this process.
