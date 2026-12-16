@@ -168,7 +168,9 @@ public final class MCPDispatcher {
             return try encodeToolSuccess(backend.currentStatus())
         case "refresh":
             try validateNoArguments(arguments)
-            return try encodeToolSuccess(await backend.refresh())
+            return try await performTool {
+                try await backend.refresh()
+            }
         case "punch":
             return try await callPunch(arguments)
         case "get_settings":
@@ -407,7 +409,7 @@ public final class MCPDispatcher {
                 "time": [
                     "type": "string",
                     "pattern": MCPToolConstraints.timePattern,
-                    "description": "Optional local time for today from 00:00 to 23:59. Accepts H:MM or HH:MM with ASCII digits only. Defaults to the current time."
+                    "description": "Optional local time for today from 00:00 to 23:59. Accepts H:MM or HH:MM with ASCII digits only. Times earlier than the last punch return a warning. Defaults to the current time."
                 ]
             ],
             "additionalProperties": false
@@ -415,6 +417,7 @@ public final class MCPDispatcher {
 
         let updateSettingsSchema: [String: Any] = [
             "type": "object",
+            "minProperties": 1,
             "properties": [
                 "targetHours": [
                     "type": "integer",
@@ -462,14 +465,14 @@ public final class MCPDispatcher {
             [
                 "name": "refresh",
                 "title": "Refresh ADP status",
-                "description": "Fetch fresh data from ADP and return the current status. This tool does not modify ADP.",
+                "description": "Fetch fresh data from ADP, update the local cache and return the current status. This may post local notifications. This tool does not modify ADP.",
                 "inputSchema": emptySchema(),
-                "annotations": annotations(readOnly: true, destructive: false, idempotent: true, openWorld: true)
+                "annotations": annotations(readOnly: false, destructive: false, idempotent: true, openWorld: true)
             ],
             [
                 "name": "punch",
                 "title": "Punch ADP clock",
-                "description": "Punch in or out on ADP now or at a chosen local time today. Earlier times are allowed with a warning. The call reconciles uncertain results and never retries automatically. This tool writes to ADP.",
+                "description": "Punch in or out on ADP now or at a chosen local time today. Times earlier than the last punch return a warning. The call reconciles uncertain results and never retries automatically. This tool writes to ADP.",
                 "inputSchema": punchSchema,
                 "annotations": annotations(readOnly: false, destructive: false, idempotent: false, openWorld: true)
             ],

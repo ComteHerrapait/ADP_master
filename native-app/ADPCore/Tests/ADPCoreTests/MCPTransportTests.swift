@@ -269,12 +269,22 @@ private func echoServerHandler() -> @Sendable (Data) async -> Data? {
 private func runProxyInBackground(
     socketPath: String,
     inputFD: Int32,
-    outputFD: Int32
+    outputFD: Int32,
+    readTimeoutMilliseconds: Int32? = nil
 ) -> (done: DispatchSemaphore, code: ValueBox<Int32>) {
     let done = DispatchSemaphore(value: 0)
     let code = ValueBox<Int32>(-999)
     Thread.detachNewThread {
-        code.value = MCPStdioProxy.run(socketPath: socketPath, inputFD: inputFD, outputFD: outputFD)
+        if let readTimeoutMilliseconds {
+            code.value = MCPStdioProxy.run(
+                socketPath: socketPath,
+                inputFD: inputFD,
+                outputFD: outputFD,
+                readTimeoutMilliseconds: readTimeoutMilliseconds
+            )
+        } else {
+            code.value = MCPStdioProxy.run(socketPath: socketPath, inputFD: inputFD, outputFD: outputFD)
+        }
         done.signal()
     }
     return (done, code)
@@ -304,9 +314,7 @@ private func makeUnixAddress(_ path: String) -> sockaddr_un {
     return address
 }
 
-/// Starts a raw listener that accepts one client, reads one request, writes
-/// `response` verbatim and closes. Used for partial-response tests.
-private func startRawServer(path: String, response: Data, done: DispatchSemaphore) throws {
+private func makeListeningUnixSocket(at path: String) throws -> Int32 {
     var address = makeUnixAddress(path)
     let fd = socket(AF_UNIX, SOCK_STREAM, 0)
     guard fd >= 0 else { throw TestClientError.socketCall("socket", errno) }
@@ -328,6 +336,13 @@ private func startRawServer(path: String, response: Data, done: DispatchSemaphor
         _ = unlink(path)
         throw TestClientError.socketCall("listen", code)
     }
+    return fd
+}
+
+/// Starts a raw listener that accepts one client, reads one request, writes
+/// `response` verbatim and closes. Used for partial-response tests.
+private func startRawServer(path: String, response: Data, done: DispatchSemaphore) throws {
+    let fd = try makeListeningUnixSocket(at: path)
 
     DispatchQueue.global().async {
         defer { done.signal() }
@@ -355,7 +370,35 @@ private func startRawServer(path: String, response: Data, done: DispatchSemaphor
     }
 }
 
-private func runProxyWithInput(_ input: String, socketPath: String) throws -> (code: Int32, output: Data) {
+/// Starts a raw listener that accepts one client, reads one request and pauses
+/// before closing. Used for read-timeout tests.
+private func startHangingServer(
+    path: String,
+    accepted: DispatchSemaphore,
+    release: DispatchSemaphore,
+    done: DispatchSemaphore
+) throws {
+    let fd = try makeListeningUnixSocket(at: path)
+
+    DispatchQueue.global().async {
+        defer { done.signal() }
+        let client = accept(fd, nil, nil)
+        if client >= 0 {
+            var buffer = [UInt8](repeating: 0, count: 4_096)
+            _ = read(client, &buffer, buffer.count)
+            accepted.signal()
+            release.wait()
+            close(client)
+        }
+        close(fd)
+    }
+}
+
+private func runProxyWithInput(
+    _ input: String,
+    socketPath: String,
+    readTimeoutMilliseconds: Int32? = nil
+) throws -> (code: Int32, output: Data) {
     let inputPipe = Pipe()
     let outputPipe = Pipe()
     try inputPipe.fileHandleForWriting.write(contentsOf: Data(input.utf8))
@@ -364,7 +407,8 @@ private func runProxyWithInput(_ input: String, socketPath: String) throws -> (c
     let run = runProxyInBackground(
         socketPath: socketPath,
         inputFD: inputPipe.fileHandleForReading.fileDescriptor,
-        outputFD: outputPipe.fileHandleForWriting.fileDescriptor
+        outputFD: outputPipe.fileHandleForWriting.fileDescriptor,
+        readTimeoutMilliseconds: readTimeoutMilliseconds
     )
     guard run.done.wait(timeout: .now() + 5) == .success else {
         try? inputPipe.fileHandleForReading.close()
@@ -1061,7 +1105,7 @@ final class MCPTransportTests: XCTestCase {
         XCTAssertEqual(error["message"] as? String, "Parse error")
     }
 
-    func testProxyTreatsPartialResponseWithoutNewlineAsUnavailable() throws {
+    func testProxyTreatsPartialResponseWithoutNewlineAsConnectionClosed() throws {
         let base = try makeTempDirectory()
         defer { try? FileManager.default.removeItem(atPath: base) }
         let socketPath = (base as NSString).appendingPathComponent("raw.sock")
@@ -1082,8 +1126,8 @@ final class MCPTransportTests: XCTestCase {
         let response = try parseJSONObject(try XCTUnwrap(lines.first))
         XCTAssertEqual(response["id"] as? Int, 1)
         let error = try XCTUnwrap(response["error"] as? [String: Any])
-        XCTAssertEqual(error["code"] as? Int, -32002)
-        XCTAssertEqual(error["message"] as? String, MCPStdioProxy.unavailableMessage)
+        XCTAssertEqual(error["code"] as? Int, -32004)
+        XCTAssertEqual(error["message"] as? String, MCPStdioProxy.connectionClosedMessage)
         XCTAssertEqual(listenerDone.wait(timeout: .now() + 3), .success)
     }
 
@@ -1215,5 +1259,165 @@ final class MCPTransportTests: XCTestCase {
         let structured = try XCTUnwrap(statusResult["structuredContent"] as? [String: Any])
         XCTAssertEqual(structured["session"] as? String, "valid")
         XCTAssertEqual(structured["valid"] as? Bool, true)
+    }
+
+    func testProxyConnectFailureUsesUnavailableCode() throws {
+        let base = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(atPath: base) }
+        let missingSocket = (base as NSString).appendingPathComponent("missing.sock")
+
+        let result = try runProxyWithInput(
+            "{\"jsonrpc\":\"2.0\",\"id\":42,\"method\":\"ping\"}\n",
+            socketPath: missingSocket
+        )
+        XCTAssertEqual(result.code, 0)
+        let lines = outputLines(result.output)
+        XCTAssertEqual(lines.count, 1)
+        let response = try parseJSONObject(try XCTUnwrap(lines.first))
+        XCTAssertEqual(response["id"] as? Int, 42)
+        let error = try XCTUnwrap(response["error"] as? [String: Any])
+        XCTAssertEqual(error["code"] as? Int, -32002)
+        XCTAssertEqual(error["message"] as? String, MCPStdioProxy.unavailableMessage)
+    }
+
+    func testProxyReadTimeoutReturnsTimeoutCode() throws {
+        let base = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(atPath: base) }
+        let socketPath = (base as NSString).appendingPathComponent("hanging.sock")
+        let accepted = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        let serverDone = DispatchSemaphore(value: 0)
+        try startHangingServer(path: socketPath, accepted: accepted, release: release, done: serverDone)
+
+        let request = "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"punch\",\"arguments\":{}}}\n"
+        let result = try runProxyWithInput(
+            request,
+            socketPath: socketPath,
+            readTimeoutMilliseconds: 150
+        )
+        release.signal()
+        XCTAssertEqual(accepted.wait(timeout: .now() + 3), .success)
+        XCTAssertEqual(serverDone.wait(timeout: .now() + 3), .success)
+
+        XCTAssertEqual(result.code, 0)
+        let lines = outputLines(result.output)
+        XCTAssertEqual(lines.count, 1)
+        let response = try parseJSONObject(try XCTUnwrap(lines.first))
+        XCTAssertEqual(response["id"] as? Int, 9)
+        let error = try XCTUnwrap(response["error"] as? [String: Any])
+        XCTAssertEqual(error["code"] as? Int, -32003)
+        XCTAssertEqual(error["message"] as? String, MCPStdioProxy.timeoutMessage)
+    }
+
+    func testProxyReadTimeoutNotificationProducesNoOutput() throws {
+        let base = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(atPath: base) }
+        let socketPath = (base as NSString).appendingPathComponent("hanging.sock")
+        let accepted = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        let serverDone = DispatchSemaphore(value: 0)
+        try startHangingServer(path: socketPath, accepted: accepted, release: release, done: serverDone)
+
+        let result = try runProxyWithInput(
+            "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n",
+            socketPath: socketPath,
+            readTimeoutMilliseconds: 150
+        )
+        release.signal()
+        XCTAssertEqual(accepted.wait(timeout: .now() + 3), .success)
+        XCTAssertEqual(serverDone.wait(timeout: .now() + 3), .success)
+
+        XCTAssertEqual(result.code, 0)
+        XCTAssertTrue(result.output.isEmpty)
+    }
+
+    func testProxyEOFWithoutResponseReturnsConnectionClosedCode() throws {
+        let base = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(atPath: base) }
+        let socketPath = (base as NSString).appendingPathComponent("raw.sock")
+        let listenerDone = DispatchSemaphore(value: 0)
+        try startRawServer(path: socketPath, response: Data(), done: listenerDone)
+
+        let result = try runProxyWithInput(
+            "{\"jsonrpc\":\"2.0\",\"id\":\"eof\",\"method\":\"ping\"}\n",
+            socketPath: socketPath
+        )
+        XCTAssertEqual(listenerDone.wait(timeout: .now() + 3), .success)
+        XCTAssertEqual(result.code, 0)
+        let lines = outputLines(result.output)
+        XCTAssertEqual(lines.count, 1)
+        let response = try parseJSONObject(try XCTUnwrap(lines.first))
+        XCTAssertEqual(response["id"] as? String, "eof")
+        let error = try XCTUnwrap(response["error"] as? [String: Any])
+        XCTAssertEqual(error["code"] as? Int, -32004)
+        XCTAssertEqual(error["message"] as? String, MCPStdioProxy.connectionClosedMessage)
+    }
+
+    func testProxyEOFNotificationProducesNoOutput() throws {
+        let base = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(atPath: base) }
+        let socketPath = (base as NSString).appendingPathComponent("raw.sock")
+        let listenerDone = DispatchSemaphore(value: 0)
+        try startRawServer(path: socketPath, response: Data(), done: listenerDone)
+
+        let result = try runProxyWithInput(
+            "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n",
+            socketPath: socketPath
+        )
+        XCTAssertEqual(listenerDone.wait(timeout: .now() + 3), .success)
+        XCTAssertEqual(result.code, 0)
+        XCTAssertTrue(result.output.isEmpty)
+    }
+
+    func testProxyTimeoutKeepsParseErrorForInvalidJSON() throws {
+        let base = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(atPath: base) }
+        let socketPath = (base as NSString).appendingPathComponent("hanging.sock")
+        let accepted = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        let serverDone = DispatchSemaphore(value: 0)
+        try startHangingServer(path: socketPath, accepted: accepted, release: release, done: serverDone)
+
+        let result = try runProxyWithInput(
+            "{not json",
+            socketPath: socketPath,
+            readTimeoutMilliseconds: 150
+        )
+        release.signal()
+        XCTAssertEqual(accepted.wait(timeout: .now() + 3), .success)
+        XCTAssertEqual(serverDone.wait(timeout: .now() + 3), .success)
+
+        XCTAssertEqual(result.code, 0)
+        let lines = outputLines(result.output)
+        XCTAssertEqual(lines.count, 1)
+        let response = try parseJSONObject(try XCTUnwrap(lines.first))
+        XCTAssertTrue(response["id"] is NSNull)
+        let error = try XCTUnwrap(response["error"] as? [String: Any])
+        XCTAssertEqual(error["code"] as? Int, -32700)
+        XCTAssertEqual(error["message"] as? String, "Parse error")
+    }
+
+    func testProxyOversizedResponseReturnsConnectionClosedCode() throws {
+        let base = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(atPath: base) }
+        let socketPath = (base as NSString).appendingPathComponent("large.sock")
+        let listenerDone = DispatchSemaphore(value: 0)
+        var oversized = Data(repeating: 0x78, count: MCPTransportLimits.maxLineBytes + 1)
+        oversized.append(0x0A)
+        try startRawServer(path: socketPath, response: oversized, done: listenerDone)
+
+        let result = try runProxyWithInput(
+            "{\"jsonrpc\":\"2.0\",\"id\":\"big\",\"method\":\"ping\"}\n",
+            socketPath: socketPath
+        )
+        XCTAssertEqual(listenerDone.wait(timeout: .now() + 3), .success)
+        XCTAssertEqual(result.code, 0)
+        let lines = outputLines(result.output)
+        XCTAssertEqual(lines.count, 1)
+        let response = try parseJSONObject(try XCTUnwrap(lines.first))
+        XCTAssertEqual(response["id"] as? String, "big")
+        let error = try XCTUnwrap(response["error"] as? [String: Any])
+        XCTAssertEqual(error["code"] as? Int, -32004)
+        XCTAssertEqual(error["message"] as? String, MCPStdioProxy.connectionClosedMessage)
     }
 }

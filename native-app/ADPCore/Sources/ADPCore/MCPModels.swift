@@ -254,7 +254,7 @@ public struct MCPReminderResult: Codable, Equatable, Sendable {
 public protocol MCPAppBackend: AnyObject {
     var serverVersion: String { get }
     func currentStatus() -> MCPStatusPayload
-    func refresh() async -> MCPStatusPayload
+    func refresh() async throws -> MCPStatusPayload
     func punch(direction: String?, time: String?) async throws -> MCPPunchResult
     func currentSettings() -> MCPSettingsPayload
     func updateSettings(_ patch: MCPSettingsPatch) throws -> MCPSettingsPayload

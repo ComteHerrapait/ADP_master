@@ -91,18 +91,28 @@ private struct Deadline {
     }
 }
 
-/// Waits for socket readiness until `deadline`. Returns false on timeout or poll error.
-private func waitForSocketEvent(fd: Int32, events: Int16, deadline: Deadline) -> Bool {
+private enum SocketWaitResult {
+    case ready
+    case timeout
+    case failed
+}
+
+/// Waits for socket readiness until `deadline`.
+private func waitForSocketEventResult(fd: Int32, events: Int16, deadline: Deadline) -> SocketWaitResult {
     while true {
         let remaining = deadline.remainingMilliseconds
-        if remaining <= 0 { return false }
+        if remaining <= 0 { return .timeout }
         var descriptor = pollfd(fd: fd, events: events, revents: 0)
         let ready = poll(&descriptor, 1, remaining)
-        if ready > 0 { return true }
-        if ready == 0 { return false }
+        if ready > 0 { return .ready }
+        if ready == 0 { return .timeout }
         if errno == EINTR { continue }
-        return false
+        return .failed
     }
+}
+
+private func waitForSocketEvent(fd: Int32, events: Int16, deadline: Deadline) -> Bool {
+    waitForSocketEventResult(fd: fd, events: events, deadline: deadline) == .ready
 }
 
 private struct SocketIdentity: Equatable {
@@ -793,6 +803,8 @@ private final class Connection: @unchecked Sendable {
 public enum MCPStdioProxy {
 
     public static let unavailableMessage = "ADP Master is not available. Open ADP Master and enable MCP access in Settings, then retry."
+    public static let timeoutMessage = "ADP Master did not answer in time. The request may still be running. Check status before retrying."
+    public static let connectionClosedMessage = "ADP Master closed the connection before the request completed. The request may have been received. Check status before retrying."
 
     static let connectTimeoutMilliseconds: Int32 = 1_500
     static let writeTimeoutMilliseconds: Int32 = 5_000
@@ -807,6 +819,21 @@ public enum MCPStdioProxy {
         socketPath: String = MCPConfiguration.defaultSocketPath(),
         inputFD: Int32 = STDIN_FILENO,
         outputFD: Int32 = STDOUT_FILENO
+    ) -> Int32 {
+        run(
+            socketPath: socketPath,
+            inputFD: inputFD,
+            outputFD: outputFD,
+            readTimeoutMilliseconds: Self.readTimeoutMilliseconds
+        )
+    }
+
+    /// Internal overload with a read-timeout seam for tests.
+    static func run(
+        socketPath: String,
+        inputFD: Int32,
+        outputFD: Int32,
+        readTimeoutMilliseconds: Int32
     ) -> Int32 {
         let maxLine = MCPTransportLimits.maxLineBytes
         var buffer = Data()
@@ -835,7 +862,12 @@ public enum MCPStdioProxy {
                         guard emitParseError(to: outputFD) else { return 1 }
                         continue
                     }
-                    guard processLine(line, socketPath: socketPath, outputFD: outputFD) else {
+                    guard processLine(
+                        line,
+                        socketPath: socketPath,
+                        outputFD: outputFD,
+                        readTimeoutMilliseconds: readTimeoutMilliseconds
+                    ) else {
                         return 1
                     }
                 }
@@ -855,7 +887,12 @@ public enum MCPStdioProxy {
                         if line.count > maxLine {
                             return emitParseError(to: outputFD) ? 0 : 1
                         }
-                        guard processLine(line, socketPath: socketPath, outputFD: outputFD) else {
+                        guard processLine(
+                            line,
+                            socketPath: socketPath,
+                            outputFD: outputFD,
+                            readTimeoutMilliseconds: readTimeoutMilliseconds
+                        ) else {
                             return 1
                         }
                     }
@@ -869,12 +906,27 @@ public enum MCPStdioProxy {
 
     // MARK: Private helpers
 
+    private enum FailureKind {
+        case timeout
+        case connectionClosed
+    }
+
     /// Forwards one line to the socket and writes the response.
     /// Returns false only when writing the response to `outputFD` fails.
-    private static func processLine(_ line: Data, socketPath: String, outputFD: Int32) -> Bool {
+    private static func processLine(
+        _ line: Data,
+        socketPath: String,
+        outputFD: Int32,
+        readTimeoutMilliseconds: Int32
+    ) -> Bool {
         let connectDeadline = Deadline(milliseconds: Int(connectTimeoutMilliseconds))
         guard let fd = connectSocket(to: socketPath, deadline: connectDeadline) else {
-            return emitUnavailable(for: line, to: outputFD)
+            return emitFailure(
+                for: line,
+                code: -32002,
+                message: unavailableMessage,
+                to: outputFD
+            )
         }
 
         var payload = line
@@ -882,7 +934,12 @@ public enum MCPStdioProxy {
         let writeDeadline = Deadline(milliseconds: Int(writeTimeoutMilliseconds))
         guard writeAllBytes(fd, payload, deadline: writeDeadline) else {
             close(fd)
-            return emitUnavailable(for: line, to: outputFD)
+            return emitFailure(
+                for: line,
+                code: -32004,
+                message: connectionClosedMessage,
+                to: outputFD
+            )
         }
         _ = shutdown(fd, SHUT_WR)
 
@@ -891,10 +948,16 @@ public enum MCPStdioProxy {
         var response = Data()
         var chunk = [UInt8](repeating: 0, count: 4_096)
         var sawNewline = false
-        var failed = false
+        var failure: FailureKind?
         readLoop: while true {
-            guard waitForSocketEvent(fd: fd, events: Int16(POLLIN), deadline: readDeadline) else {
-                failed = true
+            switch waitForSocketEventResult(fd: fd, events: Int16(POLLIN), deadline: readDeadline) {
+            case .ready:
+                break
+            case .timeout:
+                failure = .timeout
+                break readLoop
+            case .failed:
+                failure = .connectionClosed
                 break readLoop
             }
             let count = chunk.withUnsafeMutableBytes { raw -> Int in
@@ -904,12 +967,16 @@ public enum MCPStdioProxy {
             if count > 0 {
                 response.append(contentsOf: chunk[0..<count])
                 if let newline = response.firstIndex(of: 0x0A) {
+                    if response.distance(from: response.startIndex, to: newline) > maxLine {
+                        failure = .connectionClosed
+                        break readLoop
+                    }
                     response = Data(response.prefix(upTo: newline))
                     sawNewline = true
                     break readLoop
                 }
                 if response.count > maxLine {
-                    failed = true
+                    failure = .connectionClosed
                     break readLoop
                 }
                 continue
@@ -919,13 +986,36 @@ public enum MCPStdioProxy {
             }
             let code = errno
             if code == EINTR || code == EAGAIN || code == EWOULDBLOCK { continue }
-            failed = true
+            failure = .connectionClosed
             break readLoop
         }
         close(fd)
 
-        guard !failed, sawNewline else {
-            return emitUnavailable(for: line, to: outputFD)
+        if let failure {
+            switch failure {
+            case .timeout:
+                return emitFailure(
+                    for: line,
+                    code: -32003,
+                    message: timeoutMessage,
+                    to: outputFD
+                )
+            case .connectionClosed:
+                return emitFailure(
+                    for: line,
+                    code: -32004,
+                    message: connectionClosedMessage,
+                    to: outputFD
+                )
+            }
+        }
+        guard sawNewline else {
+            return emitFailure(
+                for: line,
+                code: -32004,
+                message: connectionClosedMessage,
+                to: outputFD
+            )
         }
         let trimmed = strippingTrailingCarriageReturn(response)
         if trimmed.isEmpty { return true }
@@ -968,9 +1058,15 @@ public enum MCPStdioProxy {
         return fd
     }
 
-    /// Builds the fallback response used when the app socket is unreachable.
-    /// The shared classifier mirrors dispatcher validation.
-    private static func emitUnavailable(for line: Data, to outputFD: Int32) -> Bool {
+    /// Builds the fallback response for a failed proxy request.
+    /// The shared classifier keeps parse and invalid-request errors intact.
+    /// Valid requests get the supplied failure code; notifications get no output.
+    private static func emitFailure(
+        for line: Data,
+        code: Int,
+        message: String,
+        to outputFD: Int32
+    ) -> Bool {
         switch MCPJSONRPC.classify(line) {
         case .parseError:
             return writeErrorLine(
@@ -979,12 +1075,12 @@ public enum MCPStdioProxy {
                 message: MCPJSONRPC.parseErrorMessage,
                 to: outputFD
             )
-        case let .invalidRequest(id, message):
-            return writeErrorLine(id: id, code: -32600, message: message, to: outputFD)
+        case let .invalidRequest(id, invalidMessage):
+            return writeErrorLine(id: id, code: -32600, message: invalidMessage, to: outputFD)
         case .notification:
             return true
         case let .request(id, _, _):
-            return writeErrorLine(id: id, code: -32002, message: unavailableMessage, to: outputFD)
+            return writeErrorLine(id: id, code: code, message: message, to: outputFD)
         }
     }
 

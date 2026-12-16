@@ -14,6 +14,7 @@ private final class FakeMCPBackend: MCPAppBackend {
     var punchResult: MCPPunchResult
     var reminderResult: MCPReminderResult
 
+    var refreshError: Error?
     var punchError: Error?
     var updateSettingsError: Error?
     var scheduleError: Error?
@@ -43,8 +44,9 @@ private final class FakeMCPBackend: MCPAppBackend {
         status
     }
 
-    func refresh() async -> MCPStatusPayload {
+    func refresh() async throws -> MCPStatusPayload {
         refreshCalls += 1
+        if let refreshError { throw refreshError }
         status = refreshedStatus
         return refreshedStatus
     }
@@ -416,9 +418,13 @@ final class MCPDispatcherTests: XCTestCase {
         XCTAssertEqual(try annotations("get_status")["idempotentHint"] as? Bool, true)
         XCTAssertEqual(try annotations("get_status")["openWorldHint"] as? Bool, false)
 
-        XCTAssertEqual(try annotations("refresh")["readOnlyHint"] as? Bool, true)
+        XCTAssertEqual(try annotations("refresh")["readOnlyHint"] as? Bool, false)
+        XCTAssertEqual(try annotations("refresh")["destructiveHint"] as? Bool, false)
         XCTAssertEqual(try annotations("refresh")["idempotentHint"] as? Bool, true)
         XCTAssertEqual(try annotations("refresh")["openWorldHint"] as? Bool, true)
+        let refreshDescription = try XCTUnwrap(byName["refresh"]?["description"] as? String)
+        XCTAssertTrue(refreshDescription.contains("local cache"))
+        XCTAssertTrue(refreshDescription.contains("notifications"))
 
         XCTAssertEqual(try annotations("punch")["readOnlyHint"] as? Bool, false)
         XCTAssertEqual(try annotations("punch")["destructiveHint"] as? Bool, false)
@@ -449,11 +455,15 @@ final class MCPDispatcherTests: XCTestCase {
         let timeSchema = try XCTUnwrap(punchProps["time"] as? [String: Any])
         XCTAssertEqual(timeSchema["type"] as? String, "string")
         XCTAssertNotNil(timeSchema["pattern"] as? String)
-        XCTAssertNotNil(timeSchema["description"] as? String)
+        let punchDescription = try XCTUnwrap(byName["punch"]?["description"] as? String)
+        XCTAssertTrue(punchDescription.contains("Times earlier than the last punch return a warning."))
+        let timeDescription = try XCTUnwrap(timeSchema["description"] as? String)
+        XCTAssertTrue(timeDescription.contains("Times earlier than the last punch return a warning."))
         XCTAssertEqual(punchSchema["additionalProperties"] as? Bool, false)
 
         // update_settings schema.
         let updateSchema = try XCTUnwrap(byName["update_settings"]?["inputSchema"] as? [String: Any])
+        XCTAssertEqual(updateSchema["minProperties"] as? Int, 1)
         let updateProps = try XCTUnwrap(updateSchema["properties"] as? [String: Any])
         let targetHours = try XCTUnwrap(updateProps["targetHours"] as? [String: Any])
         XCTAssertEqual(targetHours["type"] as? String, "integer")
@@ -519,6 +529,19 @@ final class MCPDispatcherTests: XCTestCase {
         XCTAssertEqual(decoded, backend.refreshedStatus)
         XCTAssertEqual(backend.refreshCalls, 1)
         XCTAssertEqual(backend.currentStatus(), backend.refreshedStatus)
+    }
+
+    func testRefreshBackendErrorBecomesToolError() async throws {
+        let backend = makeBackend()
+        backend.refreshError = MCPToolError("ADP refresh failed: session expired.")
+        let dispatcher = MCPDispatcher(backend: backend)
+
+        let response = try await callTool(dispatcher, "refresh")
+        let result = try toolResult(response)
+        XCTAssertEqual(result["isError"] as? Bool, true)
+        XCTAssertEqual(try resultText(result), "ADP refresh failed: session expired.")
+        XCTAssertNil(result["structuredContent"])
+        XCTAssertEqual(backend.refreshCalls, 1)
     }
 
     func testGetSettingsReturnsBackendSettings() async throws {
