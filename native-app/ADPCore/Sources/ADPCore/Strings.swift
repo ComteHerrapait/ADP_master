@@ -208,7 +208,7 @@ public struct Strings: Equatable {
     public var back: String { pick("Retour", "Back") }
     /// Popover footer link label. The external-link glyph shows that the link
     /// opens the ADP site in a browser.
-    public var openAdp: String { pick("Ouvrir mon.adp.com", "Open mon.adp.com") }
+    public var openAdp: String { pick("adp.com", "adp.com") }
     public var quit: String { pick("Quitter", "Quit") }
     public var lunchLabel: String { pick("Pause déjeuner min.", "Min. lunch break") }
     /// VoiceOver labels for the daily target steppers.
