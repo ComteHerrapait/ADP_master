@@ -28,6 +28,8 @@ struct AppSettings: Codable, Equatable {
     var headlessLogin: Bool
     /// Schedule the lunch return reminder automatically after a lunch clock-out.
     var lunchReminderEnabled: Bool
+    /// Enable the local MCP control server. Off by default.
+    var mcpEnabled: Bool
 
     static let `default` = AppSettings(
         targetHours: 7,
@@ -37,7 +39,8 @@ struct AppSettings: Codable, Equatable {
         notifyEnabled: true,
         autoLoginEnabled: false,
         headlessLogin: false,
-        lunchReminderEnabled: false
+        lunchReminderEnabled: false,
+        mcpEnabled: false
     )
 
     // MARK: - Coding (legacy-compatible)
@@ -48,7 +51,7 @@ struct AppSettings: Codable, Equatable {
         case targetHours, targetMinutes, lunchMinutes
         case lang, notifyEnabled
         case autoLoginEnabled, headlessLogin
-        case lunchReminderEnabled
+        case lunchReminderEnabled, mcpEnabled
     }
 
     /// Settings blobs written before the credential fields existed decode with
@@ -68,6 +71,8 @@ struct AppSettings: Codable, Equatable {
             ?? fallback.headlessLogin
         lunchReminderEnabled = try container.decodeIfPresent(Bool.self, forKey: .lunchReminderEnabled)
             ?? fallback.lunchReminderEnabled
+        mcpEnabled = try container.decodeIfPresent(Bool.self, forKey: .mcpEnabled)
+            ?? fallback.mcpEnabled
     }
 
     /// Memberwise init (the custom `init(from:)` above removes the synthesized one).
@@ -79,7 +84,8 @@ struct AppSettings: Codable, Equatable {
         notifyEnabled: Bool,
         autoLoginEnabled: Bool = false,
         headlessLogin: Bool = false,
-        lunchReminderEnabled: Bool = false
+        lunchReminderEnabled: Bool = false,
+        mcpEnabled: Bool = false
     ) {
         self.targetHours = targetHours
         self.targetMinutes = targetMinutes
@@ -89,6 +95,7 @@ struct AppSettings: Codable, Equatable {
         self.autoLoginEnabled = autoLoginEnabled
         self.headlessLogin = headlessLogin
         self.lunchReminderEnabled = lunchReminderEnabled
+        self.mcpEnabled = mcpEnabled
     }
 
     /// Conversion to the ADPCore value type consumed by `DayCore.computeDay`.

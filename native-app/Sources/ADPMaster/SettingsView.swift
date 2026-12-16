@@ -147,6 +147,19 @@ struct SettingsView: View {
                 .pickerStyle(.menu)
                 .fixedSize()
             }
+
+            SettingsDivider()
+
+            // The toggle is the explicit consent for local MCP access.
+            SettingsBlock {
+                Toggle(state.strings.mcpAccessLabel, isOn: $state.settings.mcpEnabled)
+                    .font(.system(size: 13))
+
+                Text(state.strings.mcpAccessHint)
+                    .font(.system(size: 11))
+                    .foregroundStyle(Palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -269,7 +282,7 @@ struct SettingsView: View {
         return formatter.string(from: date)
     }
 
-    /// "1.4.4 (53)" from the bundle, or "dev" outside one (previews, bare binary).
+    /// "1.5.0 (54)" from the bundle, or "dev" outside one (previews, bare binary).
     private static var appVersion: String {
         let info = Bundle.main.infoDictionary
         let short = info?["CFBundleShortVersionString"] as? String

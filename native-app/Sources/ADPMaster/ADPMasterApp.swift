@@ -13,10 +13,24 @@
 import ADPCore
 import AppKit
 import Combine
+import Darwin
 import Foundation
 import QuartzCore
 import SwiftUI
 import UserNotifications
+
+/// Process entry point. The `--mcp` stdio proxy runs before AppKit starts.
+@main
+@MainActor
+enum ADPMasterMain {
+    static func main() {
+        if CommandLine.arguments.dropFirst().contains("--mcp") {
+            _ = signal(SIGPIPE, SIG_IGN)
+            exit(MCPStdioProxy.run())
+        }
+        ADPMasterApp.main()
+    }
+}
 
 /// Runtime environment of this process.
 enum AppEnvironment {
@@ -27,7 +41,6 @@ enum AppEnvironment {
         ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
 }
 
-@main
 struct ADPMasterApp: App {
 
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
@@ -92,6 +105,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private var localMouseMonitor: Any?
     /// Global monitor for mouse-down events delivered to other apps.
     private var globalMouseMonitor: Any?
+    /// Local MCP control server host. nil while MCP access is disabled.
+    private var mcpHost: MCPServerHost?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -114,6 +129,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         observeAppDeactivation()
         installKeyMonitor()
         state.refreshCredentialPresence()
+
+        if state.settings.mcpEnabled {
+            let host = MCPServerHost(state: state)
+            mcpHost = host
+            host.setEnabled(true)
+        }
+        observeMCPSetting()
+    }
+
+    /// Starts or stops the MCP host when the setting changes.
+    /// The host exists only while MCP access is enabled.
+    private func observeMCPSetting() {
+        state.$settings
+            .map(\.mcpEnabled)
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] enabled in
+                Task { @MainActor in
+                    self?.applyMCPSetting(enabled: enabled)
+                }
+            }
+            .store(in: &cancellables)
+    }
+
+    private func applyMCPSetting(enabled: Bool) {
+        if enabled {
+            let host = mcpHost ?? MCPServerHost(state: state)
+            mcpHost = host
+            host.setEnabled(true)
+        } else {
+            mcpHost?.setEnabled(false)
+            mcpHost = nil
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        mcpHost?.stop()
+        mcpHost = nil
     }
 
     /// Observes app deactivation. Cmd+Tab or another app closes the panel.
