@@ -83,14 +83,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// SwiftUI height reports.
     private var lastContentHeight: CGFloat = 0
     private var cancellables = Set<AnyCancellable>()
-    /// Time of the last popover close. A close on the status item mouse-down
-    /// must not reopen the popover on the mouse-up.
-    private var lastPopoverClose: Date?
     /// Local key monitor for ⌘, (open Settings), ⌘[ (back), Esc (back or
     /// close), ⌘W (close the popover) and ⌘Q (quit while the popover is shown).
     private var keyMonitor: Any?
     /// Number of NSMenu popups currently tracking (SwiftUI Menu and Picker).
     private var menuTrackingDepth = 0
+    /// Local monitor for mouse-down events delivered to this app.
+    private var localMouseMonitor: Any?
+    /// Global monitor for mouse-down events delivered to other apps.
+    private var globalMouseMonitor: Any?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -110,8 +111,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         installStatusItem()
         observeStateChanges()
         observeMenuTracking()
+        observeAppDeactivation()
         installKeyMonitor()
         state.refreshCredentialPresence()
+    }
+
+    /// Observes app deactivation. Cmd+Tab or another app closes the panel.
+    /// An attached sheet, alert or menu keeps it open.
+    private func observeAppDeactivation() {
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(appDidResignActive(_:)),
+            name: NSApplication.didResignActiveNotification,
+            object: nil
+        )
+    }
+
+    @objc private func appDidResignActive(_ notification: Notification) {
+        guard let panel, panel.isVisible else {
+            removeMouseMonitors()
+            return
+        }
+        guard !hasPresentedModalOrMenu else { return }
+        closePopover()
     }
 
     /// Observes NSMenu tracking. SwiftUI Menu and Picker popups use NSMenu.
@@ -143,7 +165,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         Task { @MainActor [weak self, weak panel] in
             guard let self, let panel, self.panel === panel, panel.isVisible,
                   !panel.isKeyWindow else { return }
-            if panel.attachedSheet != nil || NSApp.modalWindow != nil { return }
+            if self.hasPresentedModalOrMenu { return }
             if NSApp.isActive {
                 let keyWindow = NSApp.keyWindow
                 let otherWindowKey = keyWindow != nil && keyWindow?.isVisible == true
@@ -158,6 +180,66 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 self.closePopover()
             }
         }
+    }
+
+    // MARK: - Outside click
+
+    /// Installs mouse-down monitors for outside-click dismissal. The local
+    /// monitor sees clicks in this app. The global monitor sees clicks in
+    /// other apps. A new install replaces any existing monitors.
+    private func installMouseMonitors() {
+        removeMouseMonitors()
+        localMouseMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        ) { [weak self] event in
+            guard let self else { return event }
+            return self.handleLocalMouseDown(event)
+        }
+        globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.handleGlobalMouseDown()
+            }
+        }
+    }
+
+    /// Removes the outside-click monitors. Safe when no monitor is installed.
+    private func removeMouseMonitors() {
+        if let localMouseMonitor {
+            NSEvent.removeMonitor(localMouseMonitor)
+            self.localMouseMonitor = nil
+        }
+        if let globalMouseMonitor {
+            NSEvent.removeMonitor(globalMouseMonitor)
+            self.globalMouseMonitor = nil
+        }
+    }
+
+    /// Closes the panel when a mouse-down lands outside it. Clicks inside the
+    /// panel, the status item, sheets, alerts and menu popups keep it open.
+    private func handleLocalMouseDown(_ event: NSEvent) -> NSEvent? {
+        guard let panel, panel.isVisible else {
+            removeMouseMonitors()
+            return event
+        }
+        if event.window === panel || event.window === statusItem?.button?.window {
+            return event
+        }
+        if hasPresentedModalOrMenu { return event }
+        closePopover()
+        return event
+    }
+
+    /// Closes the panel when another app receives a mouse-down. Sheets, alerts
+    /// and menu popups keep it open.
+    private func handleGlobalMouseDown() {
+        guard let panel, panel.isVisible else {
+            removeMouseMonitors()
+            return
+        }
+        if hasPresentedModalOrMenu { return }
+        closePopover()
     }
 
     /// Local key monitor: it only receives events while the app is active.
@@ -259,6 +341,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             return true
         }
         return false
+    }
+
+    /// True when a sheet, alert or menu popup must keep the panel open.
+    private var hasPresentedModalOrMenu: Bool {
+        hasPresentedModal || menuTrackingDepth > 0
     }
 
     /// The login window closing must never quit the app.
@@ -389,11 +476,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             closePopover()
             return
         }
-        // A close on the status item mouse-down must not reopen the popover on
-        // the mouse-up.
-        if let lastPopoverClose, Date().timeIntervalSince(lastPopoverClose) < 0.3 {
-            return
-        }
         // A menu-bar click always starts on Main.
         showPopover(startingAt: .main)
     }
@@ -455,6 +537,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         self.panel = panel
         lastContentHeight = initialHeight
         observePanelResignKey(panel)
+        installMouseMonitors()
 
         // Activate the accessory app so the controls and text fields accept input.
         NSApp.activate()
@@ -481,8 +564,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         return NSRect(x: clampedX.rounded(), y: top - height, width: width, height: height)
     }
 
-    /// Closes the panel when it resigns key, like a transient popover. Alerts,
-    /// sheets and SwiftUI menus keep the panel open.
+    /// Closes the panel when focus moves to another real window, such as the
+    /// login window or a Sparkle dialog. Sheets, alerts and menus keep it open.
     private func observePanelResignKey(_ panel: PopoverPanel) {
         NotificationCenter.default.addObserver(
             self,
@@ -496,7 +579,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         guard let resigned = notification.object as? PopoverPanel, resigned === panel else {
             return
         }
-        // Let a sheet or menu attach in the same run-loop turn before the check.
         Task { @MainActor [weak self, weak resigned] in
             guard let self, let resigned, self.panel === resigned else { return }
             self.closeIfPanelResignedKey(resigned)
@@ -505,8 +587,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     private func closeIfPanelResignedKey(_ resigned: PopoverPanel) {
         guard resigned.isVisible, !resigned.isKeyWindow else { return }
-        if resigned.attachedSheet != nil || NSApp.modalWindow != nil { return }
-        if menuTrackingDepth > 0 { return }
+        if hasPresentedModalOrMenu { return }
+        // A menu or the status item window takes key without closing the panel.
         if let keyWindow = NSApp.keyWindow,
            keyWindow !== resigned,
            keyWindow.level == .popUpMenu || keyWindow.level == .statusBar {
@@ -516,8 +598,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     private func closePopover() {
+        removeMouseMonitors()
         guard let current = panel else { return }
-        lastPopoverClose = Date()
         panel = nil
         NotificationCenter.default.removeObserver(
             self,
