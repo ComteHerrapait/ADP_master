@@ -5,7 +5,7 @@
 ADP Master includes an optional MCP server. It lets a local MCP client read status, refresh ADP, punch, and change settings.
 
 - Off by default. Enable it in Settings → General → MCP access.
-- The GUI app must be running with MCP access enabled. `--mcp` starts only a stdio proxy. It does not launch the GUI app.
+- The proxy answers `initialize`, `ping`, and `tools/list` locally. These static methods work even if the GUI app is closed or MCP access is off. `tools/call` requires the GUI app running with MCP access enabled. `--mcp` starts only a stdio proxy. It does not launch the GUI app.
 - Local only. The app listens on an `AF_UNIX` socket. There is no TCP port or network listener.
 - Protocol: MCP JSON-RPC 2.0 over stdio. Messages are newline-delimited. Tools only.
 - Supported protocol versions: `2024-11-05`, `2025-03-26`, `2025-06-18`. Latest: `2025-06-18`.
@@ -19,7 +19,7 @@ ADP Master includes an optional MCP server. It lets a local MCP client read stat
 - Installed command: `/Applications/ADP Master.app/Contents/MacOS/ADP Master --mcp`
 - Dev command: `/path/to/adp_master/native-app/build/DerivedData/Build/Products/Debug/ADP Master.app/Contents/MacOS/ADP Master --mcp`
 - Internal local socket path (app to proxy, not a client URL): `~/Library/Application Support/ADPMaster/mcp.sock` (mode `0600`; parent `0700`).
-- Requirements: the GUI app is running, MCP access is enabled in Settings → General → MCP access, and an updated app build is installed and running. Repo root `.mcp.json` uses the installed path. Use the dev path until the new build is deployed.
+- Requirements: an updated app build is installed. The proxy answers static methods locally, so MCP client initialization succeeds while the GUI app is closed. The GUI app must be running with MCP access enabled in Settings → General → MCP access for `tools/call` only. Repo root `.mcp.json` uses the installed path. Use the dev path until the new build is deployed. After you open the app or enable the toggle, the next `tools/call` works without restarting the client or proxy. No `/mcp reconnect` is needed.
 
 ## Setup
 
@@ -29,6 +29,8 @@ ADP Master includes an optional MCP server. It lets a local MCP client read stat
 4. Add the server config to your MCP client.
 
 When MCP access is off, the app creates no socket, listener, queue, timer, or background work. Turning the toggle off stops the server, closes active connections, and removes the socket file. Turning it on starts the server. The toggle does not affect day computation.
+
+`initialize`, `ping`, and `tools/list` are answered directly by the proxy and work even if the GUI app is closed or MCP access is off. When the app is unavailable, `tools/call` returns a normal MCP tool result with `isError: true` and a message to open ADP Master and enable MCP access. After you open the app or enable the toggle, the next `tools/call` works without restarting the client or proxy. No `/mcp reconnect` is needed.
 
 Default socket path: `~/Library/Application Support/ADPMaster/mcp.sock`. The parent directory is mode `0700`. The server checks that the parent directory is owned by the current user and applies mode `0700` to it. The socket is mode `0600`.
 
@@ -49,9 +51,13 @@ Installed app (root `.mcp.json`):
 
 The path contains spaces. Keep the JSON string exact. The proxy speaks MCP over stdin and stdout. It exits on EOF. It prints no logs. Match this config in your MCP client: use the same `command` and `args` entries.
 
+- The proxy binary still requires the updated app build.
+- The GUI app must be running with MCP access enabled for `tools/call` only. Static methods (`initialize`, `ping`, `tools/list`) are answered locally and initialize the client even when the GUI app is closed.
+- After the app starts or MCP access is enabled, the next `tools/call` uses the same proxy process. No `/mcp reconnect` is needed.
+
 ## Quick check
 
-Use the installed path, or the dev path for an undeployed build. The GUI app must be running with MCP access enabled:
+Use the installed path, or the dev path for an undeployed build. Quick check does not require the GUI app to be running: the proxy answers `initialize` locally. The GUI app must be running with MCP access enabled only for `tools/call`:
 
 ```bash
 printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' | "/Applications/ADP Master.app/Contents/MacOS/ADP Master" --mcp
@@ -78,11 +84,13 @@ Use the dev app binary. Replace `/path/to/adp_master` with the repository path. 
 }
 ```
 
-- The dev GUI app must already be running with MCP access enabled. Rebuild and run it from Xcode (⌘R).
+- The dev proxy answers `initialize`, `ping`, and `tools/list` without the GUI app. Rebuild the app for the updated proxy binary. The dev GUI app must already be running with MCP access enabled for `tools/call`. Rebuild and run it from Xcode (⌘R). Opening the app later works without restarting the MCP client or proxy; no `/mcp reconnect` is needed.
 - `ADP_MASTER_MCP_SOCKET` overrides the socket path for dev and tests. Its parent directory must be a dedicated user-owned directory: the server enforces ownership and chmods it to `0700`. Set the same value for the GUI app and the proxy.
 - The socket path limit is 103 UTF-8 bytes. Use the override in a short dedicated user-owned directory when the default path is too long.
 
 ## Tools
+
+`initialize`, `ping`, and `tools/list` are answered directly by the proxy and work even if the GUI app is closed or MCP access is off. The table lists `tools/call` requests. `tools/call` requires the GUI app running with MCP access enabled. When unavailable, the proxy returns a normal tool result with `isError: true` and a model-readable message to open ADP Master and enable MCP access. After the app opens, the next `tools/call` works without restarting the client or proxy.
 
 All tools set `destructiveHint: false`. No-argument tools reject unexpected arguments with JSON-RPC `-32602`.
 
@@ -116,14 +124,13 @@ All tools set `destructiveHint: false`. No-argument tools reject unexpected argu
 - `day` fields include worked, target, remaining and overtime durations and minutes, `nextAction`, `entries`, `endOfDay`, `suggestedClockOut`, lunch fields, and `startedBeforeLunch`.
 - `refresh` and `punch` return the refreshed status. `punch` also returns `direction`, `time`, `message`, and optional `warning`.
 - `update_settings` returns the updated settings. Reminder tools return `status` and `message`.
-- JSON-RPC errors: `-32700` parse error, `-32600` invalid request, `-32601` method not found, `-32602` invalid params, unknown argument, or type mismatch.
-- Proxy failure codes after a valid request:
-  - `-32002`: the proxy cannot connect to the app socket. The app is not running or MCP access is off. Used only for socket connect failure.
-  - `-32003`: the app socket connected, but no complete response arrived before the proxy read deadline (60 seconds). The request may still be running. Check status before retrying.
-  - `-32004`: the app socket connected, but the connection closed without a complete newline-terminated response, or the proxy hit a write failure, read error, or oversized response. The request may have been received. Check status before retrying.
-- Never blindly retry `punch` after `-32003` or `-32004`. Call `get_status` first to check whether the punch was recorded.
-- Malformed JSON and invalid requests still return `-32700` and `-32600` on proxy failure paths. Notifications get no response on any proxy failure path.
-- Notifications get no response. `ping` returns `{}`.
+- JSON-RPC errors: `-32700` parse error, `-32600` invalid request, `-32601` unknown method, `-32602` invalid initialize params, unknown argument, or type mismatch. The proxy answers parse errors, invalid requests, unknown methods, and invalid initialize params locally without an app socket.
+- `tools/call` failures return a normal MCP tool result with `isError: true` and a readable text message under `result.content[0].text`. The id is preserved; the response has no JSON-RPC `error`.
+  - App unavailable or MCP access off: "ADP Master is not running or MCP access is disabled. Open ADP Master, enable Settings → General → MCP access, then retry."
+  - Read timeout (60 seconds): "ADP Master did not answer in time. The request may still be running. Call get_status before retrying."
+  - Connection closed, partial response, write failure, or oversized response: "ADP Master closed the connection before the request completed. The request may have been received. Call get_status before retrying."
+- Never blindly retry `punch` after a timeout or closed-connection tool error. Call `get_status` first to check whether the punch was recorded.
+- Notifications get no response on any path and do not connect to the app socket. `ping` returns `{}` locally.
 
 ## Security and privacy
 
@@ -142,18 +149,20 @@ All tools set `destructiveHint: false`. No-argument tools reject unexpected argu
 
 | Symptom | Cause and fix |
 |---|---|
-| `-32002` with "ADP Master is not available" | The proxy cannot connect to the app socket. The GUI app is not running, or MCP access is off. Open ADP Master, enable Settings → General → MCP access, then retry. |
-| `-32002` while the app is running | The proxy socket connect failed because the socket path differs between app and proxy. Check `ADP_MASTER_MCP_SOCKET` on both sides. |
-| `-32003` timeout | The app socket connected but did not return a complete response in time. The request may still be running. Check status with `get_status` before retrying. Never blindly retry `punch`. |
-| `-32004` connection closed or partial response | The app socket connected but closed or failed before a complete newline-terminated response. The request may have been received. Check status with `get_status` before retrying. Never blindly retry `punch`. |
+| `tools/call` returns `isError: true` with "ADP Master is not running or MCP access is disabled" | The GUI app is not running, or MCP access is off. Open ADP Master and enable Settings → General → MCP access. The next `tools/call` works without restarting the client or proxy; no `/mcp reconnect` is needed. |
+| `tools/call` returns `isError: true` with "ADP Master did not answer in time" | The app socket accepted the request but did not return a complete response in time. The request may still be running. Check status with `get_status` before retrying. Never blindly retry `punch`. |
+| `tools/call` returns `isError: true` with "ADP Master closed the connection before the request completed" | The app socket closed or failed before a complete response arrived. The request may have been received. Check status with `get_status` before retrying. Never blindly retry `punch`. |
+| Client initializes while the GUI app is closed | Expected. `initialize`, `ping`, and `tools/list` are answered locally by the proxy. Start the GUI app and enable MCP access before calling tools. |
+| JSON-RPC `-32601` unknown method | The proxy supports only `initialize`, `ping`, `tools/list`, and `tools/call`. Check the method name. |
+| JSON-RPC `-32602` on `initialize` | Send `params` as an object and `protocolVersion` as a string. |
 | Server fails to start | The socket parent is not a user-owned directory, the path exists and is not a socket, or another server is active on the path. Fix the path or stop the other server. |
-| Socket path too long | Unix socket paths are limited to 103 UTF-8 bytes. Set `ADP_MASTER_MCP_SOCKET` to a short path in a user-owned directory. |
+| Socket path too long | Unix socket paths are limited to 103 UTF-8 bytes. Set `ADP_MASTER_MCP_SOCKET` to a short path in a dedicated user-owned directory. |
 | Session expired or invalid | The status payload reports session state. MCP cannot log in. Sign in through the app UI, then call `refresh`. |
 | `punch` tool error | Check the session, the `direction` against `nextAction`, and `time` format and range. |
 | `update_settings` tool error | Pass at least one valid key. Check the documented ranges and values. |
 | Punch result says "non confirmé" | ADP did not confirm the punch and reconciliation did not find it. Check ADP before another punch. |
 | Overlong line or connection close | One line is limited to 1 MiB. An overlong line returns a `-32700` parse error and closes the connection. Each connection queues at most 8 pending lines. Keep one JSON-RPC message per line. |
-| `--mcp` shows no output | The proxy waits for newline-delimited JSON-RPC on stdin. It never shows UI. It returns `-32002`, `-32003`, or `-32004` for requests when the app socket fails. Notifications produce no output. |
+| `--mcp` shows no output | The proxy waits for newline-delimited JSON-RPC on stdin. It never shows UI. Static requests answer locally. `tools/call` failures return a tool result with `isError: true`; notifications produce no output. |
 
 ## Testing
 
@@ -162,8 +171,8 @@ cd native-app/ADPCore
 swift test
 ```
 
-- 232 tests: 168 existing + 32 dispatcher + 32 transport.
-- Covers protocol negotiation, tool schemas and annotations, argument validation, error split, socket start/stop, stale socket cleanup, permissions, framing limits, and proxy failure codes (`-32002`, `-32003`, `-32004`).
+- 233 tests: 168 existing + 32 dispatcher + 33 transport.
+- Covers protocol negotiation, shared static proxy responses, tool schemas and annotations, argument validation, error split, tool results for unavailable/timeout/closed app calls, retry after app start, socket start/stop, stale socket cleanup, permissions, and framing limits.
 
 Build the app:
 

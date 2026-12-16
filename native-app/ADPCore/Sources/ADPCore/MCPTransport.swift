@@ -800,11 +800,12 @@ private final class Connection: @unchecked Sendable {
 // MARK: - Stdio proxy
 
 /// Bridges newline-delimited JSON-RPC on stdin/stdout to the app's Unix socket.
+/// Static MCP methods answer locally. Tools/call forwards to the app socket.
 public enum MCPStdioProxy {
 
-    public static let unavailableMessage = "ADP Master is not available. Open ADP Master and enable MCP access in Settings, then retry."
-    public static let timeoutMessage = "ADP Master did not answer in time. The request may still be running. Check status before retrying."
-    public static let connectionClosedMessage = "ADP Master closed the connection before the request completed. The request may have been received. Check status before retrying."
+    public static let unavailableMessage = "ADP Master is not running or MCP access is disabled. Open ADP Master, enable Settings → General → MCP access, then retry."
+    public static let timeoutMessage = "ADP Master did not answer in time. The request may still be running. Call get_status before retrying."
+    public static let connectionClosedMessage = "ADP Master closed the connection before the request completed. The request may have been received. Call get_status before retrying."
 
     static let connectTimeoutMilliseconds: Int32 = 1_500
     static let writeTimeoutMilliseconds: Int32 = 5_000
@@ -911,22 +912,72 @@ public enum MCPStdioProxy {
         case connectionClosed
     }
 
-    /// Forwards one line to the socket and writes the response.
-    /// Returns false only when writing the response to `outputFD` fails.
+    /// Handles one complete line. Returns false only when writing to `outputFD` fails.
     private static func processLine(
         _ line: Data,
         socketPath: String,
         outputFD: Int32,
         readTimeoutMilliseconds: Int32
     ) -> Bool {
-        let connectDeadline = Deadline(milliseconds: Int(connectTimeoutMilliseconds))
-        guard let fd = connectSocket(to: socketPath, deadline: connectDeadline) else {
-            return emitFailure(
-                for: line,
-                code: -32002,
-                message: unavailableMessage,
+        switch MCPJSONRPC.classify(line) {
+        case .parseError:
+            return writeErrorLine(
+                id: NSNull(),
+                code: -32700,
+                message: MCPJSONRPC.parseErrorMessage,
                 to: outputFD
             )
+        case let .invalidRequest(id, message):
+            return writeErrorLine(id: id, code: -32600, message: message, to: outputFD)
+        case .notification:
+            return true
+        case let .request(id, method, params):
+            do {
+                if let result = try MCPStaticProtocol.result(
+                    for: method,
+                    params: params,
+                    version: MCPAppInfo.version
+                ) {
+                    return writeLine(MCPJSONRPC.responseData(id: id, result: result), to: outputFD)
+                }
+            } catch let error as MCPProtocolError {
+                return writeErrorLine(id: id, code: error.code, message: error.message, to: outputFD)
+            } catch {
+                let internalError = MCPProtocolError.internalError
+                return writeErrorLine(
+                    id: id,
+                    code: internalError.code,
+                    message: internalError.message,
+                    to: outputFD
+                )
+            }
+            if method == "tools/call" {
+                return forwardToolCall(
+                    line: line,
+                    id: id,
+                    socketPath: socketPath,
+                    outputFD: outputFD,
+                    readTimeoutMilliseconds: readTimeoutMilliseconds
+                )
+            }
+            let notFound = MCPProtocolError.methodNotFound
+            return writeErrorLine(id: id, code: notFound.code, message: notFound.message, to: outputFD)
+        }
+    }
+
+    /// Forwards one tools/call request to the app socket.
+    /// Connection and response failures become normal tool results with isError true.
+    /// Returns false only when writing to `outputFD` fails.
+    private static func forwardToolCall(
+        line: Data,
+        id: Any,
+        socketPath: String,
+        outputFD: Int32,
+        readTimeoutMilliseconds: Int32
+    ) -> Bool {
+        let connectDeadline = Deadline(milliseconds: Int(connectTimeoutMilliseconds))
+        guard let fd = connectSocket(to: socketPath, deadline: connectDeadline) else {
+            return writeToolError(id: id, message: unavailableMessage, to: outputFD)
         }
 
         var payload = line
@@ -934,12 +985,7 @@ public enum MCPStdioProxy {
         let writeDeadline = Deadline(milliseconds: Int(writeTimeoutMilliseconds))
         guard writeAllBytes(fd, payload, deadline: writeDeadline) else {
             close(fd)
-            return emitFailure(
-                for: line,
-                code: -32004,
-                message: connectionClosedMessage,
-                to: outputFD
-            )
+            return writeToolError(id: id, message: connectionClosedMessage, to: outputFD)
         }
         _ = shutdown(fd, SHUT_WR)
 
@@ -994,31 +1040,18 @@ public enum MCPStdioProxy {
         if let failure {
             switch failure {
             case .timeout:
-                return emitFailure(
-                    for: line,
-                    code: -32003,
-                    message: timeoutMessage,
-                    to: outputFD
-                )
+                return writeToolError(id: id, message: timeoutMessage, to: outputFD)
             case .connectionClosed:
-                return emitFailure(
-                    for: line,
-                    code: -32004,
-                    message: connectionClosedMessage,
-                    to: outputFD
-                )
+                return writeToolError(id: id, message: connectionClosedMessage, to: outputFD)
             }
         }
         guard sawNewline else {
-            return emitFailure(
-                for: line,
-                code: -32004,
-                message: connectionClosedMessage,
-                to: outputFD
-            )
+            return writeToolError(id: id, message: connectionClosedMessage, to: outputFD)
         }
         let trimmed = strippingTrailingCarriageReturn(response)
-        if trimmed.isEmpty { return true }
+        if trimmed.isEmpty {
+            return writeToolError(id: id, message: connectionClosedMessage, to: outputFD)
+        }
         var output = trimmed
         output.append(0x0A)
         return writeAllBytes(outputFD, output)
@@ -1058,30 +1091,21 @@ public enum MCPStdioProxy {
         return fd
     }
 
-    /// Builds the fallback response for a failed proxy request.
-    /// The shared classifier keeps parse and invalid-request errors intact.
-    /// Valid requests get the supplied failure code; notifications get no output.
-    private static func emitFailure(
-        for line: Data,
-        code: Int,
-        message: String,
-        to outputFD: Int32
-    ) -> Bool {
-        switch MCPJSONRPC.classify(line) {
-        case .parseError:
-            return writeErrorLine(
-                id: NSNull(),
-                code: -32700,
-                message: MCPJSONRPC.parseErrorMessage,
-                to: outputFD
-            )
-        case let .invalidRequest(id, invalidMessage):
-            return writeErrorLine(id: id, code: -32600, message: invalidMessage, to: outputFD)
-        case .notification:
-            return true
-        case let .request(id, _, _):
-            return writeErrorLine(id: id, code: code, message: message, to: outputFD)
-        }
+    private static func writeToolError(id: Any, message: String, to outputFD: Int32) -> Bool {
+        writeLine(
+            MCPJSONRPC.responseData(id: id, result: MCPStaticProtocol.toolErrorResult(message)),
+            to: outputFD
+        )
+    }
+
+    private static func writeLine(_ data: Data, to fd: Int32) -> Bool {
+        var output = data
+        output.append(0x0A)
+        return writeAllBytes(fd, output)
+    }
+
+    private static func writeErrorLine(id: Any, code: Int, message: String, to fd: Int32) -> Bool {
+        writeLine(MCPJSONRPC.errorData(id: id, code: code, message: message), to: fd)
     }
 
     private static func emitParseError(to outputFD: Int32) -> Bool {
@@ -1091,9 +1115,5 @@ public enum MCPStdioProxy {
             message: MCPJSONRPC.parseErrorMessage,
             to: outputFD
         )
-    }
-
-    private static func writeErrorLine(id: Any, code: Int, message: String, to fd: Int32) -> Bool {
-        writeAllBytes(fd, MCPJSONRPC.errorLine(id: id, code: code, message: message))
     }
 }

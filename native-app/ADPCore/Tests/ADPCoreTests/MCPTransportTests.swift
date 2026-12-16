@@ -301,6 +301,59 @@ private func parseJSONObject(_ text: String) throws -> [String: Any] {
     return try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
 }
 
+private func normalizedJSONData(_ object: Any) throws -> Data {
+    try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+}
+
+private func toolErrorText(_ response: [String: Any]) throws -> String {
+    XCTAssertNil(response["error"])
+    let result = try XCTUnwrap(response["result"] as? [String: Any])
+    XCTAssertEqual(result["isError"] as? Bool, true)
+    let content = try XCTUnwrap(result["content"] as? [[String: Any]])
+    XCTAssertEqual(content.count, 1)
+    XCTAssertEqual(content.first?["type"] as? String, "text")
+    return try XCTUnwrap(content.first?["text"] as? String)
+}
+
+private final class PipeLineReader {
+    private let fd: Int32
+    private var buffer = Data()
+
+    init(fd: Int32) {
+        self.fd = fd
+    }
+
+    func readLine(timeoutMs: Int32 = 3_000) throws -> String {
+        while true {
+            if let newline = buffer.firstIndex(of: 0x0A) {
+                let line = Data(buffer.prefix(upTo: newline))
+                let next = buffer.index(after: newline)
+                buffer = Data(buffer.suffix(from: next))
+                return String(decoding: line, as: UTF8.self)
+            }
+            var descriptor = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+            let ready = poll(&descriptor, 1, timeoutMs)
+            if ready == 0 { throw TestClientError.timeout }
+            if ready < 0 {
+                if errno == EINTR { continue }
+                throw TestClientError.io(errno)
+            }
+            var chunk = [UInt8](repeating: 0, count: 4_096)
+            let count = chunk.withUnsafeMutableBytes { raw -> Int in
+                guard let base = raw.baseAddress else { return -1 }
+                return read(fd, base, raw.count)
+            }
+            if count > 0 {
+                buffer.append(contentsOf: chunk[0..<count])
+                continue
+            }
+            if count == 0 { throw TestClientError.unexpectedEOF }
+            if errno == EINTR { continue }
+            throw TestClientError.io(errno)
+        }
+    }
+}
+
 private func makeUnixAddress(_ path: String) -> sockaddr_un {
     var address = sockaddr_un()
     address.sun_family = sa_family_t(AF_UNIX)
@@ -722,183 +775,6 @@ final class MCPTransportTests: XCTestCase {
 
     // MARK: - Stdio proxy
 
-    func testProxyBridgesRequestsAndDropsNotifications() throws {
-        let base = try makeTempDirectory()
-        defer { try? FileManager.default.removeItem(atPath: base) }
-        let socketPath = (base as NSString).appendingPathComponent("mcp.sock")
-
-        let handler: @Sendable (Data) async -> Data? = { line in
-            guard let parsed = try? JSONSerialization.jsonObject(with: line),
-                  let object = parsed as? [String: Any],
-                  let method = object["method"] as? String else {
-                return nil
-            }
-            if method.hasPrefix("notifications/") { return nil }
-            let response: [String: Any] = [
-                "jsonrpc": "2.0",
-                "id": object["id"] ?? NSNull(),
-                "result": ["method": method]
-            ]
-            return try? JSONSerialization.data(withJSONObject: response, options: [.sortedKeys])
-        }
-        let server = MCPControlServer(socketPath: socketPath, handler: handler)
-        defer { server.stop() }
-        try server.start()
-
-        let inputLines = [
-            "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\"}}",
-            "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
-            "{\"jsonrpc\":\"2.0\",\"id\":\"two\",\"method\":\"ping\"}"
-        ].joined(separator: "\n") + "\n"
-
-        let inputPipe = Pipe()
-        let outputPipe = Pipe()
-        try inputPipe.fileHandleForWriting.write(contentsOf: Data(inputLines.utf8))
-        try inputPipe.fileHandleForWriting.close()
-
-        let run = runProxyInBackground(
-            socketPath: socketPath,
-            inputFD: inputPipe.fileHandleForReading.fileDescriptor,
-            outputFD: outputPipe.fileHandleForWriting.fileDescriptor
-        )
-        guard run.done.wait(timeout: .now() + 5) == .success else {
-            XCTFail("Proxy did not finish")
-            try? inputPipe.fileHandleForReading.close()
-            try? outputPipe.fileHandleForWriting.close()
-            return
-        }
-        try? inputPipe.fileHandleForReading.close()
-        try? outputPipe.fileHandleForWriting.close()
-        let outputData = outputPipe.fileHandleForReading.readDataToEndOfFile()
-        try? outputPipe.fileHandleForReading.close()
-
-        XCTAssertEqual(run.code.value, 0)
-        let lines = outputLines(outputData)
-        XCTAssertEqual(lines.count, 2)
-
-        let first = try parseJSONObject(try XCTUnwrap(lines.first))
-        XCTAssertEqual(first["jsonrpc"] as? String, "2.0")
-        XCTAssertEqual(first["id"] as? Int, 1)
-        let firstResult = try XCTUnwrap(first["result"] as? [String: Any])
-        XCTAssertEqual(firstResult["method"] as? String, "initialize")
-
-        let second = try parseJSONObject(try XCTUnwrap(lines.last))
-        XCTAssertEqual(second["jsonrpc"] as? String, "2.0")
-        XCTAssertEqual(second["id"] as? String, "two")
-        let secondResult = try XCTUnwrap(second["result"] as? [String: Any])
-        XCTAssertEqual(secondResult["method"] as? String, "ping")
-    }
-
-    func testProxyWithoutServerSynthesizesErrorsAndSkipsNotifications() throws {
-        let base = try makeTempDirectory()
-        defer { try? FileManager.default.removeItem(atPath: base) }
-        let missingSocket = (base as NSString).appendingPathComponent("missing.sock")
-
-        let inputLines = [
-            "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/list\"}",
-            "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
-            "{broken json",
-            "{\"jsonrpc\":\"2.0\",\"id\":\"abc\",\"method\":\"ping\"}",
-            "{\"jsonrpc\":\"2.0\",\"id\":null,\"method\":\"ping\"}"
-        ].joined(separator: "\n") + "\n"
-
-        let inputPipe = Pipe()
-        let outputPipe = Pipe()
-        try inputPipe.fileHandleForWriting.write(contentsOf: Data(inputLines.utf8))
-        try inputPipe.fileHandleForWriting.close()
-
-        let run = runProxyInBackground(
-            socketPath: missingSocket,
-            inputFD: inputPipe.fileHandleForReading.fileDescriptor,
-            outputFD: outputPipe.fileHandleForWriting.fileDescriptor
-        )
-        guard run.done.wait(timeout: .now() + 5) == .success else {
-            XCTFail("Proxy did not finish")
-            try? inputPipe.fileHandleForReading.close()
-            try? outputPipe.fileHandleForWriting.close()
-            return
-        }
-        try? inputPipe.fileHandleForReading.close()
-        try? outputPipe.fileHandleForWriting.close()
-        let outputData = outputPipe.fileHandleForReading.readDataToEndOfFile()
-        try? outputPipe.fileHandleForReading.close()
-
-        XCTAssertEqual(run.code.value, 0)
-        let lines = outputLines(outputData)
-        XCTAssertEqual(lines.count, 4)
-
-        let first = try parseJSONObject(lines[0])
-        XCTAssertEqual(first["jsonrpc"] as? String, "2.0")
-        XCTAssertEqual(first["id"] as? Int, 7)
-        let firstError = try XCTUnwrap(first["error"] as? [String: Any])
-        XCTAssertEqual(firstError["code"] as? Int, -32002)
-        XCTAssertEqual(firstError["message"] as? String, MCPStdioProxy.unavailableMessage)
-
-        let second = try parseJSONObject(lines[1])
-        XCTAssertTrue(second["id"] is NSNull)
-        let secondError = try XCTUnwrap(second["error"] as? [String: Any])
-        XCTAssertEqual(secondError["code"] as? Int, -32700)
-
-        let third = try parseJSONObject(lines[2])
-        XCTAssertEqual(third["id"] as? String, "abc")
-        let thirdError = try XCTUnwrap(third["error"] as? [String: Any])
-        XCTAssertEqual(thirdError["code"] as? Int, -32002)
-        XCTAssertEqual(thirdError["message"] as? String, MCPStdioProxy.unavailableMessage)
-
-        let fourth = try parseJSONObject(lines[3])
-        XCTAssertTrue(fourth["id"] is NSNull)
-        let fourthError = try XCTUnwrap(fourth["error"] as? [String: Any])
-        XCTAssertEqual(fourthError["code"] as? Int, -32002)
-    }
-
-    func testProxyWithoutServerAndNotificationOnlyReturnsZeroWithNoOutput() throws {
-        let base = try makeTempDirectory()
-        defer { try? FileManager.default.removeItem(atPath: base) }
-        let missingSocket = (base as NSString).appendingPathComponent("missing.sock")
-
-        let inputPipe = Pipe()
-        let outputPipe = Pipe()
-        try inputPipe.fileHandleForWriting.write(contentsOf: Data("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n".utf8))
-        try inputPipe.fileHandleForWriting.close()
-
-        let run = runProxyInBackground(
-            socketPath: missingSocket,
-            inputFD: inputPipe.fileHandleForReading.fileDescriptor,
-            outputFD: outputPipe.fileHandleForWriting.fileDescriptor
-        )
-        guard run.done.wait(timeout: .now() + 5) == .success else {
-            XCTFail("Proxy did not finish")
-            try? inputPipe.fileHandleForReading.close()
-            try? outputPipe.fileHandleForWriting.close()
-            return
-        }
-        try? inputPipe.fileHandleForReading.close()
-        try? outputPipe.fileHandleForWriting.close()
-        let outputData = outputPipe.fileHandleForReading.readDataToEndOfFile()
-        try? outputPipe.fileHandleForReading.close()
-
-        XCTAssertEqual(run.code.value, 0)
-        XCTAssertTrue(outputData.isEmpty)
-    }
-
-    func testProxyReturnsNonZeroOnOutputFailure() throws {
-        let base = try makeTempDirectory()
-        defer { try? FileManager.default.removeItem(atPath: base) }
-        let missingSocket = (base as NSString).appendingPathComponent("missing.sock")
-
-        let inputPipe = Pipe()
-        try inputPipe.fileHandleForWriting.write(contentsOf: Data("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n".utf8))
-        try inputPipe.fileHandleForWriting.close()
-
-        let code = MCPStdioProxy.run(
-            socketPath: missingSocket,
-            inputFD: inputPipe.fileHandleForReading.fileDescriptor,
-            outputFD: -1
-        )
-        try? inputPipe.fileHandleForReading.close()
-        XCTAssertNotEqual(code, 0)
-    }
-
     // MARK: - Follow-up regression tests
 
     func testExistingParentDirectoryIsRestrictedTo0700() throws {
@@ -1065,6 +941,127 @@ final class MCPTransportTests: XCTestCase {
         XCTAssertEqual(finished.wait(timeout: .now() + 3), .success)
     }
 
+
+    // MARK: - Stdio proxy
+
+    func testProxyAnswersStaticMethodsLocallyAndForwardsToolsCall() throws {
+        let base = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(atPath: base) }
+        let socketPath = (base as NSString).appendingPathComponent("mcp.sock")
+        let calls = Counter()
+
+        let handler: @Sendable (Data) async -> Data? = { _ in
+            calls.increment()
+            return Data("{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"forwarded\":true}}".utf8)
+        }
+        let server = MCPControlServer(socketPath: socketPath, handler: handler)
+        defer { server.stop() }
+        try server.start()
+
+        let input = [
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2024-11-05\"}}",
+            "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
+            "{\"jsonrpc\":\"2.0\",\"id\":\"two\",\"method\":\"ping\"}",
+            "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"get_status\",\"arguments\":{}}}"
+        ].joined(separator: "\n") + "\n"
+
+        let result = try runProxyWithInput(input, socketPath: socketPath)
+        XCTAssertEqual(result.code, 0)
+        XCTAssertEqual(calls.value, 1)
+
+        let lines = outputLines(result.output)
+        XCTAssertEqual(lines.count, 3)
+
+        let initialize = try parseJSONObject(lines[0])
+        XCTAssertEqual(initialize["id"] as? Int, 1)
+        let initResult = try XCTUnwrap(initialize["result"] as? [String: Any])
+        XCTAssertEqual(initResult["protocolVersion"] as? String, "2024-11-05")
+        let serverInfo = try XCTUnwrap(initResult["serverInfo"] as? [String: Any])
+        XCTAssertEqual(serverInfo["name"] as? String, "adp-master")
+        XCTAssertEqual(serverInfo["title"] as? String, "ADP Master")
+        XCTAssertEqual(serverInfo["version"] as? String, MCPAppInfo.version)
+
+        let ping = try parseJSONObject(lines[1])
+        XCTAssertEqual(ping["id"] as? String, "two")
+        let pingResult = try XCTUnwrap(ping["result"] as? [String: Any])
+        XCTAssertTrue(pingResult.isEmpty)
+
+        let toolCall = try parseJSONObject(lines[2])
+        XCTAssertEqual(toolCall["id"] as? Int, 3)
+        let toolResult = try XCTUnwrap(toolCall["result"] as? [String: Any])
+        XCTAssertEqual(toolResult["forwarded"] as? Bool, true)
+    }
+
+    func testProxyWithoutServerAnswersStaticRequestsAndSkipsNotifications() throws {
+        let base = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(atPath: base) }
+        let missingSocket = (base as NSString).appendingPathComponent("missing.sock")
+
+        let input = [
+            "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/list\"}",
+            "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
+            "{broken json",
+            "{\"jsonrpc\":\"2.0\",\"id\":\"abc\",\"method\":\"ping\"}",
+            "{\"jsonrpc\":\"2.0\",\"id\":null,\"method\":\"ping\"}"
+        ].joined(separator: "\n") + "\n"
+
+        let result = try runProxyWithInput(input, socketPath: missingSocket)
+        XCTAssertEqual(result.code, 0)
+        let lines = outputLines(result.output)
+        XCTAssertEqual(lines.count, 4)
+
+        let toolsList = try parseJSONObject(lines[0])
+        XCTAssertEqual(toolsList["id"] as? Int, 7)
+        let toolsResult = try XCTUnwrap(toolsList["result"] as? [String: Any])
+        let tools = try XCTUnwrap(toolsResult["tools"] as? [[String: Any]])
+        XCTAssertEqual(tools.count, 7)
+
+        let parseError = try parseJSONObject(lines[1])
+        XCTAssertTrue(parseError["id"] is NSNull)
+        let parseErrorBody = try XCTUnwrap(parseError["error"] as? [String: Any])
+        XCTAssertEqual(parseErrorBody["code"] as? Int, -32700)
+        XCTAssertEqual(parseErrorBody["message"] as? String, "Parse error")
+
+        let pingString = try parseJSONObject(lines[2])
+        XCTAssertEqual(pingString["id"] as? String, "abc")
+        XCTAssertEqual((pingString["result"] as? [String: Any])?.isEmpty, true)
+
+        let pingNull = try parseJSONObject(lines[3])
+        XCTAssertTrue(pingNull["id"] is NSNull)
+        XCTAssertEqual((pingNull["result"] as? [String: Any])?.isEmpty, true)
+    }
+
+    func testProxyWithoutServerAndNotificationOnlyReturnsZeroWithNoOutput() throws {
+        let base = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(atPath: base) }
+        let missingSocket = (base as NSString).appendingPathComponent("missing.sock")
+
+        let result = try runProxyWithInput(
+            "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n",
+            socketPath: missingSocket
+        )
+        XCTAssertEqual(result.code, 0)
+        XCTAssertTrue(result.output.isEmpty)
+    }
+
+    func testProxyReturnsNonZeroOnOutputFailure() throws {
+        let base = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(atPath: base) }
+        let missingSocket = (base as NSString).appendingPathComponent("missing.sock")
+
+        let inputPipe = Pipe()
+        try inputPipe.fileHandleForWriting.write(contentsOf: Data("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n".utf8))
+        try inputPipe.fileHandleForWriting.close()
+
+        let code = MCPStdioProxy.run(
+            socketPath: missingSocket,
+            inputFD: inputPipe.fileHandleForReading.fileDescriptor,
+            outputFD: -1
+        )
+        try? inputPipe.fileHandleForReading.close()
+        XCTAssertNotEqual(code, 0)
+    }
+
     func testProxyOverlongLineEmitsParseError() throws {
         let base = try makeTempDirectory()
         defer { try? FileManager.default.removeItem(atPath: base) }
@@ -1117,18 +1114,16 @@ final class MCPTransportTests: XCTestCase {
         )
 
         let result = try runProxyWithInput(
-            "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n",
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"get_status\"}}\n",
             socketPath: socketPath
         )
+        XCTAssertEqual(listenerDone.wait(timeout: .now() + 3), .success)
         XCTAssertEqual(result.code, 0)
         let lines = outputLines(result.output)
         XCTAssertEqual(lines.count, 1)
         let response = try parseJSONObject(try XCTUnwrap(lines.first))
         XCTAssertEqual(response["id"] as? Int, 1)
-        let error = try XCTUnwrap(response["error"] as? [String: Any])
-        XCTAssertEqual(error["code"] as? Int, -32004)
-        XCTAssertEqual(error["message"] as? String, MCPStdioProxy.connectionClosedMessage)
-        XCTAssertEqual(listenerDone.wait(timeout: .now() + 3), .success)
+        XCTAssertEqual(try toolErrorText(response), MCPStdioProxy.connectionClosedMessage)
     }
 
     func testProxyWithoutServerMirrorsDispatcherValidation() throws {
@@ -1178,11 +1173,11 @@ final class MCPTransportTests: XCTestCase {
         XCTAssertTrue(invalidID["id"] is NSNull)
         XCTAssertEqual((invalidID["error"] as? [String: Any])?["code"] as? Int, -32600)
 
-        let request = try parseJSONObject(lines[6])
-        XCTAssertEqual(request["id"] as? Int, 7)
-        let requestError = try XCTUnwrap(request["error"] as? [String: Any])
-        XCTAssertEqual(requestError["code"] as? Int, -32002)
-        XCTAssertEqual(requestError["message"] as? String, MCPStdioProxy.unavailableMessage)
+        let ping = try parseJSONObject(lines[6])
+        XCTAssertEqual(ping["id"] as? Int, 7)
+        XCTAssertNil(ping["error"])
+        let pingResult = try XCTUnwrap(ping["result"] as? [String: Any])
+        XCTAssertTrue(pingResult.isEmpty)
     }
 
     func testProxyReturnsNonZeroOnInputReadError() {
@@ -1194,80 +1189,120 @@ final class MCPTransportTests: XCTestCase {
         XCTAssertNotEqual(code, 0)
     }
 
-    @MainActor
-    func testEndToEndProxyServerDispatcher() async throws {
+    func testProxyInitializeLocalValidationAndVersion() throws {
         let base = try makeTempDirectory()
         defer { try? FileManager.default.removeItem(atPath: base) }
-        let socketPath = (base as NSString).appendingPathComponent("mcp.sock")
+        let missingSocket = (base as NSString).appendingPathComponent("missing.sock")
 
-        let backend = MinimalMCPBackend()
-        let dispatcher = MCPDispatcher(backend: backend)
-        let server = MCPControlServer(socketPath: socketPath) { line in
-            await dispatcher.handle(line: line)
-        }
-        try server.start()
-        defer { server.stop() }
-
-        let inputLines = [
-            "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\"}}",
-            "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
-            "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"get_status\",\"arguments\":{}}}"
+        let input = [
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2024-11-05\"}}",
+            "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2099-01-01\"}}",
+            "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"initialize\",\"params\":{\"protocolVersion\":2025}}",
+            "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"initialize\",\"params\":\"not-an-object\"}",
+            "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"initialize\"}"
         ].joined(separator: "\n") + "\n"
 
-        let inputPipe = Pipe()
-        let outputPipe = Pipe()
-        try inputPipe.fileHandleForWriting.write(contentsOf: Data(inputLines.utf8))
-        try inputPipe.fileHandleForWriting.close()
+        let result = try runProxyWithInput(input, socketPath: missingSocket)
+        XCTAssertEqual(result.code, 0)
+        let lines = outputLines(result.output)
+        XCTAssertEqual(lines.count, 5)
 
-        let run = runProxyInBackground(
-            socketPath: socketPath,
-            inputFD: inputPipe.fileHandleForReading.fileDescriptor,
-            outputFD: outputPipe.fileHandleForWriting.fileDescriptor
-        )
-        let waitResult = await withCheckedContinuation { (continuation: CheckedContinuation<DispatchTimeoutResult, Never>) in
-            DispatchQueue.global().async {
-                continuation.resume(returning: run.done.wait(timeout: .now() + 5))
-            }
-        }
-        guard waitResult == .success else {
-            XCTFail("Proxy did not finish")
-            try? inputPipe.fileHandleForReading.close()
-            try? outputPipe.fileHandleForWriting.close()
-            return
-        }
-        try? inputPipe.fileHandleForReading.close()
-        try? outputPipe.fileHandleForWriting.close()
-        let outputData = outputPipe.fileHandleForReading.readDataToEndOfFile()
-        try? outputPipe.fileHandleForReading.close()
-
-        XCTAssertEqual(run.code.value, 0)
-        let lines = outputLines(outputData)
-        XCTAssertEqual(lines.count, 2)
-
-        let initialize = try parseJSONObject(try XCTUnwrap(lines.first))
-        XCTAssertEqual(initialize["id"] as? Int, 1)
-        let initResult = try XCTUnwrap(initialize["result"] as? [String: Any])
-        XCTAssertEqual(initResult["protocolVersion"] as? String, "2025-06-18")
-        let serverInfo = try XCTUnwrap(initResult["serverInfo"] as? [String: Any])
+        let supported = try parseJSONObject(lines[0])
+        let supportedResult = try XCTUnwrap(supported["result"] as? [String: Any])
+        XCTAssertEqual(supportedResult["protocolVersion"] as? String, "2024-11-05")
+        XCTAssertTrue((supportedResult["instructions"] as? String)?.isEmpty == false)
+        let capabilities = try XCTUnwrap(supportedResult["capabilities"] as? [String: Any])
+        let toolsCapability = try XCTUnwrap(capabilities["tools"] as? [String: Any])
+        XCTAssertEqual(toolsCapability["listChanged"] as? Bool, false)
+        let serverInfo = try XCTUnwrap(supportedResult["serverInfo"] as? [String: Any])
         XCTAssertEqual(serverInfo["name"] as? String, "adp-master")
-        XCTAssertEqual(serverInfo["version"] as? String, "1.0 (1)")
+        XCTAssertEqual(serverInfo["title"] as? String, "ADP Master")
+        XCTAssertEqual(serverInfo["version"] as? String, MCPAppInfo.version)
 
-        let status = try parseJSONObject(try XCTUnwrap(lines.last))
-        XCTAssertEqual(status["id"] as? Int, 2)
-        let statusResult = try XCTUnwrap(status["result"] as? [String: Any])
-        XCTAssertEqual(statusResult["isError"] as? Bool, false)
-        let structured = try XCTUnwrap(statusResult["structuredContent"] as? [String: Any])
-        XCTAssertEqual(structured["session"] as? String, "valid")
-        XCTAssertEqual(structured["valid"] as? Bool, true)
+        let fallback = try parseJSONObject(lines[1])
+        let fallbackResult = try XCTUnwrap(fallback["result"] as? [String: Any])
+        XCTAssertEqual(fallbackResult["protocolVersion"] as? String, "2025-06-18")
+
+        let badVersion = try parseJSONObject(lines[2])
+        XCTAssertEqual(badVersion["id"] as? Int, 3)
+        let badVersionError = try XCTUnwrap(badVersion["error"] as? [String: Any])
+        XCTAssertEqual(badVersionError["code"] as? Int, -32602)
+        XCTAssertEqual(badVersionError["message"] as? String, "Invalid params: protocolVersion must be a string.")
+
+        let badParams = try parseJSONObject(lines[3])
+        XCTAssertEqual(badParams["id"] as? Int, 4)
+        let badParamsError = try XCTUnwrap(badParams["error"] as? [String: Any])
+        XCTAssertEqual(badParamsError["code"] as? Int, -32602)
+        XCTAssertEqual(badParamsError["message"] as? String, "Invalid params: expected an object.")
+
+        let noParams = try parseJSONObject(lines[4])
+        let noParamsResult = try XCTUnwrap(noParams["result"] as? [String: Any])
+        XCTAssertEqual(noParamsResult["protocolVersion"] as? String, "2025-06-18")
     }
 
-    func testProxyConnectFailureUsesUnavailableCode() throws {
+    func testProxyUnknownMethodReturnsMethodNotFoundLocally() throws {
+        let base = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(atPath: base) }
+        let missingSocket = (base as NSString).appendingPathComponent("missing.sock")
+
+        let input = [
+            "{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"resources/list\"}",
+            "{\"jsonrpc\":\"2.0\",\"method\":\"resources/list\"}"
+        ].joined(separator: "\n") + "\n"
+        let result = try runProxyWithInput(input, socketPath: missingSocket)
+        XCTAssertEqual(result.code, 0)
+        let lines = outputLines(result.output)
+        XCTAssertEqual(lines.count, 1)
+        let response = try parseJSONObject(try XCTUnwrap(lines.first))
+        XCTAssertEqual(response["id"] as? Int, 8)
+        let error = try XCTUnwrap(response["error"] as? [String: Any])
+        XCTAssertEqual(error["code"] as? Int, -32601)
+        XCTAssertEqual(error["message"] as? String, "Method not found")
+    }
+
+    @MainActor
+    func testProxyToolsListMatchesDispatcherToolsList() async throws {
+        let base = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(atPath: base) }
+        let missingSocket = (base as NSString).appendingPathComponent("missing.sock")
+
+        let dispatcher = MCPDispatcher(backend: MinimalMCPBackend())
+        let request = Data("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}".utf8)
+        let appResponseData = await dispatcher.handle(line: request)
+        let appResponseJSON = try XCTUnwrap(appResponseData)
+        let appResponse = try parseJSONObject(String(decoding: appResponseJSON, as: UTF8.self))
+        let appResult = try XCTUnwrap(appResponse["result"] as? [String: Any])
+
+        let proxyResult = try runProxyWithInput(
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}\n",
+            socketPath: missingSocket
+        )
+        XCTAssertEqual(proxyResult.code, 0)
+        let lines = outputLines(proxyResult.output)
+        XCTAssertEqual(lines.count, 1)
+        let proxyResponse = try parseJSONObject(try XCTUnwrap(lines.first))
+        let proxyToolsResult = try XCTUnwrap(proxyResponse["result"] as? [String: Any])
+
+        XCTAssertEqual(try normalizedJSONData(proxyToolsResult), try normalizedJSONData(appResult))
+        let tools = try XCTUnwrap(proxyToolsResult["tools"] as? [[String: Any]])
+        XCTAssertEqual(tools.compactMap { $0["name"] as? String }, [
+            "get_status",
+            "refresh",
+            "punch",
+            "get_settings",
+            "update_settings",
+            "schedule_lunch_reminder",
+            "cancel_lunch_reminder"
+        ])
+    }
+
+    func testProxyConnectFailureReturnsUnavailableToolError() throws {
         let base = try makeTempDirectory()
         defer { try? FileManager.default.removeItem(atPath: base) }
         let missingSocket = (base as NSString).appendingPathComponent("missing.sock")
 
         let result = try runProxyWithInput(
-            "{\"jsonrpc\":\"2.0\",\"id\":42,\"method\":\"ping\"}\n",
+            "{\"jsonrpc\":\"2.0\",\"id\":42,\"method\":\"tools/call\",\"params\":{\"name\":\"get_status\",\"arguments\":{}}}\n",
             socketPath: missingSocket
         )
         XCTAssertEqual(result.code, 0)
@@ -1275,12 +1310,10 @@ final class MCPTransportTests: XCTestCase {
         XCTAssertEqual(lines.count, 1)
         let response = try parseJSONObject(try XCTUnwrap(lines.first))
         XCTAssertEqual(response["id"] as? Int, 42)
-        let error = try XCTUnwrap(response["error"] as? [String: Any])
-        XCTAssertEqual(error["code"] as? Int, -32002)
-        XCTAssertEqual(error["message"] as? String, MCPStdioProxy.unavailableMessage)
+        XCTAssertEqual(try toolErrorText(response), MCPStdioProxy.unavailableMessage)
     }
 
-    func testProxyReadTimeoutReturnsTimeoutCode() throws {
+    func testProxyReadTimeoutReturnsTimeoutToolError() throws {
         let base = try makeTempDirectory()
         defer { try? FileManager.default.removeItem(atPath: base) }
         let socketPath = (base as NSString).appendingPathComponent("hanging.sock")
@@ -1304,34 +1337,34 @@ final class MCPTransportTests: XCTestCase {
         XCTAssertEqual(lines.count, 1)
         let response = try parseJSONObject(try XCTUnwrap(lines.first))
         XCTAssertEqual(response["id"] as? Int, 9)
-        let error = try XCTUnwrap(response["error"] as? [String: Any])
-        XCTAssertEqual(error["code"] as? Int, -32003)
-        XCTAssertEqual(error["message"] as? String, MCPStdioProxy.timeoutMessage)
+        XCTAssertEqual(try toolErrorText(response), MCPStdioProxy.timeoutMessage)
     }
 
-    func testProxyReadTimeoutNotificationProducesNoOutput() throws {
+    func testProxyNotificationsDoNotConnectOrExecute() throws {
         let base = try makeTempDirectory()
         defer { try? FileManager.default.removeItem(atPath: base) }
-        let socketPath = (base as NSString).appendingPathComponent("hanging.sock")
-        let accepted = DispatchSemaphore(value: 0)
-        let release = DispatchSemaphore(value: 0)
-        let serverDone = DispatchSemaphore(value: 0)
-        try startHangingServer(path: socketPath, accepted: accepted, release: release, done: serverDone)
+        let socketPath = (base as NSString).appendingPathComponent("mcp.sock")
+        let calls = Counter()
+        let server = MCPControlServer(socketPath: socketPath) { _ in
+            calls.increment()
+            return Data("{}".utf8)
+        }
+        defer { server.stop() }
+        try server.start()
 
-        let result = try runProxyWithInput(
-            "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n",
-            socketPath: socketPath,
-            readTimeoutMilliseconds: 150
-        )
-        release.signal()
-        XCTAssertEqual(accepted.wait(timeout: .now() + 3), .success)
-        XCTAssertEqual(serverDone.wait(timeout: .now() + 3), .success)
+        let input = [
+            "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
+            "{\"jsonrpc\":\"2.0\",\"method\":\"tools/call\",\"params\":{\"name\":\"punch\"}}",
+            "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":1}}"
+        ].joined(separator: "\n") + "\n"
 
+        let result = try runProxyWithInput(input, socketPath: socketPath)
         XCTAssertEqual(result.code, 0)
         XCTAssertTrue(result.output.isEmpty)
+        XCTAssertEqual(calls.value, 0)
     }
 
-    func testProxyEOFWithoutResponseReturnsConnectionClosedCode() throws {
+    func testProxyEOFWithoutResponseReturnsClosedToolError() throws {
         let base = try makeTempDirectory()
         defer { try? FileManager.default.removeItem(atPath: base) }
         let socketPath = (base as NSString).appendingPathComponent("raw.sock")
@@ -1339,7 +1372,7 @@ final class MCPTransportTests: XCTestCase {
         try startRawServer(path: socketPath, response: Data(), done: listenerDone)
 
         let result = try runProxyWithInput(
-            "{\"jsonrpc\":\"2.0\",\"id\":\"eof\",\"method\":\"ping\"}\n",
+            "{\"jsonrpc\":\"2.0\",\"id\":\"eof\",\"method\":\"tools/call\",\"params\":{\"name\":\"get_status\"}}\n",
             socketPath: socketPath
         )
         XCTAssertEqual(listenerDone.wait(timeout: .now() + 3), .success)
@@ -1348,56 +1381,10 @@ final class MCPTransportTests: XCTestCase {
         XCTAssertEqual(lines.count, 1)
         let response = try parseJSONObject(try XCTUnwrap(lines.first))
         XCTAssertEqual(response["id"] as? String, "eof")
-        let error = try XCTUnwrap(response["error"] as? [String: Any])
-        XCTAssertEqual(error["code"] as? Int, -32004)
-        XCTAssertEqual(error["message"] as? String, MCPStdioProxy.connectionClosedMessage)
+        XCTAssertEqual(try toolErrorText(response), MCPStdioProxy.connectionClosedMessage)
     }
 
-    func testProxyEOFNotificationProducesNoOutput() throws {
-        let base = try makeTempDirectory()
-        defer { try? FileManager.default.removeItem(atPath: base) }
-        let socketPath = (base as NSString).appendingPathComponent("raw.sock")
-        let listenerDone = DispatchSemaphore(value: 0)
-        try startRawServer(path: socketPath, response: Data(), done: listenerDone)
-
-        let result = try runProxyWithInput(
-            "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n",
-            socketPath: socketPath
-        )
-        XCTAssertEqual(listenerDone.wait(timeout: .now() + 3), .success)
-        XCTAssertEqual(result.code, 0)
-        XCTAssertTrue(result.output.isEmpty)
-    }
-
-    func testProxyTimeoutKeepsParseErrorForInvalidJSON() throws {
-        let base = try makeTempDirectory()
-        defer { try? FileManager.default.removeItem(atPath: base) }
-        let socketPath = (base as NSString).appendingPathComponent("hanging.sock")
-        let accepted = DispatchSemaphore(value: 0)
-        let release = DispatchSemaphore(value: 0)
-        let serverDone = DispatchSemaphore(value: 0)
-        try startHangingServer(path: socketPath, accepted: accepted, release: release, done: serverDone)
-
-        let result = try runProxyWithInput(
-            "{not json",
-            socketPath: socketPath,
-            readTimeoutMilliseconds: 150
-        )
-        release.signal()
-        XCTAssertEqual(accepted.wait(timeout: .now() + 3), .success)
-        XCTAssertEqual(serverDone.wait(timeout: .now() + 3), .success)
-
-        XCTAssertEqual(result.code, 0)
-        let lines = outputLines(result.output)
-        XCTAssertEqual(lines.count, 1)
-        let response = try parseJSONObject(try XCTUnwrap(lines.first))
-        XCTAssertTrue(response["id"] is NSNull)
-        let error = try XCTUnwrap(response["error"] as? [String: Any])
-        XCTAssertEqual(error["code"] as? Int, -32700)
-        XCTAssertEqual(error["message"] as? String, "Parse error")
-    }
-
-    func testProxyOversizedResponseReturnsConnectionClosedCode() throws {
+    func testProxyOversizedResponseReturnsClosedToolError() throws {
         let base = try makeTempDirectory()
         defer { try? FileManager.default.removeItem(atPath: base) }
         let socketPath = (base as NSString).appendingPathComponent("large.sock")
@@ -1407,7 +1394,7 @@ final class MCPTransportTests: XCTestCase {
         try startRawServer(path: socketPath, response: oversized, done: listenerDone)
 
         let result = try runProxyWithInput(
-            "{\"jsonrpc\":\"2.0\",\"id\":\"big\",\"method\":\"ping\"}\n",
+            "{\"jsonrpc\":\"2.0\",\"id\":\"big\",\"method\":\"tools/call\",\"params\":{\"name\":\"get_status\"}}\n",
             socketPath: socketPath
         )
         XCTAssertEqual(listenerDone.wait(timeout: .now() + 3), .success)
@@ -1416,8 +1403,112 @@ final class MCPTransportTests: XCTestCase {
         XCTAssertEqual(lines.count, 1)
         let response = try parseJSONObject(try XCTUnwrap(lines.first))
         XCTAssertEqual(response["id"] as? String, "big")
-        let error = try XCTUnwrap(response["error"] as? [String: Any])
-        XCTAssertEqual(error["code"] as? Int, -32004)
-        XCTAssertEqual(error["message"] as? String, MCPStdioProxy.connectionClosedMessage)
+        XCTAssertEqual(try toolErrorText(response), MCPStdioProxy.connectionClosedMessage)
+    }
+
+    @MainActor
+    func testEndToEndProxyStartsWithoutServerThenRetriesToolsCallAfterServerStart() async throws {
+        let base = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(atPath: base) }
+        let socketPath = (base as NSString).appendingPathComponent("mcp.sock")
+
+        let inputPipe = Pipe()
+        let outputPipe = Pipe()
+        let inputWrite = inputPipe.fileHandleForWriting
+        let inputRead = inputPipe.fileHandleForReading
+        let outputRead = outputPipe.fileHandleForReading
+        let outputWrite = outputPipe.fileHandleForWriting
+        defer {
+            try? inputWrite.close()
+            try? inputRead.close()
+            try? outputWrite.close()
+            try? outputRead.close()
+        }
+
+        let run = runProxyInBackground(
+            socketPath: socketPath,
+            inputFD: inputRead.fileDescriptor,
+            outputFD: outputWrite.fileDescriptor
+        )
+        let reader = PipeLineReader(fd: outputRead.fileDescriptor)
+
+        let stageOne = [
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\"}}",
+            "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}",
+            "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
+            "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"get_status\",\"arguments\":{}}}"
+        ].joined(separator: "\n") + "\n"
+        try inputWrite.write(contentsOf: Data(stageOne.utf8))
+
+        let initialize = try parseJSONObject(try reader.readLine())
+        XCTAssertEqual(initialize["id"] as? Int, 1)
+        let initResult = try XCTUnwrap(initialize["result"] as? [String: Any])
+        XCTAssertEqual(initResult["protocolVersion"] as? String, "2025-06-18")
+        let serverInfo = try XCTUnwrap(initResult["serverInfo"] as? [String: Any])
+        XCTAssertEqual(serverInfo["name"] as? String, "adp-master")
+        XCTAssertEqual(serverInfo["version"] as? String, MCPAppInfo.version)
+
+        let toolsList = try parseJSONObject(try reader.readLine())
+        XCTAssertEqual(toolsList["id"] as? Int, 2)
+        let toolsResult = try XCTUnwrap(toolsList["result"] as? [String: Any])
+        let tools = try XCTUnwrap(toolsResult["tools"] as? [[String: Any]])
+        XCTAssertEqual(tools.compactMap { $0["name"] as? String }, [
+            "get_status",
+            "refresh",
+            "punch",
+            "get_settings",
+            "update_settings",
+            "schedule_lunch_reminder",
+            "cancel_lunch_reminder"
+        ])
+        XCTAssertEqual(
+            try normalizedJSONData(toolsResult),
+            try normalizedJSONData(MCPStaticProtocol.toolsListResult())
+        )
+
+        let failure = try parseJSONObject(try reader.readLine())
+        XCTAssertEqual(failure["id"] as? Int, 3)
+        XCTAssertEqual(try toolErrorText(failure), MCPStdioProxy.unavailableMessage)
+
+        // Start the app socket after the proxy answered static methods and failed one tools/call.
+        let backend = MinimalMCPBackend()
+        let dispatcher = MCPDispatcher(backend: backend)
+        let server = MCPControlServer(socketPath: socketPath) { line in
+            await dispatcher.handle(line: line)
+        }
+        try server.start()
+        defer { server.stop() }
+
+        let stageTwo = [
+            "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"get_status\",\"arguments\":{}}}",
+            "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"ping\"}"
+        ].joined(separator: "\n") + "\n"
+        try inputWrite.write(contentsOf: Data(stageTwo.utf8))
+        try inputWrite.close()
+
+        let waitResult = await withCheckedContinuation { (continuation: CheckedContinuation<DispatchTimeoutResult, Never>) in
+            DispatchQueue.global().async {
+                continuation.resume(returning: run.done.wait(timeout: .now() + 5))
+            }
+        }
+        guard waitResult == .success else {
+            XCTFail("Proxy did not finish")
+            return
+        }
+        XCTAssertEqual(run.code.value, 0)
+
+        let status = try parseJSONObject(try reader.readLine())
+        XCTAssertEqual(status["id"] as? Int, 4)
+        XCTAssertNil(status["error"])
+        let statusResult = try XCTUnwrap(status["result"] as? [String: Any])
+        XCTAssertEqual(statusResult["isError"] as? Bool, false)
+        let structured = try XCTUnwrap(statusResult["structuredContent"] as? [String: Any])
+        XCTAssertEqual(structured["session"] as? String, "valid")
+        XCTAssertEqual(structured["valid"] as? Bool, true)
+
+        let ping = try parseJSONObject(try reader.readLine())
+        XCTAssertEqual(ping["id"] as? Int, 5)
+        let pingResult = try XCTUnwrap(ping["result"] as? [String: Any])
+        XCTAssertTrue(pingResult.isEmpty)
     }
 }
