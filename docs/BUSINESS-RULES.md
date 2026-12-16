@@ -1,7 +1,7 @@
 # Business rules — source of truth
 
 Spec the Swift implementation (`native-app/ADPCore/Sources/ADPCore/DayCore.swift`) must match.
-The unit tests in `ADPCoreTests` pin these rules (168 today). Any divergence is a bug.
+The unit tests in `ADPCoreTests` pin these rules (224 today). Any divergence is a bug.
 
 ## 1. Settings (defaults)
 
@@ -12,7 +12,9 @@ The unit tests in `ADPCoreTests` pin these rules (168 today). Any divergence is 
 | Language | `fr` (FR default, EN or `system`) | — |
 | Notifications / end-of-day reminder | on | — |
 | Lunch return reminder | off | — |
+| MCP access | off | bool |
 
+- MCP access is opt-in and does not affect day computation. When off, there is no MCP socket, listener, queue, timer or background work.
 - Lunch window is fixed, not a setting: **11:30–14:15** (`lunchStartMinutes` / `lunchEndMinutes` in `DayCore`).
 - Stored in `UserDefaults` as JSON blob `adpMaster.settings.v1`, legacy-compatible decode. Applied live.
 - Language values: `fr`, `en`, `system`. `system` resolves to `fr` when the first system preferred language starts with `fr`, else `en` (`Strings.init(lang:preferredLanguages:)`). Any other unknown value falls back to `fr`.
@@ -69,7 +71,7 @@ Notes:
   definitive failure: found → success; absent or the check itself fails → "non confirmé".
 - 401/403/302 → session expired → show login. `no_xsrf` → cookie missing → show login.
 - 5xx/timeout/408/429 → `server_unavailable` (uncertain path above), never "session expired".
-- Never write to ADP without an explicit user click.
+- Never write to ADP without an explicit user click or an explicit MCP `punch` call while MCP access is enabled.
 
 Punch button — the popover's only manual punch path, split in two segments:
 - Main segment punches at **now** immediately (no extra click).
@@ -80,6 +82,7 @@ Punch button — the popover's only manual punch path, split in two segments:
 - Orange non-blocking warning when the chosen time precedes the last punch of the day.
 - The server truncates to the minute and stores whatever `entryDateTime` is sent.
 - The editor closes before the punch runs. Cancelling (✕ / Esc) writes nothing.
+- MCP `punch` is the only other write path. It requires MCP access enabled and a valid session. It reuses the uncertain-punch reconciliation and never auto-retries the POST.
 
 ## 4. Notifications (evaluated after every successful refresh)
 
