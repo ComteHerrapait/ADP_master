@@ -110,7 +110,7 @@ All tools set `destructiveHint: false`. No-argument tools reject unexpected argu
 - There is no TCP listener and no network port.
 - No password, cookie, or keychain value is exposed through MCP. Logs carry no secrets.
 - Login, logout, saved credentials, and launch at login are UI-only. MCP has no tools for them.
-- `refresh`, `punch`, and the reminder tools never open login UI. An expired session returns a tool error. Sign in through the app UI first.
+- `refresh`, `punch`, and the reminder tools never open login UI. `refresh` reports an expired session in status. `punch` and the reminder tools return a tool error. Sign in through the app UI first.
 - `punch` is the only ADP write through MCP. It requires a valid session and never retries an uncertain POST automatically.
 - `refresh` and `punch` make ADP requests. `get_status` and `get_settings` are local only.
 - One server runs per socket. The server refuses an active socket. It removes a stale socket only when it is owned by the same user and is not active.
