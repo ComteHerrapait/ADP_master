@@ -32,6 +32,19 @@ enum ADPMasterMain {
     }
 }
 
+/// App version display: "1.5.0 (54)" from the bundle, or "dev" outside one.
+enum AppVersion {
+    static var display: String {
+        let info = Bundle.main.infoDictionary
+        let short = info?["CFBundleShortVersionString"] as? String
+        let build = info?["CFBundleVersion"] as? String
+        if let short, let build {
+            return "\(short) (\(build))"
+        }
+        return "dev"
+    }
+}
+
 /// Runtime environment of this process.
 enum AppEnvironment {
     /// Xcode runs the whole app in a "preview host" to feed the SwiftUI canvas.

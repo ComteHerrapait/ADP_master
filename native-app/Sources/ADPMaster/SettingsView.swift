@@ -199,11 +199,11 @@ struct SettingsView: View {
     private var aboutSection: some View {
         SettingsSection(title: state.strings.aboutSection) {
             SettingsBlock {
-                Text(state.strings.versionLabel(Self.appVersion))
+                Text(state.strings.versionLabel(AppVersion.display))
                     .font(.system(size: 12))
                     .monospacedDigit()
                     .foregroundStyle(Palette.textSecondary)
-                    .accessibilityLabel(state.strings.versionLabel(Self.appVersion))
+                    .accessibilityLabel(state.strings.versionLabel(AppVersion.display))
             }
 
             if updates.isAvailable {
@@ -280,17 +280,6 @@ struct SettingsView: View {
             formatter.timeStyle = .none
         }
         return formatter.string(from: date)
-    }
-
-    /// "1.5.0 (54)" from the bundle, or "dev" outside one (previews, bare binary).
-    private static var appVersion: String {
-        let info = Bundle.main.infoDictionary
-        let short = info?["CFBundleShortVersionString"] as? String
-        let build = info?["CFBundleVersion"] as? String
-        if let short, let build {
-            return "\(short) (\(build))"
-        }
-        return "dev"
     }
 
     // MARK: - Launch at login

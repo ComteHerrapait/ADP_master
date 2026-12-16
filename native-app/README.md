@@ -8,7 +8,7 @@ macOS 14+. Install: root `README.md`.
 - Shell: AppKit `NSStatusItem` with a borderless `PopoverPanel` (no arrow) hosting the SwiftUI popover in an `NSHostingController`. Settings are drill-in pages inside the same popover: Main → Settings → ADP account. The popover width is fixed at 340 pt. Settings uses the always-dark popover palette.
 - Motion: forward navigation slides the new page from the trailing edge; the old page slides toward the leading edge and fades. Back navigation reverses both. The slide is clipped to the popover. Reduce Motion uses a short cross-fade. SwiftUI page heights are bridged to the panel frame height with `NSAnimationContext` and the same `.smooth(duration: 0.35)` duration, without `preferredContentSize` automatic sizing. The top edge stays fixed below the menu bar.
 - Logic: local `ADPCore/` Swift package with `DayCore`, `AdpClient`, models, FR/EN strings and theme. Unit-tested.
-- MCP: opt-in local control server, off by default. Settings → General → MCP access starts an `AF_UNIX` server at `~/Library/Application Support/ADPMaster/mcp.sock` (socket mode `0600`, directory `0700`). `--mcp` runs a newline-delimited JSON-RPC stdio proxy only; it never launches the GUI app. No TCP listener. `ADP_MASTER_MCP_SOCKET` overrides the socket path for dev and tests in a user-owned directory. Details: `docs/MCP.md`.
+- MCP: opt-in local control server, off by default. Settings → General → MCP access starts an `AF_UNIX` server at `~/Library/Application Support/ADPMaster/mcp.sock` (socket mode `0600`, directory `0700`). `--mcp` runs a newline-delimited JSON-RPC stdio proxy only; it never launches the GUI app. No TCP listener. `ADP_MASTER_MCP_SOCKET` overrides the socket path for dev and tests in a user-owned directory. MCP tools never open login UI; punch and reminder calls return typed outcomes. Details: `docs/MCP.md`.
 - Updates: Sparkle 2 with an EdDSA-signed appcast hosted on GitHub Releases.
 - Signing: local ad-hoc, no team, provisioning profile, Apple ID or entitlements. Rebuilds never expire.
 
@@ -18,18 +18,18 @@ macOS 14+. Install: root `README.md`.
 |---|---|
 | `ADPMaster.xcodeproj` | One target `ADPMaster`, shared scheme (⌘U runs `ADPCoreTests`), Debug/Release, ad-hoc signing. |
 | `App/Info-Release.plist` | `LSUIElement`, version, Sparkle keys. Used by Debug and Release. No entitlements file, no sandbox. |
-| `ADPCore/` | `Sources/ADPCore/`: `DayCore`, `PayPeriod`, `AdpClient`, models, `Strings`, `Theme`. `Tests/ADPCoreTests/`: 224 unit tests. |
+| `ADPCore/` | `Sources/ADPCore/`: `DayCore`, `PayPeriod`, `AdpClient`, models, `Strings`, `Theme`. `Tests/ADPCoreTests/`: 232 unit tests. |
 | `ADPCore/Sources/ADPCore/MCPModels.swift` | MCP payload structs and the `MCPAppBackend` protocol. |
 | `ADPCore/Sources/ADPCore/MCPJSONRPC.swift` | Shared JSON-RPC 2.0 line classifier, id rules and error encoding. |
 | `ADPCore/Sources/ADPCore/MCPDispatcher.swift` | Protocol methods, 7 tool schemas and annotations, argument validation, protocol version negotiation (`2024-11-05` to `2025-06-18`). |
-| `ADPCore/Sources/ADPCore/MCPTransport.swift` | Exclusive `AF_UNIX` control server, newline framing limits, `ADP_MASTER_MCP_SOCKET` config, stdio proxy with `-32002` fallback. |
-| `Sources/ADPMaster/ADPMasterApp.swift` | `@main` app, `AppDelegate` owning `AppState`, the `NSStatusItem`, the borderless key-capable `PopoverPanel` and the page router; accessory activation policy, notification delegate, measured menu-bar label, right-click Settings/Quit menu, key monitor (⌘, Settings, ⌘[ and Esc back, Esc close on Main, ⌘W close popover, ⌘Q quit), outside-click close via local and global mouse-down monitors (plus close on app deactivation), panel frame height bridge with `NSAnimationContext`. |
+| `ADPCore/Sources/ADPCore/MCPTransport.swift` | Exclusive `AF_UNIX` control server, newline framing limits, `ADP_MASTER_MCP_SOCKET` config, stdio proxy with `-32002`, `-32003` and `-32004` failure codes. |
+| `Sources/ADPMaster/ADPMasterApp.swift` | `@main` `ADPMasterMain` with the `--mcp` stdio proxy branch before AppKit, `ADPMasterApp` SwiftUI app, and `AppDelegate` owning `AppState`, the `NSStatusItem`, the borderless key-capable `PopoverPanel` and the page router; accessory activation policy, notification delegate, measured menu-bar label, right-click Settings/Quit menu, key monitor (⌘, Settings, ⌘[ and Esc back, Esc close on Main, ⌘W close popover, ⌘Q quit), outside-click close via local and global mouse-down monitors (plus close on app deactivation), panel frame height bridge with `NSAnimationContext`. |
 | `Sources/ADPMaster/AppState.swift` | `@MainActor` state: status, day, settings, 30/60 s tick, wake refresh, punch + reconcile, notification rules. |
 | `Sources/ADPMaster/LoginFlow.swift` | Transient login window (900×680), cookie hand-off, web-view teardown, auto-fill, manual capture, `[login][diag]` logs. |
 | `Sources/ADPMaster/DayTimelineView.swift` | Day timeline (first punch → end of day while open, first → last punch when closed): track geometry, solid/orange/hatched segments, faded projection, clamped captions, hover length capsule, times above (clock-in, break starts, last punch at its position while open / trailing when closed) and durations below, fixed-clock previews. `now` is injected. |
 | `Sources/ADPMaster/PopoverHostView.swift` | Popover root: `PopoverPage` routing (`PopoverRouter`), explicit outgoing/incoming slide and fade layers, Reduce Motion cross-fade, page height measurement, `PopoverMotion` tuning (`.smooth(duration: 0.35)`). |
 | `Sources/ADPMaster/PopoverView.swift` | Main popover page: status header, save banner, ring hero, day timeline, punch button and inline editor, lunch return row, balance, footer (`Ouvrir mon.adp.com` link + ellipsis menu with Settings and Quit). |
-| `Sources/ADPMaster/MCPAppServer.swift` | `MCPAppBackend` adapter over `AppState` (status, refresh, punch, settings, lunch reminder), opt-in control-server lifecycle, and `--mcp` stdio proxy entry. |
+| `Sources/ADPMaster/MCPAppServer.swift` | `MCPAppBackend` adapter over `AppState` (status, refresh, punch, settings, lunch reminder) with typed punch and reminder outcomes, and opt-in control-server lifecycle (`MCPServerHost`). |
 | `Sources/ADPMaster/SettingsView.swift` | In-popover Settings page (`SettingsView`: back header, grouped dark sections Work day, Reminders, General with launch at login, language and MCP access toggle, ADP account drill-in row, About with version and update check) and ADP account subpage (`AccountSettingsView`: username, credentials, log out and forget, confirmation alert). |
 | `Sources/ADPMaster/AppSettings.swift` | Codable settings with legacy-compatible decode (`mcpEnabled` defaults to false), plus `SettingsStore` (UserDefaults). |
 | `Sources/ADPMaster/UpdateController.swift` | Sparkle wrapper and status cases. Inert in DEBUG and keyless builds. |
@@ -105,7 +105,7 @@ All day math lives in `ADPCore/DayCore` and is unit-tested. Rules, defaults and 
 - Settings page (drill-in inside the popover, always dark, 340 pt, opened from the footer ellipsis menu, right-click menu or ⌘,): grouped sections with small semibold headers — work day (daily target, minimum lunch), reminders, general (launch at login, language FR/EN/system default, MCP access off by default), an ADP account drill-in row, and About (version line `Version <short> (<build>)`, update status and Check button; the update row is hidden when Sparkle is unavailable). Changes apply live. There is no Quit button in Settings.
 - ADP account subpage (second drill-in): username, credentials, log out and forget on one row, and the native forget-confirmation alert.
 - Credential controls: *Connexion automatique* / *Sign in automatically* (needs a stored password), *Connexion en arrière-plan* / *Sign in in the background* (subtitle: no browser window is shown), *Oublier les identifiants…* / *Forget Saved Credentials…* (native confirmation alert), *Enregistrer le mot de passe maintenant*, *Se déconnecter* / *Log Out*.
-- Settings persist as one JSON blob in `UserDefaults` and apply live. Older blobs still load; `launchAtLogin` and `mcpEnabled` default to `false`.
+- Settings persist as one JSON blob in `UserDefaults` and apply live. Older blobs still load; `mcpEnabled` defaults to `false`. Launch at login uses `SMAppService`, not the settings blob.
 
 ## Privacy and security
 
@@ -136,8 +136,8 @@ All day math lives in `ADPCore/DayCore` and is unit-tested. Rules, defaults and 
 cd native-app
 open ADPMaster.xcodeproj       # scheme ADPMaster, destination My Mac, ⌘R
 ./deploy.sh                    # Release → /Applications/ADP Master.app, relaunched
-(cd ADPCore && swift build && swift test)   # 0 warnings, 224 / 224 green
-xcodebuild -project ADPMaster.xcodeproj -scheme ADPMaster -destination 'platform=macOS' test   # same 224, or ⌘U
+(cd ADPCore && swift build && swift test)   # 0 warnings, 232 / 232 green
+xcodebuild -project ADPMaster.xcodeproj -scheme ADPMaster -destination 'platform=macOS' test   # same 232, or ⌘U
 ```
 
 - `deploy.sh` builds with DerivedData in `build/DerivedData`.

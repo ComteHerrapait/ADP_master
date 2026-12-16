@@ -23,13 +23,7 @@ final class MCPAppBackendImpl: MCPAppBackend {
     // MARK: Version
 
     var serverVersion: String {
-        let info = Bundle.main.infoDictionary
-        let short = info?["CFBundleShortVersionString"] as? String
-        let build = info?["CFBundleVersion"] as? String
-        if let short, let build {
-            return "\(short) (\(build))"
-        }
-        return "dev"
+        AppVersion.display
     }
 
     // MARK: Status
@@ -60,8 +54,11 @@ final class MCPAppBackendImpl: MCPAppBackend {
     }
 
     /// Silent refresh. It never opens the login window.
-    func refresh() async -> MCPStatusPayload {
-        await state.refreshStatus()
+    func refresh() async throws -> MCPStatusPayload {
+        let finished = await state.refreshStatusWaiting()
+        guard finished else {
+            throw MCPToolError("A refresh is already in progress. Try again.")
+        }
         return currentStatus()
     }
 
@@ -164,18 +161,27 @@ final class MCPAppBackendImpl: MCPAppBackend {
             warning = "The chosen time is earlier than the last punch of the day."
         }
 
-        await state.punch(at: date, nextAction: day.nextAction)
-        if state.punchFeedbackIsError {
-            throw MCPToolError(state.punchFeedback ?? "Punch could not be confirmed.")
-        }
-
-        return MCPPunchResult(
-            status: currentStatus(),
-            direction: day.nextAction,
-            time: DayCore.formatTime(DayCore.minutesSinceMidnight(date)),
-            message: state.punchFeedback ?? "Punch complete.",
-            warning: warning
+        let outcome = await state.punch(
+            at: date,
+            nextAction: day.nextAction,
+            presentLoginOnAuthFailure: false
         )
+        switch outcome {
+        case let .success(message):
+            return MCPPunchResult(
+                status: currentStatus(),
+                direction: day.nextAction,
+                time: DayCore.formatTime(DayCore.minutesSinceMidnight(date)),
+                message: message,
+                warning: warning
+            )
+        case let .failure(message):
+            throw MCPToolError(message)
+        case .sessionExpired:
+            throw MCPToolError("The ADP session is expired. Sign in from ADP Master, then retry.")
+        case .alreadyPunching:
+            throw MCPToolError("A punch is already in progress.")
+        }
     }
 
     // MARK: Settings
@@ -233,22 +239,25 @@ final class MCPAppBackendImpl: MCPAppBackend {
             )
         }
 
-        await state.scheduleLunchReminder(
+        let outcome = await state.scheduleLunchReminder(
             at: returnMinute,
             dayKey: day.today,
             automatic: false,
             showDeniedFeedback: true
         )
-        if state.lunchReminderAt == returnMinute {
+        switch outcome {
+        case .scheduled:
             return MCPReminderResult(
                 status: currentStatus(),
                 message: "Lunch return reminder scheduled for \(time)."
             )
+        case .denied:
+            throw MCPToolError(state.strings.reminderDenied)
+        case .unavailable:
+            throw MCPToolError("Local notifications are unavailable.")
+        case .failed:
+            throw MCPToolError("Lunch return reminder could not be scheduled.")
         }
-        if state.punchFeedbackIsError {
-            throw MCPToolError(state.punchFeedback ?? "Lunch return reminder could not be scheduled.")
-        }
-        throw MCPToolError("Lunch return reminder could not be scheduled.")
     }
 
     func cancelLunchReminder() throws -> MCPReminderResult {
