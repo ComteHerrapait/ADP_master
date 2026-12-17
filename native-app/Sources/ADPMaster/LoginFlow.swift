@@ -818,9 +818,15 @@ final class LoginFlowController: NSObject, NSWindowDelegate, WKNavigationDelegat
 
     // MARK: - Teardown
 
+    /// Cancels the running flow. Tears down a visible window or a hidden
+    /// background window.
+    func cancel() {
+        finish(success: false)
+    }
+
     @objc
     private func cancelTapped() {
-        finish(success: false)
+        cancel()
     }
 
     /// Closes the window and destroys the web view: dropping the last strong

@@ -457,14 +457,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     // MARK: - Click and menu
 
     /// Left click toggles the popover. Right click and control-click open the
-    /// quit menu.
+    /// status menu.
     @objc private func handleStatusItemClick(_ sender: Any?) {
         let event = NSApp.currentEvent
         let isRightClick = event?.type == .rightMouseUp
             || (event?.type == .leftMouseUp && event?.modifierFlags.contains(.control) == true)
         if isRightClick {
             closePopover()
-            showQuitMenu()
+            showStatusMenu()
         } else {
             togglePopover()
         }
@@ -647,10 +647,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
     }
 
-    /// Shows a menu with Settings and Quit.
-    private func showQuitMenu() {
+    /// Shows the status menu: Open ADP, Log Out when the session is valid,
+    /// Settings and Quit.
+    private func showStatusMenu() {
         guard let statusItem else { return }
         let menu = NSMenu()
+        let openItem = NSMenuItem(
+            title: state.strings.openAdp,
+            action: #selector(openADPFromMenu(_:)),
+            keyEquivalent: ""
+        )
+        openItem.target = self
+        menu.addItem(openItem)
+        if state.isSessionValid {
+            let logoutItem = NSMenuItem(
+                title: state.strings.logout,
+                action: #selector(logoutFromMenu(_:)),
+                keyEquivalent: ""
+            )
+            logoutItem.target = self
+            menu.addItem(logoutItem)
+        }
+        menu.addItem(.separator())
         let settingsItem = NSMenuItem(
             title: state.strings.settingsMenuItem,
             action: #selector(openSettingsFromMenu(_:)),
@@ -671,6 +689,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         statusItem.menu = menu
         statusItem.button?.performClick(nil)
         statusItem.menu = nil
+    }
+
+    /// Opens the ADP landing page.
+    @objc private func openADPFromMenu(_ sender: Any?) {
+        guard let url = URL(string: AdpClient.referer) else { return }
+        NSWorkspace.shared.open(url)
+    }
+
+    /// Logs out of the ADP session.
+    @objc private func logoutFromMenu(_ sender: Any?) {
+        state.logout()
     }
 
     @objc private func openSettingsFromMenu(_ sender: Any?) {

@@ -978,6 +978,14 @@ final class AppState: ObservableObject {
 
     // MARK: - Login
 
+    /// Cancels the running login flow on the user's request.
+    /// The flow completion resets the login state.
+    func cancelLogin() {
+        guard let loginFlow else { return }
+        logLine("[app] login cancel requested")
+        loginFlow.cancel()
+    }
+
     /// Presents the transient login window (or brings it back to front).
     ///
     /// The flow starts hidden when the user chose headless auto sign-in; it is

@@ -321,7 +321,7 @@ struct PopoverView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(PunchSegmentStyle())
+            .buttonStyle(SplitSegmentStyle())
             .disabled(state.isPunching)
             .accessibilityLabel(title)
 
@@ -341,13 +341,13 @@ struct PopoverView: View {
                     .frame(width: 36, height: 32)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(PunchSegmentStyle())
+            .buttonStyle(SplitSegmentStyle())
             .disabled(state.isPunching)
             .help(state.strings.choosePunchTime)
             .accessibilityLabel(state.strings.choosePunchTime)
         }
         .frame(height: 32)
-        .background(PunchButtonSurface())
+        .background(SplitButtonSurface())
         .opacity(state.isPunching ? 0.6 : 1)
     }
 
@@ -617,6 +617,9 @@ struct PopoverView: View {
 
     // MARK: - Invalid session
 
+    /// Expired session: explanation and a 32 pt split login control. The wide
+    /// leading segment opens or reveals the login window. The trailing segment
+    /// appears only while a login runs and cancels it.
     private var sessionExpiredContent: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(state.lastError ?? state.strings.noSession)
@@ -624,26 +627,54 @@ struct PopoverView: View {
                 .foregroundStyle(Palette.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Button {
-                state.presentLogin()
-            } label: {
-                HStack(spacing: 6) {
-                    if state.isLoggingIn {
-                        ProgressView()
-                            .controlSize(.small)
-                            .tint(Palette.textPrimary)
+            HStack(spacing: 0) {
+                // Deliberately NOT disabled. While a (possibly headless) flow
+                // runs, a click must still reveal the in-progress window. A
+                // disabled segment would make the popover look inactive.
+                Button {
+                    state.presentLogin()
+                } label: {
+                    HStack(spacing: 6) {
+                        if state.isLoggingIn {
+                            ProgressView()
+                                .controlSize(.small)
+                                .tint(.white)
+                        }
+                        Label(state.strings.connect, systemImage: "person.crop.circle.badge.exclamationmark")
                     }
-                    Label(state.strings.connect, systemImage: "person.crop.circle.badge.exclamationmark")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
                 }
-                .frame(maxWidth: .infinity)
+                .buttonStyle(SplitSegmentStyle())
+                .accessibilityLabel(state.strings.connect)
+
+                if state.isLoggingIn {
+                    Rectangle()
+                        .fill(Color.white.opacity(0.15))
+                        .frame(width: 1, height: 18)
+
+                    Button {
+                        state.cancelLogin()
+                    } label: {
+                        HStack(spacing: 4) {
+                            PhosphorXMark()
+                            Text(state.strings.cancel)
+                        }
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .frame(height: 32)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(SplitSegmentStyle())
+                    .help(state.strings.cancel)
+                    .accessibilityLabel(state.strings.cancel)
+                }
             }
-            .buttonStyle(.borderedProminent)
-            .tint(Palette.buttonBlue)
-            .controlSize(.large)
-            // Deliberately NOT disabled. While a (possibly headless) flow runs, a
-            // click must still reveal the in-progress window. A disabled button
-            // would make the popover look inactive.
-            .opacity(state.isLoggingIn ? 0.7 : 1)
+            .frame(height: 32)
+            .background(SplitButtonSurface())
         }
     }
 
@@ -698,8 +729,9 @@ struct PopoverView: View {
 
     /// Footer row: ADP link on the leading edge, ellipsis menu on the trailing
     /// edge. The link opens the ADP landing page with an external-link glyph.
-    /// The menu holds Settings and Quit with their shortcuts. The row stays on
-    /// one line.
+    /// The menu holds Open ADP, Log Out when the session is valid, Settings
+    /// and Quit. Settings and Quit keep their shortcuts. The row stays on one
+    /// line.
     private var footer: some View {
         HStack(alignment: .center, spacing: 12) {
             Button {
@@ -721,6 +753,18 @@ struct PopoverView: View {
             Spacer(minLength: 4)
 
             Menu {
+                Button(state.strings.openAdp) {
+                    openADP()
+                }
+
+                if state.isSessionValid {
+                    Button(state.strings.logout) {
+                        state.logout()
+                    }
+                }
+
+                Divider()
+
                 Button(state.strings.settingsMenuItem) {
                     router.navigate(to: .settings)
                 }
@@ -753,10 +797,32 @@ struct PopoverView: View {
 
 // MARK: - Button visuals
 
-/// Surface of the split punch button: continuous corners, a subtle top highlight,
+/// Phosphor `x` (regular, MIT) drawn inline: two 16 pt round-capped strokes
+/// in the 256 pt icon box. It scales with the frame.
+private struct PhosphorXMark: View {
+    var body: some View {
+        Canvas { context, size in
+            let scale = min(size.width, size.height) / 256
+            var path = Path()
+            path.move(to: CGPoint(x: 56 * scale, y: 56 * scale))
+            path.addLine(to: CGPoint(x: 200 * scale, y: 200 * scale))
+            path.move(to: CGPoint(x: 200 * scale, y: 56 * scale))
+            path.addLine(to: CGPoint(x: 56 * scale, y: 200 * scale))
+            context.stroke(
+                path,
+                with: .foreground,
+                style: StrokeStyle(lineWidth: 16 * scale, lineCap: .round)
+            )
+        }
+        .frame(width: 12, height: 12)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Surface of the split controls: continuous corners, a subtle top highlight,
 /// a white hairline and a soft shadow. It reads as a real push button on the
-/// always-dark card. It is drawn once behind both segments.
-private struct PunchButtonSurface: View {
+/// always-dark card. It is drawn once behind all segments.
+private struct SplitButtonSurface: View {
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
@@ -777,9 +843,9 @@ private struct PunchButtonSurface: View {
     }
 }
 
-/// One segment of the split punch button. The container owns the surface, so the
+/// One segment of a split control. The container owns the surface, so the
 /// style only provides the pressed feedback.
-private struct PunchSegmentStyle: ButtonStyle {
+private struct SplitSegmentStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .opacity(configuration.isPressed ? 0.88 : 1)
